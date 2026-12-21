@@ -1,0 +1,166 @@
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import {
+  hasZodFastifySchemaValidationErrors,
+  isResponseSerializationError,
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { getEnv } from './config/env.js';
+import { AppError, formatErrorResponse } from './infra/errors.js';
+import { loggerOptions } from './infra/logger.js';
+import { authRoutes } from './modules/auth/routes.js';
+import { evalRoutes } from './modules/eval/routes.js';
+import { observabilityRoutes } from './modules/observability/routes.js';
+import { orderRoutes } from './modules/orders/routes.js';
+
+export async function buildApp(): Promise<FastifyInstance> {
+  const env = getEnv();
+
+  const app = Fastify({
+    logger: { ...loggerOptions, level: env.LOG_LEVEL },
+    genReqId: (req) => {
+      const header = req.headers['x-request-id'];
+      if (typeof header === 'string' && header.trim().length > 0 && header.length <= 128) {
+        return header.trim();
+      }
+      return `req_${randomUUID()}`;
+    },
+    trustProxy: true,
+    bodyLimit: 1024 * 1024, // 1 MiB default (webhook plugin overrides to 64 KiB in Phase 3)
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply.header('X-Request-Id', req.id);
+    return payload;
+  });
+
+  await app.register(cors, {
+    origin: env.CORS_ORIGINS === '*' ? true : env.CORS_ORIGINS.split(',').map((s) => s.trim()),
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Signature', 'X-Request-Id'],
+    exposedHeaders: ['X-Request-Id', 'Idempotency-Replayed'],
+  });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: false, // Allows Swagger UI inline assets at /docs cleanly
+  });
+
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'Tomato Live API',
+        description:
+          'Race-safe order dispatch, live SSE tracking, signed payment webhooks, and grounded AI support backend.',
+        version: '1.0.0',
+      },
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+          },
+        },
+      },
+      tags: [
+        { name: 'System', description: 'Health and readiness probes' },
+        { name: 'Auth', description: 'Authentication and role-based JWT tokens' },
+        { name: 'Evaluation', description: 'Automated evaluation hooks (env-flag gated)' },
+        { name: 'Orders', description: 'Idempotent order creation and state machine' },
+      ],
+    },
+    transform: jsonSchemaTransform,
+  });
+
+  await app.register(swaggerUi, {
+    routePrefix: '/docs',
+    uiConfig: {
+      docExpansion: 'list',
+      deepLinking: true,
+    },
+    staticCSP: false,
+  });
+
+  app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+
+  // Centralized unified error envelope across all routes
+  app.setErrorHandler((err: FastifyError | AppError | Error, req, reply) => {
+    if (err instanceof AppError) {
+      return reply
+        .status(err.statusCode)
+        .send(formatErrorResponse(err.code, err.message, req.id, err.details));
+    }
+
+    if (hasZodFastifySchemaValidationErrors(err)) {
+      return reply.status(422).send(
+        formatErrorResponse('VALIDATION_ERROR', 'Request validation failed', req.id, {
+          issues: err.validation.map((v) => ({
+            path: v.instancePath || (v.params as { missingProperty?: string } | undefined)?.missingProperty || '',
+            message: v.message,
+          })),
+        }),
+      );
+    }
+
+    if (isResponseSerializationError(err)) {
+      req.log.error({ err }, 'Response serialization failed');
+      return reply
+        .status(500)
+        .send(formatErrorResponse('SERIALIZATION_ERROR', 'Internal response formatting error', req.id));
+    }
+
+    const statusCode =
+      'statusCode' in err && typeof err.statusCode === 'number' ? err.statusCode : 500;
+
+    if (statusCode === 400) {
+      return reply
+        .status(400)
+        .send(formatErrorResponse('BAD_REQUEST', err.message || 'Malformed request', req.id));
+    }
+
+    if (statusCode === 429) {
+      return reply
+        .status(429)
+        .send(formatErrorResponse('RATE_LIMIT_EXCEEDED', err.message || 'Too many requests', req.id));
+    }
+
+    if (statusCode >= 500) {
+      req.log.error({ err }, 'Unhandled server error');
+      return reply
+        .status(500)
+        .send(formatErrorResponse('INTERNAL_ERROR', 'An unexpected internal error occurred', req.id));
+    }
+
+    return reply
+      .status(statusCode)
+      .send(formatErrorResponse('REQUEST_ERROR', err.message || 'Request failed', req.id));
+  });
+
+  app.setNotFoundHandler((req, reply) => {
+    return reply
+      .status(404)
+      .send(
+        formatErrorResponse('NOT_FOUND', `Route ${req.method} ${req.url} not found`, req.id),
+      );
+  });
+
+  await app.register(observabilityRoutes);
+  await app.register(authRoutes);
+  if (env.ENABLE_EVAL_HOOKS) {
+    await app.register(evalRoutes);
+  }
+  await app.register(orderRoutes);
+
+  return app;
+}

@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tomato-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tomato}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tomato}
+      POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
+    ports:
+      - "5432:5432"
+    volumes:
+      - tomato_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tomato} -d ${POSTGRES_DB:-tomato_live}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=120"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "log_min_duration_statement=500"
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: tomato-valkey
+    ports:
+      - "6379:6379"
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tomato-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      RUN_WORKER_IN_API: "false"
+      DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato_live
+      DATABASE_DIRECT_URL: postgres://tomato:tomato@postgres:5432/tomato_live
+      REDIS_URL: redis://valkey:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-64-char-random-secret-before-deploying-live}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      ENABLE_RATE_LIMIT: ${ENABLE_RATE_LIMIT:-true}
+      ENABLE_SURGE: ${ENABLE_SURGE:-true}
+      ENABLE_BATCHING: ${ENABLE_BATCHING:-true}
+    ports:
+      - "3000:3000"
+    command: ["sh", "-c", "node dist/scripts/migrate.js && node dist/src/server.js"]
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tomato-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      api:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato_live
+      DATABASE_DIRECT_URL: postgres://tomato:tomato@postgres:5432/tomato_live
+      REDIS_URL: redis://valkey:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-64-char-random-secret-before-deploying-live}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      ENABLE_SURGE: ${ENABLE_SURGE:-true}
+      ENABLE_BATCHING: ${ENABLE_BATCHING:-true}
+    command: ["node", "dist/src/worker.js"]
+    restart: unless-stopped
+
+volumes:
+  tomato_pgdata:

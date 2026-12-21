@@ -1,0 +1,166 @@
+import { sql } from 'drizzle-orm';
+import { PgBoss, fromDrizzle } from 'pg-boss';
+import { getEnv } from '../config/env.js';
+import type { DbTransaction } from './db.js';
+import { logger } from './logger.js';
+
+export const QUEUES = {
+  dispatchOrder: 'dispatch.order',
+  offerExpire: 'dispatch.offer-expire',
+  wakeNearby: 'dispatch.wake-nearby',
+  deadLetter: 'dispatch.dlq',
+} as const;
+
+export interface DispatchOrderPayload {
+  orderId: string;
+  round: number;
+}
+
+export interface OfferExpirePayload {
+  offerId: string;
+}
+
+export interface WakeNearbyPayload {
+  zoneId: string;
+  riderId?: string;
+}
+
+export interface EnqueueOptions {
+  tx?: DbTransaction;
+  singletonKey?: string;
+  startAfterSeconds?: number;
+  startAfter?: Date;
+}
+
+export interface DispatchQueuePort {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  ensureQueues(): Promise<void>;
+  enqueueDispatchOrder(payload: DispatchOrderPayload, options?: EnqueueOptions): Promise<string | null>;
+  enqueueOfferExpire(payload: OfferExpirePayload, options?: EnqueueOptions): Promise<string | null>;
+  enqueueWakeNearby(payload: WakeNearbyPayload, options?: EnqueueOptions): Promise<string | null>;
+}
+
+export class PgBossQueueAdapter implements DispatchQueuePort {
+  private readonly boss: PgBoss;
+  private started = false;
+
+  constructor(connectionString?: string, useListenNotify?: boolean) {
+    const env = getEnv();
+    this.boss = new PgBoss({
+      connectionString: connectionString ?? env.effectiveDirectDatabaseUrl,
+      schema: 'pgboss',
+      useListenNotify: useListenNotify ?? env.PG_BOSS_USE_LISTEN_NOTIFY,
+      application_name: 'tomato-live-boss',
+      maintenanceIntervalSeconds: 60,
+      monitorIntervalSeconds: 60,
+    });
+
+    this.boss.on('error', (err) => {
+      logger.error({ err }, 'pg-boss error event');
+    });
+  }
+
+  getRawBoss(): PgBoss {
+    return this.boss;
+  }
+
+  async start(): Promise<void> {
+    if (this.started) return;
+    await this.boss.start();
+    this.started = true;
+    await this.ensureQueues();
+  }
+
+  async stop(): Promise<void> {
+    if (!this.started) return;
+    await this.boss.stop({ graceful: true, timeout: 15_000 });
+    this.started = false;
+  }
+
+  async ensureQueues(): Promise<void> {
+    const env = getEnv();
+    const notify = env.PG_BOSS_USE_LISTEN_NOTIFY;
+
+    // Create DLQ first so other queues can reference it.
+    await this.boss.createQueue(QUEUES.deadLetter, {
+      policy: 'standard',
+      retentionSeconds: 7 * 24 * 3600,
+    });
+
+    await this.boss.createQueue(QUEUES.dispatchOrder, {
+      policy: 'standard',
+      notify,
+      retryLimit: 5,
+      retryDelay: 2,
+      retryBackoff: true,
+      deadLetter: QUEUES.deadLetter,
+      retentionSeconds: 24 * 3600,
+    });
+
+    await this.boss.createQueue(QUEUES.offerExpire, {
+      policy: 'standard',
+      notify,
+      retryLimit: 5,
+      retryDelay: 1,
+      retryBackoff: true,
+      deadLetter: QUEUES.deadLetter,
+      retentionSeconds: 24 * 3600,
+    });
+
+    await this.boss.createQueue(QUEUES.wakeNearby, {
+      policy: 'standard',
+      notify,
+      retryLimit: 3,
+      retryDelay: 1,
+      deadLetter: QUEUES.deadLetter,
+      retentionSeconds: 3600,
+    });
+  }
+
+  private buildSendOptions(options?: EnqueueOptions) {
+    return {
+      ...(options?.tx ? { db: fromDrizzle(options.tx, sql) } : {}),
+      ...(options?.singletonKey ? { singletonKey: options.singletonKey } : {}),
+      ...(options?.startAfter
+        ? { startAfter: options.startAfter }
+        : options?.startAfterSeconds !== undefined
+          ? { startAfter: options.startAfterSeconds }
+          : {}),
+    };
+  }
+
+  async enqueueDispatchOrder(
+    payload: DispatchOrderPayload,
+    options?: EnqueueOptions,
+  ): Promise<string | null> {
+    return this.boss.send(QUEUES.dispatchOrder, payload, this.buildSendOptions(options));
+  }
+
+  async enqueueOfferExpire(
+    payload: OfferExpirePayload,
+    options?: EnqueueOptions,
+  ): Promise<string | null> {
+    return this.boss.send(QUEUES.offerExpire, payload, this.buildSendOptions(options));
+  }
+
+  async enqueueWakeNearby(
+    payload: WakeNearbyPayload,
+    options?: EnqueueOptions,
+  ): Promise<string | null> {
+    return this.boss.send(QUEUES.wakeNearby, payload, this.buildSendOptions(options));
+  }
+}
+
+let activeQueue: DispatchQueuePort | null = null;
+
+export function getDispatchQueue(): DispatchQueuePort {
+  if (!activeQueue) {
+    activeQueue = new PgBossQueueAdapter();
+  }
+  return activeQueue;
+}
+
+export function setDispatchQueueForTests(queue: DispatchQueuePort | null): void {
+  activeQueue = queue;
+}

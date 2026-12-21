@@ -1,0 +1,630 @@
+import { createHash } from 'node:crypto';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { getEnv } from '../../config/env.js';
+import {
+  assignments,
+  dispatchOffers,
+  idempotencyKeys,
+  orderEvents,
+  orders,
+  restaurants,
+  riders,
+  users,
+  type OrderItem,
+  type OrderStatus,
+} from '../../db/schema.js';
+import { getDb, getSqlState, withDeadlockRetry, type DbTransaction } from '../../infra/db.js';
+import { Errors } from '../../infra/errors.js';
+import { getDispatchQueue } from '../../infra/queue.js';
+import { publishJson, RedisChannels } from '../../infra/redis.js';
+import type { AuthClaims } from '../auth/jwt.js';
+import { majorToMinor, minorToMajor } from './money.js';
+import type { CreateOrderRequest, OrderResponse, UpdateOrderStatusRequest } from './schemas.js';
+import { assertValidTransition } from './stateMachine.js';
+
+const IDEMPOTENCY_OPERATION = 'POST:/api/orders';
+const IDEMPOTENCY_TTL_HOURS = 24;
+
+type OrderRow = typeof orders.$inferSelect;
+
+export function serializeOrder(row: OrderRow): OrderResponse {
+  return {
+    id: row.id,
+    status: row.status,
+    total: minorToMajor(row.totalMinor),
+    total_minor: row.totalMinor.toString(),
+    currency: row.currency,
+    payment_status: row.paymentStatus,
+    dispatch_status: row.dispatchStatus,
+    customer_id: row.customerId,
+    restaurant_id: row.restaurantId,
+    assigned_rider_id: row.assignedRiderId ?? null,
+    batch_id: row.batchId ?? null,
+    items: (row.itemsJson ?? []) as OrderItem[],
+    delivery: {
+      lat: row.deliveryLat,
+      lng: row.deliveryLng,
+      address: row.deliveryAddress ?? null,
+    },
+    note: row.note ?? null,
+    version: row.version,
+    dispatch_round: row.dispatchRound,
+    dispatch_attempt: row.dispatchAttempt,
+    last_dispatch_reason: row.lastDispatchReason ?? null,
+    placed_at: row.placedAt.toISOString(),
+    accepted_at: row.acceptedAt?.toISOString() ?? null,
+    ready_at: row.readyAt?.toISOString() ?? null,
+    picked_up_at: row.pickedUpAt?.toISOString() ?? null,
+    delivered_at: row.deliveredAt?.toISOString() ?? null,
+    cancelled_at: row.cancelledAt?.toISOString() ?? null,
+    updated_at: row.updatedAt.toISOString(),
+  };
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`;
+}
+
+function computeRequestHash(canonicalPayload: Record<string, unknown>): string {
+  return createHash('sha256').update(stableStringify(canonicalPayload)).digest('hex');
+}
+
+function resolveTotalMinor(input: CreateOrderRequest): {
+  totalMinor: bigint;
+  normalizedItems: OrderItem[];
+} {
+  const items: OrderItem[] = (input.items ?? []).map((item) => ({
+    name: item.name.trim(),
+    qty: item.qty,
+    price: item.price,
+  }));
+
+  if (items.length > 0) {
+    const computedMinor = items.reduce(
+      (sum, item) => sum + majorToMinor(item.price) * BigInt(item.qty),
+      0n,
+    );
+    if (input.total !== undefined) {
+      const suppliedMinor = majorToMinor(input.total);
+      if (suppliedMinor !== computedMinor) {
+        throw Errors.unprocessable(
+          'ORDER_TOTAL_MISMATCH',
+          'Supplied total does not match sum of item prices',
+          {
+            computed_total: minorToMajor(computedMinor),
+            supplied_total: minorToMajor(suppliedMinor),
+          },
+        );
+      }
+    }
+    return { totalMinor: computedMinor, normalizedItems: items };
+  }
+
+  if (input.total !== undefined) {
+    return { totalMinor: majorToMinor(input.total), normalizedItems: [] };
+  }
+
+  throw Errors.unprocessable(
+    'ORDER_AMOUNT_REQUIRED',
+    'Either items (with price and qty) or total must be provided',
+  );
+}
+
+async function lockOrderForUpdate(tx: DbTransaction, orderId: string): Promise<OrderRow | undefined> {
+  const res = await tx.execute(
+    sql`SELECT * FROM orders WHERE id = ${orderId} FOR UPDATE`,
+  );
+  const raw = res.rows[0] as Record<string, unknown> | undefined;
+  if (!raw) return undefined;
+  const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  return order;
+}
+
+export async function createOrder(params: {
+  claims: AuthClaims;
+  idempotencyKey: string;
+  input: CreateOrderRequest;
+}): Promise<{ order: OrderResponse; replayed: boolean; statusCode: number }> {
+  const { claims, idempotencyKey, input } = params;
+  const env = getEnv();
+  const db = getDb();
+
+  if (claims.role !== 'customer' && claims.role !== 'admin') {
+    throw Errors.forbidden('FORBIDDEN_ROLE', 'Only customers or admins can place orders');
+  }
+
+  const key = idempotencyKey.trim();
+  if (key.length === 0 || key.length > 128) {
+    throw Errors.unprocessable(
+      'INVALID_IDEMPOTENCY_KEY',
+      'Idempotency-Key header must be 1 to 128 characters',
+    );
+  }
+
+  const { totalMinor, normalizedItems } = resolveTotalMinor(input);
+  const currency = (input.currency ?? env.DEFAULT_CURRENCY).toUpperCase();
+
+  // Fetch restaurant and customer default coordinates for fallback delivery coordinates.
+  const [[restaurant], [customer]] = await Promise.all([
+    db.select().from(restaurants).where(eq(restaurants.id, input.restaurant_id)).limit(1),
+    db
+      .select({
+        id: users.id,
+        defaultLat: users.defaultLat,
+        defaultLng: users.defaultLng,
+      })
+      .from(users)
+      .where(eq(users.id, claims.actorId))
+      .limit(1),
+  ]);
+
+  if (!restaurant || !restaurant.isActive) {
+    throw Errors.notFound('RESTAURANT_NOT_FOUND', 'Restaurant not found or inactive');
+  }
+  if (!customer) {
+    throw Errors.unauthorized('USER_NOT_FOUND', 'Authenticated user does not exist');
+  }
+
+  const deliveryLat =
+    input.delivery?.lat ?? input.delivery_lat ?? customer.defaultLat ?? restaurant.lat;
+  const deliveryLng =
+    input.delivery?.lng ?? input.delivery_lng ?? customer.defaultLng ?? restaurant.lng;
+  const deliveryAddress = input.delivery?.address ?? input.delivery_address ?? null;
+
+  const requestHash = computeRequestHash({
+    restaurant_id: input.restaurant_id,
+    items: normalizedItems,
+    total_minor: totalMinor.toString(),
+    currency,
+    delivery_lat: deliveryLat,
+    delivery_lng: deliveryLng,
+    delivery_address: deliveryAddress,
+    note: input.note ?? null,
+  });
+
+  const expiresAt = new Date(Date.now() + IDEMPOTENCY_TTL_HOURS * 3600 * 1000);
+
+  const txResult = await db.transaction(async (tx) => {
+    // In READ COMMITTED, ON CONFLICT DO NOTHING blocks until an uncommitted duplicate INSERT finishes.
+    const claimed = await tx
+      .insert(idempotencyKeys)
+      .values({
+        customerId: claims.actorId,
+        operation: IDEMPOTENCY_OPERATION,
+        key,
+        requestHash,
+        state: 'PENDING',
+        expiresAt,
+      })
+      .onConflictDoNothing({
+        target: [idempotencyKeys.customerId, idempotencyKeys.operation, idempotencyKeys.key],
+      })
+      .returning({ id: idempotencyKeys.id });
+
+    if (claimed.length === 0) {
+      const [existing] = await tx
+        .select()
+        .from(idempotencyKeys)
+        .where(
+          and(
+            eq(idempotencyKeys.customerId, claims.actorId),
+            eq(idempotencyKeys.operation, IDEMPOTENCY_OPERATION),
+            eq(idempotencyKeys.key, key),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw Errors.conflict('IDEMPOTENCY_RACE', 'Please retry order creation');
+      }
+      if (existing.requestHash !== requestHash) {
+        throw Errors.conflict(
+          'IDEMPOTENCY_KEY_CONFLICT',
+          'Idempotency-Key was already used with a different request payload',
+        );
+      }
+      if (existing.responseBody && existing.responseStatus) {
+        return {
+          order: existing.responseBody as unknown as OrderResponse,
+          replayed: true,
+          statusCode: existing.responseStatus,
+        };
+      }
+      throw Errors.conflict('IDEMPOTENCY_IN_PROGRESS', 'Order creation with this key is still in progress');
+    }
+
+    const [createdOrder] = await tx
+      .insert(orders)
+      .values({
+        customerId: claims.actorId,
+        restaurantId: restaurant.id,
+        status: 'PLACED',
+        paymentStatus: 'PENDING',
+        dispatchStatus: 'NOT_STARTED',
+        totalMinor,
+        currency,
+        itemsJson: normalizedItems,
+        deliveryLat,
+        deliveryLng,
+        deliveryAddress,
+        note: input.note ?? null,
+        version: 1,
+      })
+      .returning();
+
+    if (!createdOrder) {
+      throw new Error('Failed to insert order row');
+    }
+
+    await tx.insert(orderEvents).values({
+      orderId: createdOrder.id,
+      eventType: 'ORDER_PLACED',
+      fromStatus: null,
+      toStatus: 'PLACED',
+      actorId: claims.actorId,
+      actorRole: claims.role,
+      orderVersion: 1,
+      metadataJson: {
+        total_minor: totalMinor.toString(),
+        currency,
+        restaurant_id: restaurant.id,
+      },
+    });
+
+    const serialized = serializeOrder(createdOrder);
+
+    await tx
+      .update(idempotencyKeys)
+      .set({
+        orderId: createdOrder.id,
+        responseStatus: 201,
+        responseBody: serialized as unknown as Record<string, unknown>,
+        state: 'COMPLETED',
+      })
+      .where(eq(idempotencyKeys.id, claimed[0]!.id));
+
+    return { order: serialized, replayed: false, statusCode: 201 };
+  });
+
+  if (!txResult.replayed) {
+    await publishJson(RedisChannels.order(txResult.order.id), {
+      type: 'status',
+      order_id: txResult.order.id,
+      status: txResult.order.status,
+      payment_status: txResult.order.payment_status,
+      dispatch_status: txResult.order.dispatch_status,
+      version: txResult.order.version,
+      timestamp: txResult.order.updated_at,
+    });
+  }
+
+  return txResult;
+}
+
+export async function assertCanReadOrder(claims: AuthClaims, order: OrderRow): Promise<void> {
+  if (claims.role === 'admin') return;
+  if (claims.role === 'customer' && order.customerId === claims.actorId) return;
+  if (claims.role === 'restaurant' && claims.restaurantIds?.includes(order.restaurantId)) return;
+  if (claims.role === 'rider' && claims.riderId && order.assignedRiderId === claims.riderId) return;
+
+  // Fallback DB check in case a restaurant owner created a restaurant after token issuance
+  if (claims.role === 'restaurant') {
+    const db = getDb();
+    const [rest] = await db
+      .select({ ownerUserId: restaurants.ownerUserId })
+      .from(restaurants)
+      .where(eq(restaurants.id, order.restaurantId))
+      .limit(1);
+    if (rest?.ownerUserId === claims.actorId) return;
+  }
+
+  throw Errors.forbidden('FORBIDDEN_ORDER_ACCESS', 'You do not have permission to access this order');
+}
+
+export async function getOrderById(claims: AuthClaims, orderId: string): Promise<OrderResponse> {
+  const db = getDb();
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!order) {
+    throw Errors.notFound('ORDER_NOT_FOUND', `Order ${orderId} not found`);
+  }
+  await assertCanReadOrder(claims, order);
+  return serializeOrder(order);
+}
+
+async function assertCanMutateOrder(
+  tx: DbTransaction,
+  claims: AuthClaims,
+  order: OrderRow,
+  targetStatus: OrderStatus,
+): Promise<void> {
+  if (claims.role === 'admin') return;
+
+  if (claims.role === 'customer') {
+    if (order.customerId !== claims.actorId) {
+      throw Errors.forbidden('FORBIDDEN_ORDER_ACCESS', 'Customers may only modify their own orders');
+    }
+    return;
+  }
+
+  if (claims.role === 'restaurant') {
+    if (claims.restaurantIds?.includes(order.restaurantId)) return;
+    const [rest] = await tx
+      .select({ ownerUserId: restaurants.ownerUserId })
+      .from(restaurants)
+      .where(eq(restaurants.id, order.restaurantId))
+      .limit(1);
+    if (rest?.ownerUserId === claims.actorId) return;
+    throw Errors.forbidden(
+      'FORBIDDEN_RESTAURANT_ACCESS',
+      'Restaurant may only transition orders belonging to its own store',
+    );
+  }
+
+  if (claims.role === 'rider') {
+    if (!claims.riderId) {
+      throw Errors.forbidden('FORBIDDEN_RIDER_ACCESS', 'Rider profile missing from token');
+    }
+    if (order.assignedRiderId !== claims.riderId) {
+      throw Errors.forbidden(
+        'FORBIDDEN_RIDER_ACCESS',
+        `Only the assigned rider may transition this order to ${targetStatus}`,
+      );
+    }
+  }
+}
+
+export async function updateOrderStatus(params: {
+  claims: AuthClaims;
+  orderId: string;
+  input: UpdateOrderStatusRequest;
+}): Promise<OrderResponse> {
+  const { claims, orderId, input } = params;
+  const db = getDb();
+  const queue = getDispatchQueue();
+
+  const updated = await withDeadlockRetry(() =>
+    db.transaction(async (tx) => {
+      // Strict global lock order step 1: lock orders row first
+      const order = await lockOrderForUpdate(tx, orderId);
+      if (!order) {
+        throw Errors.notFound('ORDER_NOT_FOUND', `Order ${orderId} not found`);
+      }
+
+      // Check ownership first so wrong actors get 403 even if attempting an arbitrary transition
+      await assertCanMutateOrder(tx, claims, order, input.status);
+
+      // Validate state machine transition, role permission, and payment gate
+      assertValidTransition({
+        from: order.status,
+        to: input.status,
+        role: claims.role,
+        paymentStatus: order.paymentStatus,
+      });
+
+      const nextVersion = order.version + 1;
+      const nowRes = await tx.execute(sql`SELECT clock_timestamp() AS ts`);
+      const now = new Date(String((nowRes.rows[0] as { ts: unknown }).ts));
+
+      let nextDispatchStatus = order.dispatchStatus;
+      let nextPaymentStatus = order.paymentStatus;
+      const eventMetadata: Record<string, unknown> = {
+        ...(input.reason ? { reason: input.reason } : {}),
+      };
+
+      if (input.status === 'READY') {
+        nextDispatchStatus = 'WAITING';
+        // Transactional dispatch enqueue — committed atomically with READY transition (Phase 2 worker consumes).
+        await queue.enqueueDispatchOrder(
+          { orderId: order.id, round: order.dispatchRound },
+          { tx, singletonKey: `dispatch:${order.id}:r${order.dispatchRound}` },
+        );
+        eventMetadata.dispatch_enqueued = true;
+      }
+
+      if (input.status === 'PICKED_UP') {
+        // Verify active assignment exists (and matches rider unless admin)
+        const [activeAssignment] = await tx
+          .select()
+          .from(assignments)
+          .where(and(eq(assignments.orderId, order.id), eq(assignments.state, 'ACTIVE')))
+          .limit(1);
+
+        if (!activeAssignment) {
+          throw Errors.conflict(
+            'NO_ACTIVE_ASSIGNMENT',
+            'Order cannot be marked PICKED_UP without an active rider assignment',
+          );
+        }
+        if (claims.role === 'rider' && activeAssignment.riderId !== claims.riderId) {
+          throw Errors.forbidden(
+            'FORBIDDEN_RIDER_ACCESS',
+            'Only the assigned rider may mark this order PICKED_UP',
+          );
+        }
+      }
+
+      if (input.status === 'DELIVERED') {
+        // Fetch active assignment rider IDs so we lock riders BEFORE assignments (strict lock order!)
+        const activeRows = await tx
+          .select({ id: assignments.id, riderId: assignments.riderId })
+          .from(assignments)
+          .where(and(eq(assignments.orderId, order.id), eq(assignments.state, 'ACTIVE')))
+          .orderBy(asc(assignments.riderId));
+
+        if (activeRows.length === 0) {
+          throw Errors.conflict(
+            'NO_ACTIVE_ASSIGNMENT',
+            'Order cannot be marked DELIVERED without an active rider assignment',
+          );
+        }
+        const assignment = activeRows[0]!;
+        if (claims.role === 'rider' && assignment.riderId !== claims.riderId) {
+          throw Errors.forbidden(
+            'FORBIDDEN_RIDER_ACCESS',
+            'Only the assigned rider may mark this order DELIVERED',
+          );
+        }
+
+        // Strict lock order step 2: lock rider
+        await tx.execute(sql`SELECT id FROM riders WHERE id = ${assignment.riderId} FOR UPDATE`);
+        // Strict lock order step 4: lock assignment
+        await tx.execute(sql`SELECT id FROM assignments WHERE id = ${assignment.id} FOR UPDATE`);
+
+        await tx
+          .update(assignments)
+          .set({ state: 'COMPLETED', endedAt: now })
+          .where(eq(assignments.id, assignment.id));
+
+        await tx
+          .update(riders)
+          .set({ activeCount: sql`${riders.activeCount} - 1` })
+          .where(and(eq(riders.id, assignment.riderId), sql`${riders.activeCount} >= 1`));
+
+        nextDispatchStatus = 'COMPLETED';
+        eventMetadata.released_rider_id = assignment.riderId;
+
+        const [rest] = await tx
+          .select({ zoneId: restaurants.zoneId })
+          .from(restaurants)
+          .where(eq(restaurants.id, order.restaurantId))
+          .limit(1);
+
+        if (rest) {
+          await queue.enqueueWakeNearby(
+            { zoneId: rest.zoneId, riderId: assignment.riderId },
+            { tx, singletonKey: `wake:${rest.zoneId}` },
+          );
+        }
+      }
+
+      if (input.status === 'CANCELLED') {
+        nextDispatchStatus = 'CANCELLED';
+        if (order.paymentStatus === 'SUCCEEDED') {
+          nextPaymentStatus = 'REFUND_PENDING';
+          eventMetadata.refund_marked = true;
+        }
+
+        // Find related pending offers & active assignments before locking riders in sorted ID order.
+        const pendingOffers = await tx
+          .select({ id: dispatchOffers.id, riderId: dispatchOffers.riderId })
+          .from(dispatchOffers)
+          .where(and(eq(dispatchOffers.orderId, order.id), eq(dispatchOffers.state, 'PENDING')));
+
+        const activeAssignments = await tx
+          .select({ id: assignments.id, riderId: assignments.riderId })
+          .from(assignments)
+          .where(and(eq(assignments.orderId, order.id), eq(assignments.state, 'ACTIVE')));
+
+        const riderIdsToLock = Array.from(
+          new Set([
+            ...pendingOffers.map((o) => o.riderId),
+            ...activeAssignments.map((a) => a.riderId),
+          ]),
+        ).sort();
+
+        if (riderIdsToLock.length > 0) {
+          // Strict lock order step 2: lock riders in deterministic ascending order
+          await tx.execute(
+            sql`SELECT id FROM riders WHERE id = ANY(${sql.param(riderIdsToLock)}::uuid[]) ORDER BY id ASC FOR UPDATE`,
+          );
+        }
+
+        if (pendingOffers.length > 0) {
+          const offerIds = pendingOffers.map((o) => o.id).sort();
+          await tx.execute(
+            sql`SELECT id FROM dispatch_offers WHERE id = ANY(${sql.param(offerIds)}::uuid[]) ORDER BY id ASC FOR UPDATE`,
+          );
+          await tx
+            .update(dispatchOffers)
+            .set({ state: 'CANCELLED', respondedAt: now, reason: input.reason ?? 'ORDER_CANCELLED' })
+            .where(inArray(dispatchOffers.id, offerIds));
+
+          for (const offer of pendingOffers) {
+            await tx
+              .update(riders)
+              .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+              .where(and(eq(riders.id, offer.riderId), sql`${riders.reservedCount} >= 1`));
+          }
+          eventMetadata.cancelled_offers = offerIds.length;
+        }
+
+        if (activeAssignments.length > 0) {
+          const assignmentIds = activeAssignments.map((a) => a.id).sort();
+          await tx.execute(
+            sql`SELECT id FROM assignments WHERE id = ANY(${sql.param(assignmentIds)}::uuid[]) ORDER BY id ASC FOR UPDATE`,
+          );
+          await tx
+            .update(assignments)
+            .set({ state: 'CANCELLED', endedAt: now })
+            .where(inArray(assignments.id, assignmentIds));
+
+          for (const assignment of activeAssignments) {
+            await tx
+              .update(riders)
+              .set({ activeCount: sql`${riders.activeCount} - 1` })
+              .where(and(eq(riders.id, assignment.riderId), sql`${riders.activeCount} >= 1`));
+          }
+          eventMetadata.cancelled_assignments = assignmentIds.length;
+        }
+      }
+
+      const [saved] = await tx
+        .update(orders)
+        .set({
+          status: input.status,
+          paymentStatus: nextPaymentStatus,
+          dispatchStatus: nextDispatchStatus,
+          version: nextVersion,
+          updatedAt: now,
+          ...(input.status === 'ACCEPTED' ? { acceptedAt: now } : {}),
+          ...(input.status === 'READY' ? { readyAt: now } : {}),
+          ...(input.status === 'PICKED_UP' ? { pickedUpAt: now } : {}),
+          ...(input.status === 'DELIVERED' ? { deliveredAt: now } : {}),
+          ...(input.status === 'CANCELLED' ? { cancelledAt: now } : {}),
+        })
+        .where(eq(orders.id, order.id))
+        .returning();
+
+      if (!saved) {
+        throw new Error('Failed to persist updated order state');
+      }
+
+      await tx.insert(orderEvents).values({
+        orderId: order.id,
+        eventType: `STATUS_${input.status}`,
+        fromStatus: order.status,
+        toStatus: input.status,
+        actorId: claims.actorId,
+        actorRole: claims.role,
+        orderVersion: nextVersion,
+        metadataJson: eventMetadata,
+      });
+
+      return serializeOrder(saved);
+    }),
+  );
+
+  await publishJson(RedisChannels.order(updated.id), {
+    type: 'status',
+    order_id: updated.id,
+    status: updated.status,
+    payment_status: updated.payment_status,
+    dispatch_status: updated.dispatch_status,
+    version: updated.version,
+    timestamp: updated.updated_at,
+  });
+
+  return updated;
+}
+
+export { getSqlState };

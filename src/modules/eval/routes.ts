@@ -10,6 +10,9 @@ export const evalRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/eval/actors',
     {
+      config: {
+        rateLimit: { max: 60, timeWindow: '1 minute' },
+      },
       schema: {
         tags: ['Evaluation'],
         summary: 'Provision test riders, restaurants, and customers with valid JWTs',

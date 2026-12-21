@@ -15,6 +15,8 @@ import {
 import { getEnv } from './config/env.js';
 import { AppError, formatErrorResponse } from './infra/errors.js';
 import { loggerOptions } from './infra/logger.js';
+import { registerRateLimiting } from './infra/rateLimit.js';
+import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { dispatchRoutes } from './modules/dispatch/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
@@ -22,6 +24,7 @@ import { locationRoutes } from './modules/locations/routes.js';
 import { observabilityRoutes } from './modules/observability/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentWebhookRoutes } from './modules/payments/routes.js';
+import { supportRoutes } from './modules/support/routes.js';
 import { trackingRoutes } from './modules/tracking/routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -86,6 +89,8 @@ export async function buildApp(): Promise<FastifyInstance> {
         { name: 'Dispatch', description: 'Rider offer listing, acceptance, and decline' },
         { name: 'Payments', description: 'HMAC-SHA256 signed payment provider webhooks' },
         { name: 'Tracking', description: 'Live SSE order tracking and dynamic ETA' },
+        { name: 'Support', description: 'Grounded AI order support with read-only tool calls' },
+        { name: 'Admin', description: 'Protected operations APIs and live metrics' },
       ],
     },
     transform: jsonSchemaTransform,
@@ -163,6 +168,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       );
   });
 
+  await registerRateLimiting(app);
+
   await app.register(observabilityRoutes);
   await app.register(authRoutes);
   if (env.ENABLE_EVAL_HOOKS) {
@@ -173,6 +180,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(dispatchRoutes);
   await app.register(paymentWebhookRoutes);
   await app.register(trackingRoutes);
+  await app.register(supportRoutes);
+  await app.register(adminRoutes);
 
   return app;
 }

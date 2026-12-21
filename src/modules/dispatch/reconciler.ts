@@ -5,6 +5,7 @@ import { getDb } from '../../infra/db.js';
 import { logger } from '../../infra/logger.js';
 import { getDispatchQueue } from '../../infra/queue.js';
 import { sweepStaleRiders } from '../locations/service.js';
+import { refreshAllZoneSurges } from './surge.js';
 import { checkDispatchInvariants, expireOffer } from './service.js';
 
 export interface ReconcileSummary {
@@ -82,7 +83,16 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     logger.warn({ err }, 'Reconciler stale rider sweep skipped due to Valkey error');
   }
 
-  // 4. Audit DB invariants loudly (never hide drift!)
+  // 4. Refresh live zone surge metrics (B2)
+  if (env.ENABLE_SURGE) {
+    try {
+      await refreshAllZoneSurges();
+    } catch (err) {
+      logger.warn({ err }, 'Reconciler surge refresh failed');
+    }
+  }
+
+  // 5. Audit DB invariants loudly (never hide drift!)
   try {
     const invariants = await checkDispatchInvariants();
     if (

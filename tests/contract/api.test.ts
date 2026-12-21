@@ -10,6 +10,7 @@ describe('API contract & Fastify foundation', () => {
     resetEnvCacheForTests();
     process.env.JWT_SECRET = 'contract-test-secret-must-be-at-least-32-chars-long!!';
     process.env.ENABLE_EVAL_HOOKS = 'false';
+    process.env.ENABLE_RATE_LIMIT = 'false';
     process.env.LOG_LEVEL = 'silent';
     loadEnv();
     app = await buildApp();
@@ -41,6 +42,9 @@ describe('API contract & Fastify foundation', () => {
     expect(spec.paths['/api/payments/webhook']).toBeDefined();
     expect(spec.paths['/api/orders/{id}/track']).toBeDefined();
     expect(spec.paths['/api/orders/{id}/track-ticket']).toBeDefined();
+    expect(spec.paths['/api/support/ask']).toBeDefined();
+    expect(spec.paths['/api/admin/ops/snapshot']).toBeDefined();
+    expect(spec.paths['/metrics']).toBeDefined();
 
     const uiRes = await app.inject({ method: 'GET', url: '/docs/' });
     expect([200, 302]).toContain(uiRes.statusCode);

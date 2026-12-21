@@ -1,0 +1,447 @@
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod/v4';
+import { getEnv } from '../../config/env.js';
+import {
+  assignments,
+  batches,
+  dispatchOffers,
+  orderEvents,
+  orders,
+  restaurants,
+  riders,
+} from '../../db/schema.js';
+import { getDb, withDeadlockRetry } from '../../infra/db.js';
+import { Errors } from '../../infra/errors.js';
+import { collectLiveMetrics, formatPrometheusMetrics } from '../../infra/metrics.js';
+import { getDispatchQueue } from '../../infra/queue.js';
+import { publishJson, RedisChannels } from '../../infra/redis.js';
+import { requireRoles } from '../auth/guard.js';
+import { refreshAllZoneSurges } from '../dispatch/surge.js';
+import { getRiderHeartbeatStatus } from '../locations/service.js';
+import { orderIdParamSchema, orderStatusSchema } from '../orders/schemas.js';
+import { minorToMajor } from '../orders/money.js';
+import { classifyDelayReason } from '../support/delayClassifier.js';
+import { sseHub } from '../tracking/sseHub.js';
+
+export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
+  // Prometheus scrape endpoint (optionally protected by METRICS_TOKEN bearer header)
+  app.get(
+    '/metrics',
+    {
+      schema: {
+        tags: ['Observability'],
+        summary: 'Live Prometheus metrics including real SQL-audited invariants',
+      },
+    },
+    async (req, reply) => {
+      const env = getEnv();
+      if (env.METRICS_TOKEN && env.METRICS_TOKEN.trim().length > 0) {
+        const auth = req.headers.authorization;
+        if (auth !== `Bearer ${env.METRICS_TOKEN.trim()}`) {
+          throw Errors.unauthorized('INVALID_METRICS_TOKEN', 'Valid metrics bearer token required');
+        }
+      }
+      const snapshot = await collectLiveMetrics();
+      return reply
+        .header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
+        .send(formatPrometheusMetrics(snapshot));
+    },
+  );
+
+  app.get(
+    '/api/admin/orders',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'List orders with live delay classifications for operations',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          status: orderStatusSchema.optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+        }),
+      },
+    },
+    async (req) => {
+      const db = getDb();
+      const env = getEnv();
+      const rows = await db
+        .select({
+          order: orders,
+          restaurantName: restaurants.name,
+          restLat: restaurants.lat,
+          restLng: restaurants.lng,
+          zoneId: restaurants.zoneId,
+        })
+        .from(orders)
+        .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+        .where(req.query.status ? eq(orders.status, req.query.status) : undefined)
+        .orderBy(desc(orders.updatedAt))
+        .limit(req.query.limit);
+
+      const expiredMap = new Map<string, number>();
+      if (rows.length > 0) {
+        const expRows = await db
+          .select({ orderId: dispatchOffers.orderId, cnt: sql<number>`COUNT(*)::int` })
+          .from(dispatchOffers)
+          .where(
+            and(
+              inArray(
+                dispatchOffers.orderId,
+                rows.map((r) => r.order.id),
+              ),
+              eq(dispatchOffers.state, 'EXPIRED'),
+            ),
+          )
+          .groupBy(dispatchOffers.orderId);
+        for (const e of expRows) expiredMap.set(e.orderId, e.cnt);
+      }
+
+      const items = await Promise.all(
+        rows.map(async ({ order, restaurantName, restLat, restLng, zoneId }) => {
+          let hb: { isOnline: boolean; ageSeconds: number | null } | null = null;
+          if (order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
+            try {
+              const s = await getRiderHeartbeatStatus(order.assignedRiderId, env.RIDER_OFFLINE_SECONDS);
+              hb = { isOnline: s.isOnline, ageSeconds: s.ageMs !== null ? Math.round(s.ageMs / 1000) : null };
+            } catch {
+              hb = null;
+            }
+          }
+          const delay = classifyDelayReason({
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            dispatchStatus: order.dispatchStatus,
+            placedAt: order.placedAt,
+            acceptedAt: order.acceptedAt,
+            readyAt: order.readyAt,
+            pickedUpAt: order.pickedUpAt,
+            deliveredAt: order.deliveredAt,
+            expectedPrepSec: order.expectedPrepSec,
+            lastDispatchReason: order.lastDispatchReason,
+            expiredOfferCount: expiredMap.get(order.id) ?? 0,
+            hasActiveAssignment: Boolean(order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED'),
+            riderHeartbeat: hb,
+            restaurantCoords: { lat: restLat, lng: restLng },
+            dropoffCoords: { lat: order.deliveryLat, lng: order.deliveryLng },
+          });
+
+          return {
+            id: order.id,
+            status: order.status,
+            payment_status: order.paymentStatus,
+            dispatch_status: order.dispatchStatus,
+            total: minorToMajor(order.totalMinor),
+            currency: order.currency,
+            restaurant_id: order.restaurantId,
+            restaurant_name: restaurantName,
+            zone_id: zoneId,
+            assigned_rider_id: order.assignedRiderId,
+            batch_id: order.batchId,
+            surge_multiplier: order.surgeMultiplier,
+            last_dispatch_reason: order.lastDispatchReason,
+            delay_reason: delay,
+            pickup: { lat: restLat, lng: restLng },
+            dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
+            updated_at: order.updatedAt.toISOString(),
+          };
+        }),
+      );
+
+      return { orders: items };
+    },
+  );
+
+  app.get(
+    '/api/admin/riders',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'List riders with live heartbeat freshness and capacity usage',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          limit: z.coerce.number().int().min(1).max(500).default(100),
+        }),
+      },
+    },
+    async (req) => {
+      const db = getDb();
+      const env = getEnv();
+      const rows = await db.select().from(riders).limit(req.query.limit);
+
+      const list = await Promise.all(
+        rows.map(async (r) => {
+          let isOnline = false;
+          let ageSeconds: number | null = null;
+          let lat = r.lastLat;
+          let lng = r.lastLng;
+          try {
+            const hb = await getRiderHeartbeatStatus(r.id, env.RIDER_OFFLINE_SECONDS);
+            isOnline = hb.isOnline;
+            ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
+            if (hb.lat !== null && hb.lng !== null) {
+              lat = hb.lat;
+              lng = hb.lng;
+            }
+          } catch {
+            // fallback to DB snapshot
+          }
+          return {
+            id: r.id,
+            capacity: r.capacity,
+            active_count: r.activeCount,
+            reserved_count: r.reservedCount,
+            free_slots: Math.max(0, r.capacity - r.activeCount - r.reservedCount),
+            is_online: isOnline,
+            last_ping_age_seconds: ageSeconds,
+            location: lat !== null && lng !== null ? { lat, lng } : null,
+          };
+        }),
+      );
+
+      return { riders: list };
+    },
+  );
+
+  app.get(
+    '/api/admin/ops/snapshot',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Full live operations snapshot (metrics, invariants, surge zones, active batches)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async () => {
+      const db = getDb();
+      const [metrics, surgeZones, activeBatches] = await Promise.all([
+        collectLiveMetrics(),
+        refreshAllZoneSurges(),
+        db.select().from(batches).where(eq(batches.state, 'ACTIVE')).limit(50),
+      ]);
+
+      return {
+        metrics,
+        surge_zones: surgeZones,
+        active_batches: activeBatches.map((b) => ({
+          id: b.id,
+          rider_id: b.riderId,
+          state: b.state,
+          detour_ratio: b.detourRatio,
+          route_stops: b.routeStopsJson,
+          created_at: b.createdAt.toISOString(),
+        })),
+        generated_at: new Date().toISOString(),
+      };
+    },
+  );
+
+  app.get(
+    '/api/admin/ops/stream',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Live SSE operations stream for dispatch console',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (req, reply) => {
+      reply.hijack();
+      const rawRes = reply.raw;
+      rawRes.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      rawRes.flushHeaders();
+
+      let closed = false;
+      let seq = 0;
+
+      const write = (event: string, data: unknown) => {
+        if (closed || rawRes.writableEnded || rawRes.destroyed) return;
+        seq += 1;
+        try {
+          rawRes.write(`id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        } catch {
+          cleanup();
+        }
+      };
+
+      const sub = await sseHub.subscribe(RedisChannels.opsDispatch(), (msg) => {
+        write('ops', msg);
+      });
+
+      const keepalive = setInterval(() => {
+        if (closed || rawRes.writableEnded) {
+          cleanup();
+          return;
+        }
+        try {
+          rawRes.write(': keepalive\n\n');
+        } catch {
+          cleanup();
+        }
+      }, 15_000);
+      keepalive.unref();
+
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(keepalive);
+        void sub.unsubscribe();
+        try {
+          if (!rawRes.writableEnded) rawRes.end();
+        } catch {
+          // ignore
+        }
+      };
+
+      req.raw.on('close', cleanup);
+      rawRes.on('error', cleanup);
+
+      const snapshot = await collectLiveMetrics();
+      write('snapshot', snapshot);
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/reassign',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Safely release pending offer or pre-pickup assignment and re-dispatch a READY order',
+        security: [{ bearerAuth: [] }],
+        params: orderIdParamSchema,
+        body: z
+          .object({
+            reason: z.string().max(250).optional(),
+          })
+          .optional(),
+      },
+    },
+    async (req) => {
+      const orderId = req.params.id;
+      const reason = req.body?.reason ?? 'ADMIN_REASSIGN';
+      const db = getDb();
+      const queue = getDispatchQueue();
+
+      const result = await withDeadlockRetry(() =>
+        db.transaction(async (tx) => {
+          await tx.execute(sql`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`);
+          const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+          if (!order) throw Errors.notFound('ORDER_NOT_FOUND', `Order ${orderId} not found`);
+          if (order.status !== 'READY') {
+            throw Errors.conflict(
+              'CANNOT_REASSIGN_ORDER',
+              `Only READY (pre-pickup) orders can be reassigned (current status: ${order.status})`,
+            );
+          }
+
+          const pendingOffers = await tx
+            .select({ id: dispatchOffers.id, riderId: dispatchOffers.riderId })
+            .from(dispatchOffers)
+            .where(and(eq(dispatchOffers.orderId, orderId), eq(dispatchOffers.state, 'PENDING')));
+          const activeAssigns = await tx
+            .select({ id: assignments.id, riderId: assignments.riderId })
+            .from(assignments)
+            .where(and(eq(assignments.orderId, orderId), eq(assignments.state, 'ACTIVE')));
+
+          const riderIds = Array.from(
+            new Set([
+              ...pendingOffers.map((o) => o.riderId),
+              ...activeAssigns.map((a) => a.riderId),
+            ]),
+          ).sort();
+
+          if (riderIds.length > 0) {
+            await tx
+              .select({ id: riders.id })
+              .from(riders)
+              .where(inArray(riders.id, riderIds))
+              .orderBy(sql`id ASC`)
+              .for('update');
+          }
+
+          const nowRes = await tx.execute(sql`SELECT clock_timestamp() AS ts`);
+          const now = new Date(String((nowRes.rows[0] as { ts: unknown }).ts));
+
+          if (pendingOffers.length > 0) {
+            const ids = pendingOffers.map((o) => o.id).sort();
+            await tx
+              .update(dispatchOffers)
+              .set({ state: 'CANCELLED', respondedAt: now, reason })
+              .where(inArray(dispatchOffers.id, ids));
+            for (const o of pendingOffers) {
+              await tx
+                .update(riders)
+                .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+                .where(and(eq(riders.id, o.riderId), sql`${riders.reservedCount} >= 1`));
+            }
+          }
+
+          if (activeAssigns.length > 0) {
+            const ids = activeAssigns.map((a) => a.id).sort();
+            await tx
+              .update(assignments)
+              .set({ state: 'CANCELLED', endedAt: now })
+              .where(inArray(assignments.id, ids));
+            for (const a of activeAssigns) {
+              await tx
+                .update(riders)
+                .set({ activeCount: sql`${riders.activeCount} - 1` })
+                .where(and(eq(riders.id, a.riderId), sql`${riders.activeCount} >= 1`));
+            }
+          }
+
+          const nextVersion = order.version + 1;
+          await tx
+            .update(orders)
+            .set({
+              assignedRiderId: null,
+              batchId: null,
+              dispatchStatus: 'WAITING',
+              lastDispatchReason: reason,
+              version: nextVersion,
+              updatedAt: now,
+            })
+            .where(eq(orders.id, orderId));
+
+          await tx.insert(orderEvents).values({
+            orderId,
+            eventType: 'ADMIN_REASSIGNED',
+            fromStatus: order.status,
+            toStatus: order.status,
+            actorId: req.auth!.actorId,
+            actorRole: 'admin',
+            orderVersion: nextVersion,
+            metadataJson: { reason },
+          });
+
+          await queue.enqueueDispatchOrder(
+            { orderId, round: order.dispatchRound },
+            { tx, singletonKey: `dispatch:${orderId}:admin:${Date.now()}` },
+          );
+
+          return { order_id: orderId, status: order.status, dispatch_status: 'WAITING', version: nextVersion };
+        }),
+      );
+
+      await publishJson(RedisChannels.order(orderId), {
+        type: 'dispatch',
+        order_id: orderId,
+        dispatch_status: 'WAITING',
+        version: result.version,
+        reason,
+      });
+
+      return result;
+    },
+  );
+};

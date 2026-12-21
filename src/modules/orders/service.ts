@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
 import {
   assignments,
+  batches,
   dispatchOffers,
   idempotencyKeys,
   orderEvents,
@@ -493,6 +494,31 @@ export async function updateOrderStatus(params: {
         nextDispatchStatus = 'COMPLETED';
         eventMetadata.released_rider_id = assignment.riderId;
 
+        // B3: Prune delivered order's stops from batch and complete batch if no active assignments remain.
+        if (order.batchId) {
+          const [batch] = await tx
+            .select()
+            .from(batches)
+            .where(eq(batches.id, order.batchId))
+            .limit(1);
+          if (batch) {
+            const remainingStops = batch.routeStopsJson.filter((s) => s.order_id !== order.id);
+            const remainingActive = await tx
+              .select({ id: assignments.id })
+              .from(assignments)
+              .where(and(eq(assignments.batchId, batch.id), eq(assignments.state, 'ACTIVE')))
+              .limit(1);
+            await tx
+              .update(batches)
+              .set({
+                routeStopsJson: remainingStops,
+                state: remainingActive.length === 0 ? 'COMPLETED' : 'ACTIVE',
+                updatedAt: now,
+              })
+              .where(eq(batches.id, batch.id));
+          }
+        }
+
         const [rest] = await tx
           .select({ zoneId: restaurants.zoneId })
           .from(restaurants)
@@ -584,6 +610,31 @@ export async function updateOrderStatus(params: {
               .where(and(eq(riders.id, assignment.riderId), sql`${riders.activeCount} >= 1`));
           }
           eventMetadata.cancelled_assignments = assignmentIds.length;
+        }
+
+        // B3: Prune cancelled order's stops from batch and complete batch when no active assignments remain.
+        if (order.batchId) {
+          const [batch] = await tx
+            .select()
+            .from(batches)
+            .where(eq(batches.id, order.batchId))
+            .limit(1);
+          if (batch) {
+            const remainingStops = batch.routeStopsJson.filter((s) => s.order_id !== order.id);
+            const remainingActive = await tx
+              .select({ id: assignments.id })
+              .from(assignments)
+              .where(and(eq(assignments.batchId, batch.id), eq(assignments.state, 'ACTIVE')))
+              .limit(1);
+            await tx
+              .update(batches)
+              .set({
+                routeStopsJson: remainingStops,
+                state: remainingActive.length === 0 ? 'COMPLETED' : 'ACTIVE',
+                updatedAt: now,
+              })
+              .where(eq(batches.id, batch.id));
+          }
         }
       }
 

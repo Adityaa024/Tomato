@@ -14,6 +14,9 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
     '/api/orders',
     {
       preHandler: authenticateRequest,
+      config: {
+        rateLimit: { max: 120, timeWindow: '1 minute' },
+      },
       schema: {
         tags: ['Orders'],
         summary: 'Create an order idempotently (requires Idempotency-Key header)',

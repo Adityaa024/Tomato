@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
-import { assignments, orders, restaurants, riders } from '../../db/schema.js';
+import { assignments, batches, orders, restaurants, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import type { AuthClaims } from '../auth/jwt.js';
@@ -26,6 +26,8 @@ export interface TrackingSnapshot {
   dispatch_status: string;
   version: number;
   assigned_rider_id: string | null;
+  batch_id: string | null;
+  route_stops: Array<{ type: string; order_id: string; lat: number; lng: number }> | null;
   restaurant: {
     id: string;
     name: string;
@@ -157,6 +159,16 @@ export async function buildTrackingSnapshot(orderId: string): Promise<TrackingSn
     riderLocation: etaRiderInput,
   });
 
+  let routeStops: TrackingSnapshot['route_stops'] = null;
+  if (order.batchId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
+    const [batch] = await db
+      .select({ routeStopsJson: batches.routeStopsJson })
+      .from(batches)
+      .where(and(eq(batches.id, order.batchId), eq(batches.state, 'ACTIVE')))
+      .limit(1);
+    if (batch) routeStops = batch.routeStopsJson;
+  }
+
   return {
     order_id: order.id,
     status: order.status,
@@ -164,6 +176,8 @@ export async function buildTrackingSnapshot(orderId: string): Promise<TrackingSn
     dispatch_status: order.dispatchStatus,
     version: order.version,
     assigned_rider_id: activeRiderId,
+    batch_id: order.batchId ?? null,
+    route_stops: routeStops,
     restaurant: {
       id: restaurant.id,
       name: restaurant.name,

@@ -27,6 +27,7 @@ export const acceptOfferResponseSchema = z.object({
   order_id: z.uuid(),
   rider_id: z.uuid(),
   assignment_id: z.uuid(),
+  batch_id: z.uuid().optional(),
   order_status: z.string(),
   dispatch_status: z.literal('ASSIGNED'),
   accepted_at: z.string(),

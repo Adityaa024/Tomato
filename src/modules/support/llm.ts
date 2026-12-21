@@ -1,0 +1,252 @@
+import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from '@google/genai';
+import { getEnv } from '../../config/env.js';
+import type { SupportToolDeclaration } from './tools.js';
+
+export interface LlmToolCall {
+  id?: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface LlmTurnResult {
+  text?: string;
+  toolCalls?: LlmToolCall[];
+}
+
+export interface LlmMessage {
+  role: 'user' | 'model' | 'tool';
+  text?: string;
+  toolCalls?: LlmToolCall[];
+  toolResponses?: Array<{ id?: string; name: string; result: Record<string, unknown> }>;
+}
+
+export interface LlmProvider {
+  readonly name: string;
+  isConfigured(): boolean;
+  generate(params: {
+    systemInstruction: string;
+    messages: LlmMessage[];
+    tools: SupportToolDeclaration[];
+    signal: AbortSignal;
+  }): Promise<LlmTurnResult>;
+}
+
+function toGeminiDeclarations(tools: SupportToolDeclaration[]): FunctionDeclaration[] {
+  return tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    parameters: {
+      type: Type.OBJECT,
+      properties: Object.fromEntries(
+        Object.entries(t.parameters.properties).map(([k, v]) => [
+          k,
+          { type: Type.STRING, description: v.description },
+        ]),
+      ),
+    },
+  }));
+}
+
+function toGeminiContents(messages: LlmMessage[]): Content[] {
+  return messages.map((m) => {
+    if (m.role === 'user') {
+      return { role: 'user', parts: [{ text: m.text ?? '' }] };
+    }
+    if (m.role === 'model') {
+      const parts: Content['parts'] = [];
+      if (m.text) parts.push({ text: m.text });
+      if (m.toolCalls) {
+        for (const call of m.toolCalls) {
+          parts.push({
+            functionCall: {
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              args: call.args,
+            },
+          });
+        }
+      }
+      return { role: 'model', parts };
+    }
+    // Tool responses return under role 'user' with matching call.id
+    return {
+      role: 'user',
+      parts: (m.toolResponses ?? []).map((r) => ({
+        functionResponse: {
+          ...(r.id ? { id: r.id } : {}),
+          name: r.name,
+          response: { result: r.result },
+        },
+      })),
+    };
+  });
+}
+
+export class GeminiProvider implements LlmProvider {
+  public readonly name = 'gemini';
+
+  isConfigured(): boolean {
+    const key = getEnv().GEMINI_API_KEY;
+    return Boolean(key && key.trim().length > 0);
+  }
+
+  async generate(params: {
+    systemInstruction: string;
+    messages: LlmMessage[];
+    tools: SupportToolDeclaration[];
+    signal: AbortSignal;
+  }): Promise<LlmTurnResult> {
+    const env = getEnv();
+    const apiKey = env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error('GEMINI_API_KEY is not configured');
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: env.GEMINI_MODEL,
+      contents: toGeminiContents(params.messages),
+      config: {
+        systemInstruction: params.systemInstruction,
+        temperature: 0.1,
+        tools: [{ functionDeclarations: toGeminiDeclarations(params.tools) }],
+        abortSignal: params.signal,
+      },
+    });
+
+    const fnCalls = response.functionCalls;
+    if (fnCalls && fnCalls.length > 0) {
+      return {
+        toolCalls: fnCalls.map((fc) => ({
+          id: fc.id,
+          name: fc.name ?? '',
+          args: (fc.args ?? {}) as Record<string, unknown>,
+        })),
+      };
+    }
+
+    return { text: response.text ?? '' };
+  }
+}
+
+export class OpenAiCompatProvider implements LlmProvider {
+  public readonly name = 'openai-compatible';
+
+  isConfigured(): boolean {
+    const env = getEnv();
+    return Boolean(env.OPENAI_COMPAT_BASE_URL && env.OPENAI_COMPAT_API_KEY && env.OPENAI_COMPAT_MODEL);
+  }
+
+  async generate(params: {
+    systemInstruction: string;
+    messages: LlmMessage[];
+    tools: SupportToolDeclaration[];
+    signal: AbortSignal;
+  }): Promise<LlmTurnResult> {
+    const env = getEnv();
+    const url = `${env.OPENAI_COMPAT_BASE_URL!.replace(/\/$/, '')}/chat/completions`;
+
+    const msgs: Array<Record<string, unknown>> = [
+      { role: 'system', content: params.systemInstruction },
+    ];
+    for (const m of params.messages) {
+      if (m.role === 'user') {
+        msgs.push({ role: 'user', content: m.text ?? '' });
+      } else if (m.role === 'model') {
+        msgs.push({
+          role: 'assistant',
+          content: m.text ?? null,
+          ...(m.toolCalls
+            ? {
+                tool_calls: m.toolCalls.map((c, idx) => ({
+                  id: c.id ?? `call_${idx}`,
+                  type: 'function',
+                  function: { name: c.name, arguments: JSON.stringify(c.args) },
+                })),
+              }
+            : {}),
+        });
+      } else {
+        for (const r of m.toolResponses ?? []) {
+          msgs.push({
+            role: 'tool',
+            tool_call_id: r.id ?? r.name,
+            content: JSON.stringify(r.result),
+          });
+        }
+      }
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${env.OPENAI_COMPAT_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: env.OPENAI_COMPAT_MODEL,
+        temperature: 0.1,
+        messages: msgs,
+        tools: params.tools.map((t) => ({
+          type: 'function',
+          function: {
+            name: t.name,
+            description: t.description,
+            parameters: { type: 'object', properties: {} },
+          },
+        })),
+      }),
+      signal: params.signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(`OpenAI-compatible provider returned HTTP ${res.status}`);
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+        };
+      }>;
+    };
+    const msg = json.choices?.[0]?.message;
+    if (msg?.tool_calls && msg.tool_calls.length > 0) {
+      return {
+        toolCalls: msg.tool_calls.map((tc) => {
+          let parsedArgs: Record<string, unknown> = {};
+          try {
+            parsedArgs = JSON.parse(tc.function?.arguments ?? '{}') as Record<string, unknown>;
+          } catch {
+            parsedArgs = {};
+          }
+          return {
+            id: tc.id,
+            name: tc.function?.name ?? '',
+            args: parsedArgs,
+          };
+        }),
+      };
+    }
+    return { text: msg?.content ?? '' };
+  }
+}
+
+let providerOverride: LlmProvider | null = null;
+
+export function setLlmProviderForTests(provider: LlmProvider | null): void {
+  providerOverride = provider;
+}
+
+export function getActiveLlmProvider(): LlmProvider | null {
+  if (providerOverride) return providerOverride;
+  const env = getEnv();
+  if (env.LLM_PROVIDER === 'none') return null;
+  if (env.LLM_PROVIDER === 'openai-compatible') {
+    const p = new OpenAiCompatProvider();
+    return p.isConfigured() ? p : null;
+  }
+  const gemini = new GeminiProvider();
+  return gemini.isConfigured() ? gemini : null;
+}

@@ -49,10 +49,11 @@ describe('Phase 1 Integration (real PostgreSQL + real Redis + pg-boss)', () => {
   it('reports truthful /ready status when PostgreSQL and Redis are connected', async () => {
     const res = await app.inject({ method: 'GET', url: '/ready' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({
-      status: 'ready',
-      checks: { postgres: true, valkey: true },
-    });
+    const body = res.json();
+    expect(body.status).toBe('ready');
+    expect(body.checks.postgres).toBe(true);
+    expect(body.checks.valkey).toBe(true);
+    expect(typeof body.checks.worker).toBe('boolean');
   });
 
   it('registers and logs in normal users and enforces role profile mapping on /api/auth/me', async () => {

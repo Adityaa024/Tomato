@@ -1,0 +1,279 @@
+import { eq } from 'drizzle-orm';
+import { getEnv } from '../../config/env.js';
+import { riders } from '../../db/schema.js';
+import { getDb } from '../../infra/db.js';
+import { Errors } from '../../infra/errors.js';
+import { logger } from '../../infra/logger.js';
+import { getDispatchQueue } from '../../infra/queue.js';
+import { getRedis, RedisChannels, RedisKeys } from '../../infra/redis.js';
+import type { AuthClaims } from '../auth/jwt.js';
+import { EVICT_IF_STALE_LUA, RECORD_PING_LUA } from './geoScripts.js';
+import type { RiderLocationBody, RiderLocationResponse } from './schemas.js';
+
+export interface NearbyRiderCandidate {
+  riderId: string;
+  distanceKm: number;
+  lat: number;
+  lng: number;
+  ageMs: number;
+}
+
+export interface RiderHeartbeatStatus {
+  isOnline: boolean;
+  ageMs: number | null;
+  lat: number | null;
+  lng: number | null;
+  serverNowMs: number;
+}
+
+export async function getRedisServerTimeMs(): Promise<number> {
+  const redis = getRedis();
+  const res = (await redis.time()) as unknown as [string | number, string | number];
+  return Number(res[0]) * 1000 + Math.floor(Number(res[1]) / 1000);
+}
+
+/**
+ * Ingests a rider's GPS heartbeat into Valkey GEO + heartbeat ZSET atomically.
+ * Throttles PostgreSQL snapshot writes to at most once every 15s per rider.
+ */
+export async function recordRiderLocation(params: {
+  claims: AuthClaims;
+  riderId: string;
+  input: RiderLocationBody;
+}): Promise<RiderLocationResponse> {
+  const { claims, riderId, input } = params;
+  const env = getEnv();
+
+  if (claims.role === 'rider') {
+    if (claims.riderId !== riderId) {
+      throw Errors.forbidden(
+        'FORBIDDEN_RIDER_ACCESS',
+        'Riders may only update their own location',
+      );
+    }
+  } else if (claims.role !== 'admin') {
+    throw Errors.forbidden('FORBIDDEN_ROLE', 'Only riders or admins can update rider locations');
+  }
+
+  const offlineMs = env.RIDER_OFFLINE_SECONDS * 1000;
+  const redis = getRedis();
+
+  let nowMs: number;
+  let wasOnline: boolean;
+  try {
+    const result = (await redis.eval(
+      RECORD_PING_LUA,
+      4,
+      RedisKeys.ridersGeo,
+      RedisKeys.ridersHeartbeat,
+      RedisKeys.riderMeta(riderId),
+      RedisChannels.opsDispatch(),
+      riderId,
+      String(input.lng),
+      String(input.lat),
+      String(offlineMs),
+      input.speed_mps !== undefined ? String(input.speed_mps) : '',
+      input.heading !== undefined ? String(input.heading) : '',
+      input.accuracy_m !== undefined ? String(input.accuracy_m) : '',
+      '3600',
+    )) as [number | string, number | string];
+
+    nowMs = Number(result[0]);
+    wasOnline = Number(result[1]) === 1;
+  } catch (err) {
+    logger.error({ err, riderId }, 'Failed to record rider location in Valkey/Redis');
+    throw Errors.serviceUnavailable(
+      'LOCATION_STORE_UNAVAILABLE',
+      'Rider location store is temporarily unavailable',
+    );
+  }
+
+  // Throttled PostgreSQL fallback snapshot (max 1 write per 15s per rider).
+  void redis
+    .set(RedisKeys.riderDbFlush(riderId), '1', 'EX', 15, 'NX')
+    .then(async (acquired) => {
+      if (acquired !== 'OK') return;
+      await getDb()
+        .update(riders)
+        .set({
+          lastLat: input.lat,
+          lastLng: input.lng,
+          lastSeenAt: new Date(nowMs),
+          isOnlineHint: true,
+        })
+        .where(eq(riders.id, riderId));
+    })
+    .catch((err) => {
+      logger.warn({ err, riderId }, 'Throttled rider DB snapshot write failed');
+    });
+
+  // Event-driven wake-up when a previously offline rider comes online.
+  const reconnected = !wasOnline;
+  if (reconnected) {
+    const zoneId = `z_${input.lat.toFixed(2)}_${input.lng.toFixed(2)}`;
+    void getDispatchQueue()
+      .enqueueWakeNearby(
+        { zoneId, riderId },
+        { singletonKey: `wake:rider:${zoneId}` },
+      )
+      .catch((err) => {
+        logger.warn({ err, riderId }, 'Failed to enqueue wake-nearby job on rider reconnect');
+      });
+  }
+
+  return {
+    ok: true,
+    rider_id: riderId,
+    received_at_ms: nowMs,
+    is_online: true,
+    reconnected,
+  };
+}
+
+/**
+ * Race-safe eviction: removes a rider from riders:geo ONLY if its heartbeat
+ * is still stale according to Valkey server TIME at execution instant.
+ */
+export async function evictIfStale(riderId: string, offlineSeconds?: number): Promise<boolean> {
+  const env = getEnv();
+  const offlineMs = (offlineSeconds ?? env.RIDER_OFFLINE_SECONDS) * 1000;
+  const redis = getRedis();
+  const evicted = (await redis.eval(
+    EVICT_IF_STALE_LUA,
+    2,
+    RedisKeys.ridersGeo,
+    RedisKeys.ridersHeartbeat,
+    riderId,
+    String(offlineMs),
+  )) as number | string;
+  return Number(evicted) === 1;
+}
+
+/**
+ * Searches Valkey GEO for riders within radiusKm sorted ascending by distance,
+ * filters out stale heartbeats (> offlineSeconds), and lazily triggers atomic
+ * eviction for any stale members encountered.
+ *
+ * Intentionally avoids a tight COUNT cap so full or offline nearby riders
+ * cannot hide eligible riders farther out in the same radius.
+ */
+export async function searchFreshNearbyRiders(params: {
+  lat: number;
+  lng: number;
+  radiusKm: number;
+  offlineSeconds?: number;
+}): Promise<NearbyRiderCandidate[]> {
+  const env = getEnv();
+  const offlineMs = (params.offlineSeconds ?? env.RIDER_OFFLINE_SECONDS) * 1000;
+  const redis = getRedis();
+
+  const raw = (await redis.geosearch(
+    RedisKeys.ridersGeo,
+    'FROMLONLAT',
+    params.lng,
+    params.lat,
+    'BYRADIUS',
+    params.radiusKm,
+    'km',
+    'ASC',
+    'WITHDIST',
+    'WITHCOORD',
+  )) as Array<[string, string, [string, string]]>;
+
+  if (!raw || raw.length === 0) return [];
+
+  const memberIds = raw.map((entry) => entry[0]);
+  const [serverNowMs, scores] = await Promise.all([
+    getRedisServerTimeMs(),
+    redis.zmscore(RedisKeys.ridersHeartbeat, ...memberIds),
+  ]);
+
+  const fresh: NearbyRiderCandidate[] = [];
+  const staleIds: string[] = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i]!;
+    const riderId = entry[0];
+    const distanceKm = Number(entry[1]);
+    const lng = Number(entry[2][0]);
+    const lat = Number(entry[2][1]);
+    const scoreStr = scores[i];
+
+    if (scoreStr === null || scoreStr === undefined) {
+      staleIds.push(riderId);
+      continue;
+    }
+    const ageMs = serverNowMs - Number(scoreStr);
+    if (ageMs > offlineMs) {
+      staleIds.push(riderId);
+      continue;
+    }
+    fresh.push({ riderId, distanceKm, lat, lng, ageMs: Math.max(0, ageMs) });
+  }
+
+  // Lazy atomic cleanup — never races a fresh ping because Lua re-checks TIME & ZSCORE.
+  if (staleIds.length > 0) {
+    void Promise.allSettled(staleIds.map((id) => evictIfStale(id, params.offlineSeconds)));
+  }
+
+  return fresh;
+}
+
+export async function getRiderHeartbeatStatus(
+  riderId: string,
+  offlineSeconds?: number,
+): Promise<RiderHeartbeatStatus> {
+  const env = getEnv();
+  const offlineMs = (offlineSeconds ?? env.RIDER_OFFLINE_SECONDS) * 1000;
+  const redis = getRedis();
+
+  const [serverNowMs, scoreStr, meta] = await Promise.all([
+    getRedisServerTimeMs(),
+    redis.zscore(RedisKeys.ridersHeartbeat, riderId),
+    redis.hgetall(RedisKeys.riderMeta(riderId)),
+  ]);
+
+  const lat = meta.lat !== undefined ? Number(meta.lat) : null;
+  const lng = meta.lng !== undefined ? Number(meta.lng) : null;
+
+  if (scoreStr === null) {
+    return { isOnline: false, ageMs: null, lat, lng, serverNowMs };
+  }
+  const ageMs = Math.max(0, serverNowMs - Number(scoreStr));
+  return {
+    isOnline: ageMs <= offlineMs,
+    ageMs,
+    lat,
+    lng,
+    serverNowMs,
+  };
+}
+
+/**
+ * Periodic sweep for riders silent past the offline cutoff.
+ * Uses evictIfStale Lua so a ping arriving concurrently is never dropped.
+ */
+export async function sweepStaleRiders(offlineSeconds?: number): Promise<number> {
+  const env = getEnv();
+  const offlineMs = (offlineSeconds ?? env.RIDER_OFFLINE_SECONDS) * 1000;
+  const redis = getRedis();
+  const nowMs = await getRedisServerTimeMs();
+  const cutoffScore = nowMs - offlineMs;
+
+  const staleIds = await redis.zrangebyscore(
+    RedisKeys.ridersHeartbeat,
+    '-inf',
+    `(${cutoffScore}`,
+    'LIMIT',
+    0,
+    250,
+  );
+  if (staleIds.length === 0) return 0;
+
+  let evictedCount = 0;
+  for (const id of staleIds) {
+    const evicted = await evictIfStale(id, offlineSeconds);
+    if (evicted) evictedCount += 1;
+  }
+  return evictedCount;
+}

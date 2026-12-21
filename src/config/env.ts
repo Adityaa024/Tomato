@@ -23,6 +23,7 @@ const envSchema = z.object({
   HOST: z.string().min(1).default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   RUN_WORKER_IN_API: booleanString.default(false),
+  CHECK_WORKER_HEALTH: booleanString.default(false),
 
   DATABASE_URL: z.string().url().default('postgres://tomato:tomato@localhost:5432/tomato_live'),
   DATABASE_DIRECT_URL: z.string().url().optional(),

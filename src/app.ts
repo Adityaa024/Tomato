@@ -16,7 +16,9 @@ import { getEnv } from './config/env.js';
 import { AppError, formatErrorResponse } from './infra/errors.js';
 import { loggerOptions } from './infra/logger.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { dispatchRoutes } from './modules/dispatch/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
+import { locationRoutes } from './modules/locations/routes.js';
 import { observabilityRoutes } from './modules/observability/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 
@@ -78,6 +80,8 @@ export async function buildApp(): Promise<FastifyInstance> {
         { name: 'Auth', description: 'Authentication and role-based JWT tokens' },
         { name: 'Evaluation', description: 'Automated evaluation hooks (env-flag gated)' },
         { name: 'Orders', description: 'Idempotent order creation and state machine' },
+        { name: 'Locations', description: 'High-frequency rider GPS ingestion and heartbeat' },
+        { name: 'Dispatch', description: 'Rider offer listing, acceptance, and decline' },
       ],
     },
     transform: jsonSchemaTransform,
@@ -161,6 +165,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(evalRoutes);
   }
   await app.register(orderRoutes);
+  await app.register(locationRoutes);
+  await app.register(dispatchRoutes);
 
   return app;
 }

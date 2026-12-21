@@ -1,0 +1,1034 @@
+import { and, asc, eq, gt, gte, inArray, sql } from 'drizzle-orm';
+import { getEnv } from '../../config/env.js';
+import {
+  assignments,
+  dispatchOffers,
+  orderEvents,
+  orders,
+  restaurants,
+  riders,
+} from '../../db/schema.js';
+import { getDb, getPool, withDeadlockRetry } from '../../infra/db.js';
+import { Errors } from '../../infra/errors.js';
+import { logger } from '../../infra/logger.js';
+import { getDispatchQueue } from '../../infra/queue.js';
+import { publishJson, RedisChannels } from '../../infra/redis.js';
+import type { AuthClaims } from '../auth/jwt.js';
+import { getRiderHeartbeatStatus, searchFreshNearbyRiders } from '../locations/service.js';
+import type { RiderOffersResponse } from './schemas.js';
+
+export type DispatchOutcome =
+  | { outcome: 'OFFERED'; offerId: string; riderId: string; distanceKm: number; round: number }
+  | { outcome: 'EXPANDED_RADIUS'; nextRound: number; nextRadiusKm: number }
+  | { outcome: 'WAITING_BACKOFF'; nextRound: number; delaySeconds: number }
+  | { outcome: 'NOOP'; reason: string };
+
+export type ExpireOutcome =
+  | { outcome: 'EXPIRED'; orderId: string; riderId: string; redispatched: boolean }
+  | { outcome: 'RESCHEDULED'; remainingSeconds: number }
+  | { outcome: 'NOOP'; reason: string };
+
+export interface DispatchInvariantReport {
+  doubleAssignments: number;
+  capacityViolations: number;
+  duplicatePendingOffers: number;
+  reservedCounterDrifts: number;
+  activeCounterDrifts: number;
+}
+
+function assertRiderOwnership(claims: AuthClaims, riderId: string): void {
+  if (claims.role === 'admin') return;
+  if (claims.role === 'rider' && claims.riderId === riderId) return;
+  if (claims.role !== 'rider') {
+    throw Errors.forbidden('FORBIDDEN_ROLE', 'Only riders or admins can access rider offers');
+  }
+  throw Errors.forbidden('FORBIDDEN_RIDER_ACCESS', 'Riders may only access their own offers');
+}
+
+/**
+ * Exact automated evaluator hook: GET /api/riders/:id/offers
+ * Returns only live, unexpired PENDING offers ordered soonest-to-expire first.
+ */
+export async function listPendingOffersForRider(
+  claims: AuthClaims,
+  riderId: string,
+): Promise<RiderOffersResponse> {
+  assertRiderOwnership(claims, riderId);
+  const db = getDb();
+
+  const rows = await db
+    .select({
+      offerId: dispatchOffers.id,
+      orderId: dispatchOffers.orderId,
+      expiresAt: dispatchOffers.expiresAt,
+      distanceKm: dispatchOffers.distanceKm,
+      round: dispatchOffers.round,
+      attempt: dispatchOffers.attempt,
+    })
+    .from(dispatchOffers)
+    .where(
+      and(
+        eq(dispatchOffers.riderId, riderId),
+        eq(dispatchOffers.state, 'PENDING'),
+        gt(dispatchOffers.expiresAt, sql`clock_timestamp()`),
+      ),
+    )
+    .orderBy(asc(dispatchOffers.expiresAt));
+
+  return {
+    offers: rows.map((r) => ({
+      offer_id: r.offerId,
+      order_id: r.orderId,
+      expires_at: r.expiresAt.toISOString(),
+      distance_km: Number(r.distanceKm.toFixed(3)),
+      round: r.round,
+      attempt: r.attempt,
+    })),
+  };
+}
+
+/**
+ * Core asynchronous dispatch step (invoked by pg-boss worker, NEVER inside HTTP request).
+ * Uses Valkey GEOSEARCH for candidate discovery and PostgreSQL strict row-locking
+ * (orders -> riders) + partial unique indexes for authoritative offer creation.
+ */
+export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
+  const env = getEnv();
+  const db = getDb();
+  const queue = getDispatchQueue();
+  const radii = env.DISPATCH_RADII_KM;
+  const backoffs = env.DISPATCH_BACKOFF_SECONDS;
+
+  const [initial] = await db
+    .select({
+      id: orders.id,
+      status: orders.status,
+      dispatchStatus: orders.dispatchStatus,
+      dispatchRound: orders.dispatchRound,
+      dispatchAttempt: orders.dispatchAttempt,
+      restaurantId: orders.restaurantId,
+    })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+
+  if (!initial) return { outcome: 'NOOP', reason: 'ORDER_NOT_FOUND' };
+  if (initial.status !== 'READY') return { outcome: 'NOOP', reason: `STATUS_${initial.status}` };
+  if (initial.dispatchStatus !== 'WAITING') {
+    return { outcome: 'NOOP', reason: `DISPATCH_${initial.dispatchStatus}` };
+  }
+
+  const [restaurant] = await db
+    .select({ id: restaurants.id, lat: restaurants.lat, lng: restaurants.lng })
+    .from(restaurants)
+    .where(eq(restaurants.id, initial.restaurantId))
+    .limit(1);
+
+  if (!restaurant) return { outcome: 'NOOP', reason: 'RESTAURANT_NOT_FOUND' };
+
+  const currentRound = Math.max(1, initial.dispatchRound);
+  const radiusIndex = (currentRound - 1) % radii.length;
+  const radiusKm = radii[radiusIndex]!;
+  const cycleStartRound = Math.floor((currentRound - 1) / radii.length) * radii.length + 1;
+
+  // Exclude riders already tried in the current radius-expansion cycle.
+  const priorOffers = await db
+    .select({ riderId: dispatchOffers.riderId })
+    .from(dispatchOffers)
+    .where(
+      and(
+        eq(dispatchOffers.orderId, orderId),
+        gte(dispatchOffers.round, cycleStartRound),
+        inArray(dispatchOffers.state, ['EXPIRED', 'DECLINED', 'CANCELLED']),
+      ),
+    );
+  const excludedSet = new Set(priorOffers.map((o) => o.riderId));
+
+  // Discover fresh online riders from Valkey sorted strictly by ascending distance.
+  const nearby = await searchFreshNearbyRiders({
+    lat: restaurant.lat,
+    lng: restaurant.lng,
+    radiusKm,
+    offlineSeconds: env.RIDER_OFFLINE_SECONDS,
+  });
+
+  const filteredIds = nearby
+    .filter((c) => !excludedSet.has(c.riderId))
+    .map((c) => c.riderId);
+
+  if (filteredIds.length > 0) {
+    // Authoritative capacity pre-filter from PostgreSQL (re-checked under lock before commit).
+    const capRows = await db
+      .select({ id: riders.id })
+      .from(riders)
+      .where(
+        and(
+          inArray(riders.id, filteredIds),
+          sql`${riders.activeCount} + ${riders.reservedCount} < ${riders.capacity}`,
+        ),
+      );
+    const eligibleSet = new Set(capRows.map((r) => r.id));
+
+    const orderedEligible = nearby.filter((c) => eligibleSet.has(c.riderId));
+
+    for (const candidate of orderedEligible) {
+      const attemptResult = await withDeadlockRetry(() =>
+        db.transaction(async (tx) => {
+          // Global lock order step 1: orders
+          await tx.execute(sql`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`);
+          const [order] = await tx
+            .select()
+            .from(orders)
+            .where(eq(orders.id, orderId))
+            .limit(1);
+
+          if (!order || order.status !== 'READY' || order.dispatchStatus !== 'WAITING') {
+            return { kind: 'order_unavailable' as const, reason: order?.dispatchStatus ?? 'MISSING' };
+          }
+
+          // Guard against competing pending offer or active assignment.
+          const [existingPending] = await tx
+            .select({ id: dispatchOffers.id })
+            .from(dispatchOffers)
+            .where(and(eq(dispatchOffers.orderId, orderId), eq(dispatchOffers.state, 'PENDING')))
+            .limit(1);
+          if (existingPending) {
+            return { kind: 'order_unavailable' as const, reason: 'PENDING_OFFER_EXISTS' };
+          }
+
+          const [existingActive] = await tx
+            .select({ id: assignments.id })
+            .from(assignments)
+            .where(and(eq(assignments.orderId, orderId), eq(assignments.state, 'ACTIVE')))
+            .limit(1);
+          if (existingActive) {
+            return { kind: 'order_unavailable' as const, reason: 'ACTIVE_ASSIGNMENT_EXISTS' };
+          }
+
+          // Global lock order step 2: riders
+          await tx.execute(sql`SELECT id FROM riders WHERE id = ${candidate.riderId} FOR UPDATE`);
+          const [rider] = await tx
+            .select()
+            .from(riders)
+            .where(eq(riders.id, candidate.riderId))
+            .limit(1);
+
+          if (!rider || rider.activeCount + rider.reservedCount >= rider.capacity) {
+            return { kind: 'rider_full' as const };
+          }
+
+          const clockRes = await tx.execute(sql`
+            SELECT
+              clock_timestamp() AS now_ts,
+              clock_timestamp() + make_interval(secs => ${env.OFFER_TTL_SECONDS}) AS exp_ts
+          `);
+          const clockRow = clockRes.rows[0] as { now_ts: unknown; exp_ts: unknown };
+          const now = new Date(String(clockRow.now_ts));
+          const expiresAt = new Date(String(clockRow.exp_ts));
+          const nextAttempt = order.dispatchAttempt + 1;
+
+          const [offer] = await tx
+            .insert(dispatchOffers)
+            .values({
+              orderId,
+              riderId: candidate.riderId,
+              state: 'PENDING',
+              round: currentRound,
+              attempt: nextAttempt,
+              distanceKm: candidate.distanceKm,
+              score: candidate.distanceKm,
+              offeredAt: now,
+              expiresAt,
+            })
+            .returning();
+
+          if (!offer) {
+            throw new Error('Failed to insert dispatch offer');
+          }
+
+          const reservedRows = await tx
+            .update(riders)
+            .set({ reservedCount: sql`${riders.reservedCount} + 1` })
+            .where(
+              and(
+                eq(riders.id, candidate.riderId),
+                sql`${riders.activeCount} + ${riders.reservedCount} < ${riders.capacity}`,
+              ),
+            )
+            .returning({ id: riders.id });
+          if (reservedRows.length === 0) {
+            throw new Error('Failed to atomically reserve rider capacity slot');
+          }
+
+          await tx
+            .update(orders)
+            .set({
+              dispatchStatus: 'OFFERED',
+              dispatchAttempt: nextAttempt,
+              lastDispatchReason: null,
+              updatedAt: now,
+            })
+            .where(eq(orders.id, orderId));
+
+          await tx.insert(orderEvents).values({
+            orderId,
+            eventType: 'OFFER_CREATED',
+            fromStatus: 'READY',
+            toStatus: 'READY',
+            actorRole: 'system',
+            orderVersion: order.version,
+            metadataJson: {
+              offer_id: offer.id,
+              rider_id: candidate.riderId,
+              distance_km: Number(candidate.distanceKm.toFixed(3)),
+              radius_km: radiusKm,
+              round: currentRound,
+              attempt: nextAttempt,
+              expires_at: expiresAt.toISOString(),
+            },
+          });
+
+          // Atomic delayed timeout job in the same transaction as the offer.
+          await queue.enqueueOfferExpire(
+            { offerId: offer.id },
+            {
+              tx,
+              startAfter: expiresAt,
+              singletonKey: `expire:${offer.id}`,
+            },
+          );
+
+          return {
+            kind: 'offered' as const,
+            offerId: offer.id,
+            expiresAt: expiresAt.toISOString(),
+          };
+        }),
+      );
+
+      if (attemptResult.kind === 'order_unavailable') {
+        return { outcome: 'NOOP', reason: attemptResult.reason };
+      }
+      if (attemptResult.kind === 'rider_full') {
+        // Another order grabbed the rider's last slot under concurrency — try next candidate!
+        continue;
+      }
+
+      // Publish live notifications AFTER commit.
+      await Promise.all([
+        publishJson(RedisChannels.rider(candidate.riderId), {
+          type: 'offer',
+          offer_id: attemptResult.offerId,
+          order_id: orderId,
+          distance_km: Number(candidate.distanceKm.toFixed(3)),
+          expires_at: attemptResult.expiresAt,
+        }),
+        publishJson(RedisChannels.order(orderId), {
+          type: 'dispatch',
+          order_id: orderId,
+          dispatch_status: 'OFFERED',
+          offer_id: attemptResult.offerId,
+          rider_id: candidate.riderId,
+          distance_km: Number(candidate.distanceKm.toFixed(3)),
+          expires_at: attemptResult.expiresAt,
+        }),
+      ]);
+
+      return {
+        outcome: 'OFFERED',
+        offerId: attemptResult.offerId,
+        riderId: candidate.riderId,
+        distanceKm: candidate.distanceKm,
+        round: currentRound,
+      };
+    }
+  }
+
+  // No eligible rider succeeded in this round -> expand radius or wait with capped backoff.
+  const isEndOfCycle = radiusIndex === radii.length - 1;
+  const nextRound = currentRound + 1;
+  const cycleNumber = Math.floor((currentRound - 1) / radii.length);
+
+  if (!isEndOfCycle) {
+    const nextRadiusKm = radii[radiusIndex + 1]!;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`);
+      const [ord] = await tx
+        .select({ status: orders.status, dispatchStatus: orders.dispatchStatus, dispatchRound: orders.dispatchRound })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .limit(1);
+      if (!ord || ord.status !== 'READY' || ord.dispatchStatus !== 'WAITING') return;
+      if (ord.dispatchRound !== currentRound) return;
+
+      await tx
+        .update(orders)
+        .set({
+          dispatchRound: nextRound,
+          lastDispatchReason: `NO_RIDER_IN_${radiusKm}KM`,
+          updatedAt: sql`clock_timestamp()`,
+        })
+        .where(eq(orders.id, orderId));
+
+      await queue.enqueueDispatchOrder(
+        { orderId, round: nextRound },
+        { tx, singletonKey: `dispatch:${orderId}:r${nextRound}` },
+      );
+    });
+
+    return { outcome: 'EXPANDED_RADIUS', nextRound, nextRadiusKm };
+  }
+
+  const delaySeconds = backoffs[Math.min(cycleNumber, backoffs.length - 1)]!;
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`);
+    const [ord] = await tx
+      .select({ status: orders.status, dispatchStatus: orders.dispatchStatus, dispatchRound: orders.dispatchRound })
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .limit(1);
+    if (!ord || ord.status !== 'READY' || ord.dispatchStatus !== 'WAITING') return;
+    if (ord.dispatchRound !== currentRound) return;
+
+    await tx
+      .update(orders)
+      .set({
+        dispatchRound: nextRound,
+        lastDispatchReason: 'NO_AVAILABLE_RIDER',
+        updatedAt: sql`clock_timestamp()`,
+      })
+      .where(eq(orders.id, orderId));
+
+    await queue.enqueueDispatchOrder(
+      { orderId, round: nextRound },
+      { tx, startAfterSeconds: delaySeconds, singletonKey: `dispatch:${orderId}:r${nextRound}` },
+    );
+  });
+
+  return { outcome: 'WAITING_BACKOFF', nextRound, delaySeconds };
+}
+
+/**
+ * Authoritative offer acceptance.
+ * Enforces strict global lock order (orders -> riders -> dispatch_offers),
+ * post-lock clock_timestamp() deadline check, inline atomic expiration + re-dispatch
+ * on late acceptance (committed BEFORE returning 409 OFFER_EXPIRED!).
+ */
+export async function acceptOffer(params: {
+  claims: AuthClaims;
+  riderId: string;
+  offerId: string;
+}) {
+  const { claims, riderId, offerId } = params;
+  assertRiderOwnership(claims, riderId);
+
+  const env = getEnv();
+  const db = getDb();
+  const queue = getDispatchQueue();
+
+  // Immutable foreign-key pre-read (orderId and riderId never change after INSERT).
+  const [offerRef] = await db
+    .select({
+      id: dispatchOffers.id,
+      orderId: dispatchOffers.orderId,
+      riderId: dispatchOffers.riderId,
+    })
+    .from(dispatchOffers)
+    .where(eq(dispatchOffers.id, offerId))
+    .limit(1);
+
+  if (!offerRef) {
+    throw Errors.notFound('OFFER_NOT_FOUND', `Offer ${offerId} not found`);
+  }
+  if (offerRef.riderId !== riderId) {
+    throw Errors.forbidden(
+      'FORBIDDEN_OFFER_ACCESS',
+      'This offer does not belong to the specified rider',
+    );
+  }
+
+  // Check Valkey freshness outside the DB lock so network I/O never holds row locks.
+  let riderIsFresh = true;
+  if (env.REQUIRE_FRESH_ON_ACCEPT) {
+    try {
+      const hb = await getRiderHeartbeatStatus(riderId, env.RIDER_OFFLINE_SECONDS);
+      riderIsFresh = hb.isOnline;
+    } catch (err) {
+      logger.warn({ err, riderId }, 'Could not verify rider heartbeat in Valkey during accept');
+      riderIsFresh = false;
+    }
+  }
+
+  const txResult = await withDeadlockRetry(() =>
+    db.transaction(async (tx) => {
+      // Strict global lock order: orders -> riders -> dispatch_offers
+      await tx.execute(sql`SELECT id FROM orders WHERE id = ${offerRef.orderId} FOR UPDATE`);
+      await tx.execute(sql`SELECT id FROM riders WHERE id = ${offerRef.riderId} FOR UPDATE`);
+      await tx.execute(sql`SELECT id FROM dispatch_offers WHERE id = ${offerRef.id} FOR UPDATE`);
+
+      const [order] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.id, offerRef.orderId))
+        .limit(1);
+      const [rider] = await tx
+        .select()
+        .from(riders)
+        .where(eq(riders.id, offerRef.riderId))
+        .limit(1);
+      const [offer] = await tx
+        .select()
+        .from(dispatchOffers)
+        .where(eq(dispatchOffers.id, offerRef.id))
+        .limit(1);
+
+      if (!order || !rider || !offer) {
+        return { kind: 'error' as const, error: Errors.notFound('OFFER_NOT_FOUND', 'Offer context missing') };
+      }
+
+      if (offer.state !== 'PENDING') {
+        const codeMap: Record<string, string> = {
+          ACCEPTED: 'OFFER_ALREADY_ACCEPTED',
+          EXPIRED: 'OFFER_EXPIRED',
+          DECLINED: 'OFFER_DECLINED',
+          CANCELLED: 'OFFER_CANCELLED',
+        };
+        return {
+          kind: 'error' as const,
+          error: Errors.conflict(
+            codeMap[offer.state] ?? 'OFFER_NOT_PENDING',
+            `Offer cannot be accepted because its state is ${offer.state}`,
+            { offer_state: offer.state },
+          ),
+        };
+      }
+
+      // Authoritative database wall clock evaluated AFTER lock acquisition!
+      const nowRes = await tx.execute(sql`SELECT clock_timestamp() AS ts`);
+      const now = new Date(String((nowRes.rows[0] as { ts: unknown }).ts));
+
+      // Case A: Expired -> inline expire, release reservation, enqueue next, COMMIT, then return 409.
+      if (now.getTime() >= offer.expiresAt.getTime()) {
+        await tx
+          .update(dispatchOffers)
+          .set({ state: 'EXPIRED', respondedAt: now, reason: 'ACCEPTANCE_TIMEOUT' })
+          .where(eq(dispatchOffers.id, offer.id));
+
+        await tx
+          .update(riders)
+          .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+          .where(and(eq(riders.id, rider.id), sql`${riders.reservedCount} >= 1`));
+
+        let redispatched = false;
+        if (order.status === 'READY' && order.dispatchStatus === 'OFFERED') {
+          await tx
+            .update(orders)
+            .set({
+              dispatchStatus: 'WAITING',
+              lastDispatchReason: 'RIDER_ACCEPTANCE_TIMEOUT',
+              updatedAt: now,
+            })
+            .where(eq(orders.id, order.id));
+
+          await queue.enqueueDispatchOrder(
+            { orderId: order.id, round: order.dispatchRound },
+            { tx, singletonKey: `dispatch:${order.id}:after:${offer.id}` },
+          );
+          redispatched = true;
+        }
+
+        await tx.insert(orderEvents).values({
+          orderId: order.id,
+          eventType: 'OFFER_EXPIRED',
+          fromStatus: order.status,
+          toStatus: order.status,
+          actorId: claims.actorId,
+          actorRole: claims.role,
+          orderVersion: order.version,
+          metadataJson: {
+            offer_id: offer.id,
+            rider_id: rider.id,
+            expired_inline_on_accept: true,
+            redispatched,
+          },
+        });
+
+        return {
+          kind: 'expired_inline' as const,
+          orderId: order.id,
+          riderId: rider.id,
+          expiresAt: offer.expiresAt.toISOString(),
+        };
+      }
+
+      // Case B: Order no longer READY -> cancel stale offer & release slot cleanly.
+      if (order.status !== 'READY' || order.dispatchStatus !== 'OFFERED') {
+        await tx
+          .update(dispatchOffers)
+          .set({ state: 'CANCELLED', respondedAt: now, reason: 'ORDER_NOT_READY' })
+          .where(eq(dispatchOffers.id, offer.id));
+
+        await tx
+          .update(riders)
+          .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+          .where(and(eq(riders.id, rider.id), sql`${riders.reservedCount} >= 1`));
+
+        return {
+          kind: 'error_committed' as const,
+          error: Errors.conflict(
+            'INVALID_ORDER_STATE',
+            `Order is no longer available for acceptance (status=${order.status})`,
+            { order_status: order.status, dispatch_status: order.dispatchStatus },
+          ),
+        };
+      }
+
+      // Case C: Rider went offline (>60s silent) while holding offer.
+      if (env.REQUIRE_FRESH_ON_ACCEPT && !riderIsFresh) {
+        await tx
+          .update(dispatchOffers)
+          .set({ state: 'CANCELLED', respondedAt: now, reason: 'RIDER_OFFLINE' })
+          .where(eq(dispatchOffers.id, offer.id));
+
+        await tx
+          .update(riders)
+          .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+          .where(and(eq(riders.id, rider.id), sql`${riders.reservedCount} >= 1`));
+
+        await tx
+          .update(orders)
+          .set({
+            dispatchStatus: 'WAITING',
+            lastDispatchReason: 'RIDER_OFFLINE',
+            updatedAt: now,
+          })
+          .where(eq(orders.id, order.id));
+
+        await queue.enqueueDispatchOrder(
+          { orderId: order.id, round: order.dispatchRound },
+          { tx, singletonKey: `dispatch:${order.id}:offline:${offer.id}` },
+        );
+
+        await tx.insert(orderEvents).values({
+          orderId: order.id,
+          eventType: 'OFFER_CANCELLED',
+          fromStatus: order.status,
+          toStatus: order.status,
+          actorId: claims.actorId,
+          actorRole: claims.role,
+          orderVersion: order.version,
+          metadataJson: {
+            offer_id: offer.id,
+            rider_id: rider.id,
+            reason: 'RIDER_OFFLINE',
+          },
+        });
+
+        return {
+          kind: 'error_committed' as const,
+          error: Errors.conflict(
+            'RIDER_OFFLINE',
+            'Rider heartbeat is stale (>60s); send a fresh location ping to stay online',
+          ),
+        };
+      }
+
+      // Case D: Valid acceptance -> reserved -> active, create ACTIVE assignment, keep order READY!
+      const [existingActive] = await tx
+        .select({ id: assignments.id })
+        .from(assignments)
+        .where(and(eq(assignments.orderId, order.id), eq(assignments.state, 'ACTIVE')))
+        .limit(1);
+      if (existingActive) {
+        return {
+          kind: 'error' as const,
+          error: Errors.conflict('ORDER_ALREADY_ASSIGNED', 'Order already has an active assignment'),
+        };
+      }
+
+      if (rider.reservedCount < 1) {
+        return {
+          kind: 'error' as const,
+          error: Errors.conflict('RESERVATION_MISSING', 'Rider reservation slot is missing'),
+        };
+      }
+
+      await tx
+        .update(dispatchOffers)
+        .set({ state: 'ACCEPTED', respondedAt: now })
+        .where(eq(dispatchOffers.id, offer.id));
+
+      await tx
+        .update(riders)
+        .set({
+          reservedCount: sql`${riders.reservedCount} - 1`,
+          activeCount: sql`${riders.activeCount} + 1`,
+        })
+        .where(and(eq(riders.id, rider.id), sql`${riders.reservedCount} >= 1`));
+
+      const [assignment] = await tx
+        .insert(assignments)
+        .values({
+          orderId: order.id,
+          riderId: rider.id,
+          state: 'ACTIVE',
+          acceptedAt: now,
+        })
+        .returning();
+
+      if (!assignment) {
+        throw new Error('Failed to create active assignment');
+      }
+
+      const nextVersion = order.version + 1;
+      await tx
+        .update(orders)
+        .set({
+          assignedRiderId: rider.id,
+          dispatchStatus: 'ASSIGNED',
+          version: nextVersion,
+          lastDispatchReason: null,
+          updatedAt: now,
+        })
+        .where(eq(orders.id, order.id));
+
+      await tx.insert(orderEvents).values({
+        orderId: order.id,
+        eventType: 'OFFER_ACCEPTED',
+        fromStatus: order.status,
+        toStatus: order.status,
+        actorId: claims.actorId,
+        actorRole: claims.role,
+        orderVersion: nextVersion,
+        metadataJson: {
+          offer_id: offer.id,
+          rider_id: rider.id,
+          assignment_id: assignment.id,
+        },
+      });
+
+      return {
+        kind: 'accepted' as const,
+        payload: {
+          offer_id: offer.id,
+          order_id: order.id,
+          rider_id: rider.id,
+          assignment_id: assignment.id,
+          order_status: order.status,
+          dispatch_status: 'ASSIGNED' as const,
+          accepted_at: now.toISOString(),
+        },
+      };
+    }),
+  );
+
+  if (txResult.kind === 'error' || txResult.kind === 'error_committed') {
+    throw txResult.error;
+  }
+
+  if (txResult.kind === 'expired_inline') {
+    await publishJson(RedisChannels.order(txResult.orderId), {
+      type: 'dispatch',
+      order_id: txResult.orderId,
+      dispatch_status: 'WAITING',
+      reason: 'OFFER_EXPIRED',
+    });
+    throw Errors.conflict(
+      'OFFER_EXPIRED',
+      'Offer acceptance deadline has passed; reservation released and order re-dispatched',
+      { expires_at: txResult.expiresAt },
+    );
+  }
+
+  await Promise.all([
+    publishJson(RedisChannels.order(txResult.payload.order_id), {
+      type: 'dispatch',
+      order_id: txResult.payload.order_id,
+      dispatch_status: 'ASSIGNED',
+      rider_id: txResult.payload.rider_id,
+      assignment_id: txResult.payload.assignment_id,
+      accepted_at: txResult.payload.accepted_at,
+    }),
+    publishJson(RedisChannels.opsDispatch(), {
+      type: 'offer_accepted',
+      order_id: txResult.payload.order_id,
+      rider_id: txResult.payload.rider_id,
+      offer_id: txResult.payload.offer_id,
+    }),
+  ]);
+
+  return txResult.payload;
+}
+
+export async function declineOffer(params: {
+  claims: AuthClaims;
+  riderId: string;
+  offerId: string;
+}) {
+  const { claims, riderId, offerId } = params;
+  assertRiderOwnership(claims, riderId);
+
+  const db = getDb();
+  const queue = getDispatchQueue();
+
+  const [offerRef] = await db
+    .select({ id: dispatchOffers.id, orderId: dispatchOffers.orderId, riderId: dispatchOffers.riderId })
+    .from(dispatchOffers)
+    .where(eq(dispatchOffers.id, offerId))
+    .limit(1);
+
+  if (!offerRef) throw Errors.notFound('OFFER_NOT_FOUND', `Offer ${offerId} not found`);
+  if (offerRef.riderId !== riderId) {
+    throw Errors.forbidden('FORBIDDEN_OFFER_ACCESS', 'This offer does not belong to the specified rider');
+  }
+
+  const res = await withDeadlockRetry(() =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM orders WHERE id = ${offerRef.orderId} FOR UPDATE`);
+      await tx.execute(sql`SELECT id FROM riders WHERE id = ${offerRef.riderId} FOR UPDATE`);
+      await tx.execute(sql`SELECT id FROM dispatch_offers WHERE id = ${offerRef.id} FOR UPDATE`);
+
+      const [order] = await tx.select().from(orders).where(eq(orders.id, offerRef.orderId)).limit(1);
+      const [offer] = await tx
+        .select()
+        .from(dispatchOffers)
+        .where(eq(dispatchOffers.id, offerRef.id))
+        .limit(1);
+
+      if (!order || !offer) {
+        throw Errors.notFound('OFFER_NOT_FOUND', 'Offer not found');
+      }
+      if (offer.state !== 'PENDING') {
+        throw Errors.conflict('OFFER_NOT_PENDING', `Offer is already ${offer.state}`);
+      }
+
+      const nowRes = await tx.execute(sql`SELECT clock_timestamp() AS ts`);
+      const now = new Date(String((nowRes.rows[0] as { ts: unknown }).ts));
+
+      await tx
+        .update(dispatchOffers)
+        .set({ state: 'DECLINED', respondedAt: now, reason: 'RIDER_DECLINED' })
+        .where(eq(dispatchOffers.id, offer.id));
+
+      await tx
+        .update(riders)
+        .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+        .where(and(eq(riders.id, riderId), sql`${riders.reservedCount} >= 1`));
+
+      if (order.status === 'READY' && order.dispatchStatus === 'OFFERED') {
+        await tx
+          .update(orders)
+          .set({ dispatchStatus: 'WAITING', updatedAt: now })
+          .where(eq(orders.id, order.id));
+
+        await queue.enqueueDispatchOrder(
+          { orderId: order.id, round: order.dispatchRound },
+          { tx, singletonKey: `dispatch:${order.id}:declined:${offer.id}` },
+        );
+      }
+
+      await tx.insert(orderEvents).values({
+        orderId: order.id,
+        eventType: 'OFFER_DECLINED',
+        fromStatus: order.status,
+        toStatus: order.status,
+        actorId: claims.actorId,
+        actorRole: claims.role,
+        orderVersion: order.version,
+        metadataJson: { offer_id: offer.id, rider_id: riderId },
+      });
+
+      return {
+        offer_id: offer.id,
+        order_id: order.id,
+        rider_id: riderId,
+        offer_state: 'DECLINED' as const,
+      };
+    }),
+  );
+
+  return res;
+}
+
+/**
+ * Authoritative expiry handler (called by delayed pg-boss job and reconciler).
+ * Safe under repeated execution, race with accept/cancel, or early wakeup.
+ */
+export async function expireOffer(offerId: string): Promise<ExpireOutcome> {
+  const db = getDb();
+  const queue = getDispatchQueue();
+
+  const [offerRef] = await db
+    .select({ id: dispatchOffers.id, orderId: dispatchOffers.orderId, riderId: dispatchOffers.riderId })
+    .from(dispatchOffers)
+    .where(eq(dispatchOffers.id, offerId))
+    .limit(1);
+
+  if (!offerRef) return { outcome: 'NOOP', reason: 'OFFER_NOT_FOUND' };
+
+  const result = await withDeadlockRetry(() =>
+    db.transaction(async (tx): Promise<ExpireOutcome> => {
+      // Strict global lock order: orders -> riders -> dispatch_offers
+      await tx.execute(sql`SELECT id FROM orders WHERE id = ${offerRef.orderId} FOR UPDATE`);
+      await tx.execute(sql`SELECT id FROM riders WHERE id = ${offerRef.riderId} FOR UPDATE`);
+      await tx.execute(sql`SELECT id FROM dispatch_offers WHERE id = ${offerRef.id} FOR UPDATE`);
+
+      const [order] = await tx.select().from(orders).where(eq(orders.id, offerRef.orderId)).limit(1);
+      const [offer] = await tx
+        .select()
+        .from(dispatchOffers)
+        .where(eq(dispatchOffers.id, offerRef.id))
+        .limit(1);
+
+      if (!order || !offer) return { outcome: 'NOOP', reason: 'MISSING_ROW' };
+      if (offer.state !== 'PENDING') return { outcome: 'NOOP', reason: `ALREADY_${offer.state}` };
+
+      const nowRes = await tx.execute(sql`SELECT clock_timestamp() AS ts`);
+      const now = new Date(String((nowRes.rows[0] as { ts: unknown }).ts));
+
+      if (now.getTime() < offer.expiresAt.getTime()) {
+        const remainingSeconds = Math.max(
+          1,
+          Math.ceil((offer.expiresAt.getTime() - now.getTime()) / 1000),
+        );
+        await queue.enqueueOfferExpire(
+          { offerId: offer.id },
+          {
+            tx,
+            startAfter: new Date(offer.expiresAt.getTime() + 500),
+            singletonKey: `expire:${offer.id}:retry:${remainingSeconds}`,
+          },
+        );
+        return { outcome: 'RESCHEDULED', remainingSeconds };
+      }
+
+      await tx
+        .update(dispatchOffers)
+        .set({ state: 'EXPIRED', respondedAt: now, reason: 'ACCEPTANCE_TIMEOUT' })
+        .where(eq(dispatchOffers.id, offer.id));
+
+      await tx
+        .update(riders)
+        .set({ reservedCount: sql`${riders.reservedCount} - 1` })
+        .where(and(eq(riders.id, offer.riderId), sql`${riders.reservedCount} >= 1`));
+
+      let redispatched = false;
+      if (order.status === 'READY' && order.dispatchStatus === 'OFFERED') {
+        await tx
+          .update(orders)
+          .set({
+            dispatchStatus: 'WAITING',
+            lastDispatchReason: 'RIDER_ACCEPTANCE_TIMEOUT',
+            updatedAt: now,
+          })
+          .where(eq(orders.id, order.id));
+
+        await queue.enqueueDispatchOrder(
+          { orderId: order.id, round: order.dispatchRound },
+          { tx, singletonKey: `dispatch:${order.id}:after:${offer.id}` },
+        );
+        redispatched = true;
+      }
+
+      await tx.insert(orderEvents).values({
+        orderId: order.id,
+        eventType: 'OFFER_EXPIRED',
+        fromStatus: order.status,
+        toStatus: order.status,
+        actorRole: 'system',
+        orderVersion: order.version,
+        metadataJson: {
+          offer_id: offer.id,
+          rider_id: offer.riderId,
+          redispatched,
+        },
+      });
+
+      return { outcome: 'EXPIRED', orderId: order.id, riderId: offer.riderId, redispatched };
+    }),
+  );
+
+  if (result.outcome === 'EXPIRED') {
+    await publishJson(RedisChannels.order(result.orderId), {
+      type: 'dispatch',
+      order_id: result.orderId,
+      dispatch_status: result.redispatched ? 'WAITING' : undefined,
+      reason: 'OFFER_EXPIRED',
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Wakes oldest waiting READY orders when a rider becomes free or reconnects.
+ */
+export async function wakeNearbyWaitingOrders(_zoneId: string, _riderId?: string): Promise<number> {
+  const db = getDb();
+  const queue = getDispatchQueue();
+
+  const waiting = await db
+    .select({ id: orders.id, dispatchRound: orders.dispatchRound })
+    .from(orders)
+    .where(and(eq(orders.status, 'READY'), eq(orders.dispatchStatus, 'WAITING')))
+    .orderBy(asc(orders.readyAt))
+    .limit(25);
+
+  let enqueued = 0;
+  for (const ord of waiting) {
+    await queue.enqueueDispatchOrder(
+      { orderId: ord.id, round: ord.dispatchRound },
+      { singletonKey: `dispatch:${ord.id}:wake:${Date.now()}` },
+    );
+    enqueued += 1;
+  }
+  return enqueued;
+}
+
+/**
+ * Direct SQL invariant audit comparing counters against real rows.
+ */
+export async function checkDispatchInvariants(): Promise<DispatchInvariantReport> {
+  const pool = getPool();
+
+  const [dupAssign, capViol, dupOffers, resDrift, actDrift] = await Promise.all([
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT order_id FROM assignments WHERE state = 'ACTIVE'
+        GROUP BY order_id HAVING COUNT(*) > 1
+      ) s
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM riders
+      WHERE active_count < 0 OR reserved_count < 0 OR active_count + reserved_count > capacity
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT order_id FROM dispatch_offers WHERE state = 'PENDING'
+        GROUP BY order_id HAVING COUNT(*) > 1
+      ) s
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM riders r
+      WHERE r.reserved_count <> (
+        SELECT COUNT(*) FROM dispatch_offers o
+        WHERE o.rider_id = r.id AND o.state = 'PENDING'
+      )
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM riders r
+      WHERE r.active_count <> (
+        SELECT COUNT(*) FROM assignments a
+        WHERE a.rider_id = r.id AND a.state = 'ACTIVE'
+      )
+    `),
+  ]);
+
+  return {
+    doubleAssignments: dupAssign.rows[0].cnt,
+    capacityViolations: capViol.rows[0].cnt,
+    duplicatePendingOffers: dupOffers.rows[0].cnt,
+    reservedCounterDrifts: resDrift.rows[0].cnt,
+    activeCounterDrifts: actDrift.rows[0].cnt,
+  };
+}

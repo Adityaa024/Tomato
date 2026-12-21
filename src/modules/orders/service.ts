@@ -534,16 +534,22 @@ export async function updateOrderStatus(params: {
 
         if (riderIdsToLock.length > 0) {
           // Strict lock order step 2: lock riders in deterministic ascending order
-          await tx.execute(
-            sql`SELECT id FROM riders WHERE id = ANY(${sql.param(riderIdsToLock)}::uuid[]) ORDER BY id ASC FOR UPDATE`,
-          );
+          await tx
+            .select({ id: riders.id })
+            .from(riders)
+            .where(inArray(riders.id, riderIdsToLock))
+            .orderBy(asc(riders.id))
+            .for('update');
         }
 
         if (pendingOffers.length > 0) {
           const offerIds = pendingOffers.map((o) => o.id).sort();
-          await tx.execute(
-            sql`SELECT id FROM dispatch_offers WHERE id = ANY(${sql.param(offerIds)}::uuid[]) ORDER BY id ASC FOR UPDATE`,
-          );
+          await tx
+            .select({ id: dispatchOffers.id })
+            .from(dispatchOffers)
+            .where(inArray(dispatchOffers.id, offerIds))
+            .orderBy(asc(dispatchOffers.id))
+            .for('update');
           await tx
             .update(dispatchOffers)
             .set({ state: 'CANCELLED', respondedAt: now, reason: input.reason ?? 'ORDER_CANCELLED' })
@@ -560,9 +566,12 @@ export async function updateOrderStatus(params: {
 
         if (activeAssignments.length > 0) {
           const assignmentIds = activeAssignments.map((a) => a.id).sort();
-          await tx.execute(
-            sql`SELECT id FROM assignments WHERE id = ANY(${sql.param(assignmentIds)}::uuid[]) ORDER BY id ASC FOR UPDATE`,
-          );
+          await tx
+            .select({ id: assignments.id })
+            .from(assignments)
+            .where(inArray(assignments.id, assignmentIds))
+            .orderBy(asc(assignments.id))
+            .for('update');
           await tx
             .update(assignments)
             .set({ state: 'CANCELLED', endedAt: now })

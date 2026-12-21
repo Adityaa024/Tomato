@@ -35,6 +35,9 @@ describe('API contract & Fastify foundation', () => {
     expect(spec.paths['/api/orders']).toBeDefined();
     expect(spec.paths['/api/orders/{id}']).toBeDefined();
     expect(spec.paths['/api/orders/{id}/status']).toBeDefined();
+    expect(spec.paths['/api/riders/{id}/location']).toBeDefined();
+    expect(spec.paths['/api/riders/{id}/offers']).toBeDefined();
+    expect(spec.paths['/api/riders/{id}/offers/{offerId}/accept']).toBeDefined();
 
     const uiRes = await app.inject({ method: 'GET', url: '/docs/' });
     expect([200, 302]).toContain(uiRes.statusCode);

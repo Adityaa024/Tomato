@@ -109,7 +109,7 @@ export class PgBossQueueAdapter implements DispatchQueuePort {
     });
 
     await this.boss.createQueue(QUEUES.wakeNearby, {
-      policy: 'standard',
+      policy: 'short',
       notify,
       retryLimit: 3,
       retryDelay: 1,

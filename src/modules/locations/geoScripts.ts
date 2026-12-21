@@ -1,0 +1,74 @@
+/**
+ * Atomic Valkey/Redis Lua scripts for high-frequency rider location ingestion
+ * and race-safe stale member cleanup.
+ *
+ * All freshness timestamps come from Redis/Valkey server TIME (never Node Date.now()),
+ * eliminating clock skew across horizontally scaled API and worker instances.
+ */
+
+export const RECORD_PING_LUA = `
+local geoKey = KEYS[1]
+local hbKey = KEYS[2]
+local metaKey = KEYS[3]
+local opsChannel = KEYS[4]
+
+local riderId = ARGV[1]
+local lng = ARGV[2]
+local lat = ARGV[3]
+local offlineMs = tonumber(ARGV[4])
+local speedMps = ARGV[5]
+local heading = ARGV[6]
+local accuracyM = ARGV[7]
+local metaTtlSec = tonumber(ARGV[8])
+
+local t = redis.call('TIME')
+local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+
+local prevScore = redis.call('ZSCORE', hbKey, riderId)
+local wasOnline = 0
+if prevScore and (nowMs - tonumber(prevScore)) <= offlineMs then
+  wasOnline = 1
+end
+
+-- Longitude FIRST per Redis/Valkey GEOADD contract.
+redis.call('GEOADD', geoKey, lng, lat, riderId)
+redis.call('ZADD', hbKey, nowMs, riderId)
+
+redis.call('HSET', metaKey,
+  'lat', lat,
+  'lng', lng,
+  'ts_ms', tostring(nowMs),
+  'speed_mps', speedMps,
+  'heading', heading,
+  'accuracy_m', accuracyM
+)
+redis.call('EXPIRE', metaKey, metaTtlSec)
+
+local eventPayload = string.format(
+  '{"type":"rider_location","rider_id":"%s","lat":%s,"lng":%s,"ts_ms":%d}',
+  riderId, lat, lng, nowMs
+)
+redis.call('PUBLISH', opsChannel, eventPayload)
+
+return { nowMs, wasOnline }
+`;
+
+export const EVICT_IF_STALE_LUA = `
+local geoKey = KEYS[1]
+local hbKey = KEYS[2]
+
+local riderId = ARGV[1]
+local offlineMs = tonumber(ARGV[2])
+
+local t = redis.call('TIME')
+local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+
+local score = redis.call('ZSCORE', hbKey, riderId)
+if (not score) or ((nowMs - tonumber(score)) > offlineMs) then
+  redis.call('ZREM', geoKey, riderId)
+  redis.call('ZREM', hbKey, riderId)
+  return 1
+end
+
+return 0
+`;

@@ -1,7 +1,17 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod/v4';
+import { getEnv } from '../../config/env.js';
 import { checkDbHealth } from '../../infra/db.js';
-import { checkRedisHealth } from '../../infra/redis.js';
+import { checkRedisHealth, getRedis, RedisKeys } from '../../infra/redis.js';
+
+async function checkWorkerHealth(): Promise<boolean> {
+  try {
+    const val = await getRedis().get(RedisKeys.workerHeartbeat);
+    return val !== null;
+  } catch {
+    return false;
+  }
+}
 
 export const observabilityRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -31,13 +41,14 @@ export const observabilityRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       schema: {
         tags: ['System'],
-        summary: 'Readiness probe checking PostgreSQL and Valkey connectivity',
+        summary: 'Readiness probe checking PostgreSQL, Valkey, and worker heartbeat',
         response: {
           200: z.object({
             status: z.literal('ready'),
             checks: z.object({
               postgres: z.boolean(),
               valkey: z.boolean(),
+              worker: z.boolean(),
             }),
           }),
           503: z.object({
@@ -45,17 +56,23 @@ export const observabilityRoutes: FastifyPluginAsyncZod = async (app) => {
             checks: z.object({
               postgres: z.boolean(),
               valkey: z.boolean(),
+              worker: z.boolean(),
             }),
           }),
         },
       },
     },
     async (_req, reply) => {
-      const [postgres, valkey] = await Promise.all([checkDbHealth(), checkRedisHealth()]);
-      const ready = postgres && valkey;
+      const env = getEnv();
+      const [postgres, valkey, worker] = await Promise.all([
+        checkDbHealth(),
+        checkRedisHealth(),
+        checkWorkerHealth(),
+      ]);
+      const ready = postgres && valkey && (!env.CHECK_WORKER_HEALTH || worker);
       return reply.status(ready ? 200 : 503).send({
         status: ready ? ('ready' as const) : ('not_ready' as const),
-        checks: { postgres, valkey },
+        checks: { postgres, valkey, worker },
       });
     },
   );

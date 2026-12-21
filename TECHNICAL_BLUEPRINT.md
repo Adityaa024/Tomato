@@ -1,65 +1,41 @@
 # Tomato Live — Master Technical Blueprint & Architecture Decision Record
 
-> **Status:** Final Blueprint (Awaiting Approval — **no implementation has started**)  
+> **Status:** Approved Architecture Decision Record  
 > **Prepared:** 21 December 2026  
 > **Target:** Tomato Live Order Dispatch & Live Tracking Backend  
-> **Sources Analyzed:** `tomato-live-best-solution.pdf` (8 pp.), `Tomato_Live_Technical_Research.pdf` (18 pp.), [PROBLEM_STATEMENT.md](file:///d:/Tomato/PROBLEM_STATEMENT.md), and independent verification of official docs/licenses.
+> **Basis:** [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md) and official platform/library documentation.
 
 ---
 
 ## Executive Summary & Headline Architectural Decisions
 
-After auditing both research PDFs and independently verifying tooling, licensing, database concurrency, geospatial limits, and deployment economics, the optimal architecture for **Tomato Live** is a **modular TypeScript monolith with a split control-plane / data-plane design**:
+The architecture for **Tomato Live** is a **modular TypeScript monolith with a split control-plane / data-plane design**:
 
 1. **Single API + Worker codebase (two independent runtime entrypoints, one container image):** `Fastify 5` + `Zod 4` (`fastify-type-provider-zod`) + `Drizzle ORM` + `PostgreSQL 17` + **`pg-boss` (`useListenNotify: true` + `fromDrizzle(tx, sql)`)** + **`Valkey 8` (Redis-protocol wire-compatible, BSD-3-Clause)** + **`@google/genai` (`gemini-2.5-flash`)**.
-2. **Biggest deviation from both PDFs — Eliminating the Outbox Relay + BullMQ layer:**
-   - PDF 1 missed the transactional outbox entirely (dual-write loss risk).
-   - PDF 2 proposed PostgreSQL Outbox → Relay → Redis BullMQ → Worker → Reconciler (4 moving pieces and 2 state stores for **~1.7 jobs/s mean, ~15 jobs/s peak**).
-   - **Superior design:** Use **PostgreSQL as the single durable control plane** (`pg-boss` inside the **exact same ACID transaction** via `fromDrizzle(tx, sql)` with `LISTEN/NOTIFY` instant wakeup + a lightweight 15-second reconciler safety net), and reserve **Valkey 8 (or Redis 7/8)** strictly for the **high-frequency ephemeral data plane** (`GEOADD`/`GEOSEARCH`, atomic Lua heartbeat + server `TIME`, Pub/Sub cross-replica SSE fanout, and sliding-window rate limits). Zero dual-write bugs, zero Redis eviction/OOM job loss, zero Upstash per-command billing traps, and 100% intact if Valkey restarts.
+2. **Unified Transactional Control Plane (`pg-boss` inside PostgreSQL):**
+   - Avoids dual-write risks between committing `READY` and enqueueing dispatch work.
+   - Avoids maintaining a separate Outbox Relay + Redis BullMQ broker for ~1.7 jobs/s mean / ~15 jobs/s peak.
+   - Uses **PostgreSQL as the single durable control plane** (`pg-boss` inside the **exact same ACID transaction** via `fromDrizzle(tx, sql)` with `LISTEN/NOTIFY` instant wakeup + a lightweight 15-second reconciler safety net), and reserves **Valkey 8 (or Redis 7/8)** strictly for the **high-frequency ephemeral data plane** (`GEOADD`/`GEOSEARCH`, atomic Lua heartbeat + server `TIME`, Pub/Sub cross-replica SSE fanout, and sliding-window rate limits).
 3. **Authoritative Database & Redis Clocks (zero cross-node skew):** Every offer-expiry check uses PostgreSQL **`clock_timestamp()`** *after* acquiring row locks (never `NOW()`, which freezes at transaction start, and never Node's `Date.now()`). Every rider heartbeat write/check uses **Redis/Valkey server `TIME`** inside an atomic Lua script.
 4. **Deadlock-Free Global Lock Ordering + Double-Layer Invariants:** Every dispatch mutation locks rows strictly in order `orders (id ASC) → riders (id ASC) → dispatch_offers (id ASC) → assignments (id ASC)`, backed by PostgreSQL `CHECK` constraints and partial `UNIQUE` indexes (`one_pending_offer`, `one_active_assignment`).
 5. **Exact Automated-Evaluator Compatibility:** Every mandated route, JSON shape, env flag, header, and webhook secret (`whsec_aiopen_r2_test`) is preserved verbatim and locked by contract tests.
 
 > [!NOTE]
-> **Uncertainty & verification flags:**
-> - Two submission details appear only in `Tomato_Live_Technical_Research.pdf` (not in the 3 screenshots transcribed in [PROBLEM_STATEMENT.md](file:///d:/Tomato/PROBLEM_STATEMENT.md)): **deadline `27 December 2026 at 23:59 IST`** and **`50% live link / 50% 20-minute AI code walkthrough`**. Verify both directly on the competition portal.
-> - Hidden evaluator payloads for `POST /api/orders`, `POST /api/orders/:id/status`, `POST /api/riders/:id/location`, and `POST /api/support/ask` are not published in the brief. Section 6 designs clean, unambiguous, minimally restrictive schemas and documents open assumptions explicitly.
+> **Contract assumptions:**
+> - Hidden evaluator payloads for `POST /api/orders`, `POST /api/orders/:id/status`, `POST /api/riders/:id/location`, and `POST /api/support/ask` are not published in the brief. Section 6 designs clean, unambiguous, minimally restrictive schemas and documents assumptions explicitly.
 
 ---
 
-## Phase 1 & 2 Audit: Comparing Both Research PDFs + Independent Verification
+## Key Engineering Decisions & Risk Mitigations
 
-### 1.1 PDF Comparison Matrix
-
-| Dimension | PDF 1: `tomato-live-best-solution.pdf` (8 pp.) | PDF 2: `Tomato_Live_Technical_Research.pdf` (18 pp.) | Our Verdict |
-| :--- | :--- | :--- | :--- |
-| **Core focus** | Strategic build order, dispatch locking intuition, UI/operator console craft | Exhaustive backend research: contracts, math, outbox, security, AI, 18 GitHub refs | Combine PDF 1's focus/clarity with PDF 2's rigor, minus over-engineering |
-| **Queue & durability** | Says "commit then enqueue" — **dual-write bug** (no outbox/reconciler) | Outbox table + Relay + BullMQ + Worker + Reconciler — **over-engineered** for workload | **`pg-boss` + `fromDrizzle(tx, sql)` + `LISTEN/NOTIFY` + reconciler** |
-| **Locking & clocks** | Mentions row locks + unique index; omits global lock ordering & `clock_timestamp()` | Explicit global lock ordering + post-lock clock check (great catch!) | Adopt PDF 2's rule using **PG `clock_timestamp()`** & **Valkey `TIME`** |
-| **AI support (M7)** | **Completely omitted** (misses 10% of rubric!) | Complete 5-tool read-only architecture + 7 delay-reason classes | Adopt + add **closure-bound order scope** + **post-generation grounding guard** |
-| **Payment webhook (M6)** | High-level summary referencing Stripe principles | Detailed 7-step raw-body HMAC verification sequence | Adopt + add **strict hex regex before `timingSafeEqual`**, scoped raw-body parser, major/minor BigInt exact math |
-| **Geo / offline (M3)** | Redis `GEOADD`/`GEOSEARCH`; omits Lua atomicity & Web Mercator limits | Atomic Lua/heartbeat split; omits `±85.05112878°` limit | Adopt + validate EPSG:3857 bounds (`±85.05112878°`) → clean `422` |
-| **Realtime (M5)** | Recommends SSE; omits auth/proxy pitfalls | SSE + Redis Pub/Sub + heartbeat + snapshot; omits browser `EventSource` header trap | Adopt + add **`X-Accel-Buffering: no`**, `fetch` streaming/ticket docs, reconnect sequence |
-| **API contract detail** | High-level table only | Flags open contract questions cleanly | Freeze exact canonical schemas + flexible `items` vs `total` input |
-| **References quality** | **Page 8 "References" renders blank** (9 links hidden in PDF annotations; extracted below) | 29 embedded links, honest "evidence and limits" caveats, rechecked scores | Verified live docs & repo licenses independently |
-| **UI guidance** | Strong (Fleetbase layout, Traccar Web, anti-"AI template" discipline, trust cues) | Thin ("optional React/Vite/Leaflet after backend") | Build **zero UI** until all backend + race + simulator + live smoke tests pass; then optional 1-page live dispatch console |
-| **Walkthrough prep** | Excellent 3-failure-case template (invariant → code → test) | General launch checklist | Bake invariant/code/test mapping & `/metrics` directly into README & blueprint |
-
-### 1.2 Independent Findings Neither PDF Caught
-
-1. **Redis 8 Licensing Shift vs. Valkey 8:** Redis 8 adopted a tri-license (**AGPLv3 / RSALv2 / SSPLv1**); **Valkey 8** (Linux Foundation fork of Redis 7.2.4) is **BSD-3-Clause** and wire-compatible for all commands we use (`GEOADD`, `GEOSEARCH`, `ZADD`, `ZRANGEBYSCORE`, `EVAL`, `PUBLISH`, `SUBSCRIBE`, `TIME`). Targeting Valkey 8 avoids AGPL friction while staying 100% compatible with any hosted Redis 7/8 URL.
-2. **BullMQ Hidden Deployment Traps:** BullMQ requires `maxmemory-policy noeviction` (throws/corrupts on LRU eviction), retains completed/failed `jobId` keys blocking re-use unless pruned, and generates constant background polling commands that spike bills on Upstash Pay-As-You-Go. Dropping BullMQ for `pg-boss` avoids all three.
-3. **PostgreSQL `pg_boss` + PgBouncer Trap:** `useListenNotify: true` allocates 1 dedicated session-level connection for `LISTEN/NOTIFY`. It **breaks behind PgBouncer transaction pooling** (e.g., Neon `-pooler` URLs). We must support an explicit `DATABASE_DIRECT_URL` (session mode) for `pg-boss` or cleanly fall back to polling (`pollingIntervalSeconds: 0.5`).
-4. **EPSG:3857 Latitude Bound in Redis/Valkey GEO:** `GEOADD` rejects latitudes outside **`[-85.05112878, +85.05112878]`** (Web Mercator 52-bit geohash), NOT `±90`. Validating `±90` lets `88°` pass validation and crash with a 500 from Redis.
-5. **Node.js `Buffer.from(hex, 'hex')` Silent Truncation:** In Node.js, `Buffer.from('abcdZZ', 'hex')` silently stops at `'ZZ'` instead of throwing. Always validate `/^[0-9a-f]{64}$/i` *and* equal buffer lengths before `crypto.timingSafeEqual`.
-6. **PostgreSQL `now()` vs `clock_timestamp()`:** Inside a transaction blocked on `FOR UPDATE`, `now()` / `CURRENT_TIMESTAMP` returns the **transaction start time** (which can be seconds stale after lock wait!). `clock_timestamp()` returns the live wall clock *after* the lock is acquired.
-7. **Deprecated Gemini SDK:** `@google/generative-ai` is deprecated/EOL. Use **`@google/genai`** with `GoogleGenAI`, `ai.models.generateContent`, `gemini-2.5-flash`, and preserve `call.id` in matching `functionResponse` parts.
-8. **Browser `EventSource` Limitation:** Native `EventSource` cannot send `Authorization: Bearer` headers. Document `fetch` + `ReadableStream` (or `@microsoft/fetch-event-source`) for API clients/UI, and optionally provide a single-use 20s ticket endpoint (`POST /api/orders/:id/track-ticket`) if native `EventSource` is ever required—never put long-lived JWTs in URL query strings!
-9. **Missing Repository Licenses:** Embedded URLs extracted from both PDFs were spot-checked:
-   - **Permissive (study-safe):** `Volodymyr4K/ownfleet` (MIT), `Delivery-Plus0/delivery-plus` (MIT), `traccar/traccar-web` (Apache-2.0), `timgit/pg-boss` (MIT).
-   - **Copyleft:** `fleetbase/fleetbase` (**AGPL-3.0** — visual/UX reference only; do not copy code).
-   - **No explicit license declared (all rights reserved — do not copy):** `Anmol-2109/RideFlux`, `Ehsan-ucoder/delivery-dispatch-system`, `subhm2004/ByteBites`, `MANYINUO/SwiftDrop`, `ThisIsSumit/FleetFlow`.
-   - *Policy:* Build **100% original code** inspired only by documented patterns.
+1. **Redis 8 Licensing vs. Valkey 8:** Redis 8 adopted a tri-license (**AGPLv3 / RSALv2 / SSPLv1**); **Valkey 8** (Linux Foundation fork, **BSD-3-Clause**) is wire-compatible for all commands used (`GEOADD`, `GEOSEARCH`, `ZADD`, `ZRANGEBYSCORE`, `EVAL`, `PUBLISH`, `SUBSCRIBE`, `TIME`).
+2. **PostgreSQL Queue vs. External Broker:** Avoids broker `noeviction` memory corruption risks, completed `jobId` retention collisions, and per-command serverless Redis billing spikes.
+3. **`pg-boss` + PgBouncer Transaction Pooling:** `useListenNotify: true` allocates 1 dedicated session-level connection for `LISTEN/NOTIFY`, incompatible with transaction-mode poolers. `DATABASE_DIRECT_URL` supports session-mode connections, with polling fallback (`pollingIntervalSeconds: 0.5`).
+4. **EPSG:3857 Latitude Bound in Redis/Valkey GEO:** `GEOADD` rejects latitudes outside **`[-85.05112878, +85.05112878]`**, not `±90`. Validated strictly in Zod to return clean `422`.
+5. **Node.js `Buffer.from(hex, 'hex')` Silent Truncation:** Always validate `/^[0-9a-f]{64}$/i` *and* equal buffer lengths before `crypto.timingSafeEqual`.
+6. **PostgreSQL `now()` vs `clock_timestamp()`:** `now()` returns transaction-start time (stale after lock wait); `clock_timestamp()` returns live wall clock *after* acquiring row locks.
+7. **Current Gemini SDK:** Uses **`@google/genai`** with `GoogleGenAI`, `ai.models.generateContent`, configurable `GEMINI_MODEL`, and preserves `call.id` in matching `functionResponse` parts.
+8. **Browser `EventSource` Limitation:** Native `EventSource` cannot send `Authorization: Bearer` headers. Supports `fetch` streaming directly and provides a single-use 20s ticket endpoint (`POST /api/orders/:id/track-ticket`) consumed atomically via `GETDEL`.
 
 ---
 
@@ -144,7 +120,7 @@ Legend: **[M]** Mandatory · **[G]** Good to Have · **[R]** Recommended Improve
 | **Rate Limiting (B1)** | `@fastify/rate-limit` (Valkey/Redis store) | MIT | First-party Fastify 5 plugin; standard `Retry-After` & `X-RateLimit-*` headers; per-actor key generator |
 | **Logging & Config** | `pino` (built into Fastify) + Zod-validated `env.ts` | MIT | Fail-fast boot on missing secrets/flags; log redaction for `authorization`, `x-signature`, `token`, `password` |
 | **Testing** | **Vitest** + `app.inject()` + real PG & Valkey (Docker Compose / CI services) + custom TS simulator | MIT | Real database/Valkey concurrency tests (never mock locks or Lua scripts!) |
-| **Optional UI (B4)** | React + Vite + MapLibre GL JS (served statically or separate Vercel/Netlify deploy) | BSD-3 / MIT | Cleanest modern vector-map stack (echoing Traccar Web without MUI bloat) — **gated last** |
+| **Optional UI (B4)** | React + Vite + MapLibre GL JS (served statically or separate deploy) | BSD-3 / MIT | Cleanest modern vector-map stack — **gated last** |
 
 ### Queue Migration Trigger (Honest Tradeoff)
 `pg-boss` comfortably handles **~500–2,000 jobs/s** with aggressive autovacuum tuning. If sustained throughput ever exceeds **~500 jobs/s** or requires multi-region fanout, swap the single `DispatchQueuePort` adapter to Redis BullMQ or SQS/Kafka without touching dispatch domain logic.
@@ -729,7 +705,7 @@ d:\Tomato\
 4. **Live Invariant Self-Audit (`/metrics` & Ops Snapshot):** Real-time SQL-verified counters showing `double_assignments_total: 0`, `capacity_violations_total: 0`, `ready_to_offer_ms` percentiles, `waiting_orders_backlog`, and `online_riders` — killer visual proof during the 20-minute walkthrough.
 5. **Dual-Mode Simulator + Reproducible Artifacts:** Seeded deterministic runs for both **G2 (200/100)** and **eval shape (300 orders / 120 s / 100 riders)** outputting machine-readable JSON + Markdown summary pasted straight into `README.md`.
 6. **Valkey 8 + `pg-boss` Split Control/Data Plane:** Clean architectural story explaining *why* we chose fewer moving parts, zero AGPL lock-in, and zero dual-write failure windows.
-7. *(Optional B4 — strictly last)* **Single-Page Live Operations Console:** Neutral, Fleetbase-inspired layout (left rail: unassigned/pending/delayed with human reason; center: real MapLibre GL JS map with **zero fake interpolation**; right: selected order timeline, payment/capacity state, `"Updated 4s ago"` / stale / reconnect badges, AI support drawer).
+7. *(Optional B4 — strictly last)* **Single-Page Live Operations Console:** Neutral, operational layout (left rail: unassigned/pending/delayed with human reason; center: real MapLibre GL JS map with **zero fake interpolation**; right: selected order timeline, payment/capacity state, `"Updated 4s ago"` / stale / reconnect badges, AI support drawer).
 
 ---
 
@@ -774,17 +750,12 @@ d:\Tomato\
 
 ---
 
-## Verified Key References
-- OwnFleet (MIT): [Volodymyr4K/ownfleet](https://github.com/Volodymyr4K/ownfleet)
-- Fleetbase (AGPL-3.0, UI reference only): [fleetbase/fleetbase](https://github.com/fleetbase/fleetbase)
-- Traccar Web (Apache-2.0, map UI reference): [traccar/traccar-web](https://github.com/traccar/traccar-web)
-- Delivery Plus (MIT): [Delivery-Plus0/delivery-plus](https://github.com/Delivery-Plus0/delivery-plus)
-- `pg-boss` (MIT, Drizzle adapter & `useListenNotify`): [timgit/pg-boss](https://github.com/timgit/pg-boss)
+## Official Platform & Specification Documentation
 - PostgreSQL Explicit Locking & Partial Indexes: [explicit-locking.html](https://www.postgresql.org/docs/current/explicit-locking.html) · [indexes-partial.html](https://www.postgresql.org/docs/current/indexes-partial.html)
-- Redis / Valkey Geospatial & `GEOSEARCH` (EPSG:3857 bounds): [redis.io GEOSEARCH](https://redis.io/docs/latest/commands/geosearch/) · [redis.io Geospatial](https://redis.io/docs/latest/develop/data-types/geospatial/)
-- Fastify 5 + Zod 4 + Swagger: [fastify-type-provider-zod](https://www.npmjs.com/package/fastify-type-provider-zod) · [Fastify 5 Docs](https://fastify.dev/)
+- Redis / Valkey Geospatial & `GEOSEARCH`: [redis.io GEOSEARCH](https://redis.io/docs/latest/commands/geosearch/) · [redis.io Geospatial](https://redis.io/docs/latest/develop/data-types/geospatial/)
+- Fastify 5 & Zod Schema Integration: [Fastify 5 Docs](https://fastify.dev/) · [fastify-type-provider-zod](https://www.npmjs.com/package/fastify-type-provider-zod)
 - Gemini API Function Calling (`@google/genai`): [ai.google.dev Function Calling](https://ai.google.dev/gemini-api/docs/function-calling)
-- SSE Specification: [MDN Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server_sent_events)
+- Server-Sent Events: [MDN Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server_sent_events)
 - Webhook Security Principles: [Stripe Webhooks](https://docs.stripe.com/webhooks)
 - MapLibre GL JS (optional B4 UI): [maplibre-gl-js docs](https://maplibre.org/maplibre-gl-js/docs/)
 

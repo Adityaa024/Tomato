@@ -1,11 +1,11 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
-import { riders } from '../../db/schema.js';
+import { assignments, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { logger } from '../../infra/logger.js';
 import { getDispatchQueue } from '../../infra/queue.js';
-import { getRedis, RedisChannels, RedisKeys } from '../../infra/redis.js';
+import { getRedis, publishJson, RedisChannels, RedisKeys } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import { EVICT_IF_STALE_LUA, RECORD_PING_LUA } from './geoScripts.js';
 import type { RiderLocationBody, RiderLocationResponse } from './schemas.js';
@@ -120,6 +120,33 @@ export async function recordRiderLocation(params: {
         logger.warn({ err, riderId }, 'Failed to enqueue wake-nearby job on rider reconnect');
       });
   }
+
+  // Publish live GPS update ONLY to orders currently linked via an ACTIVE assignment.
+  // Cancelled, delivered, or reassigned orders never receive subsequent rider locations.
+  void getDb()
+    .select({ orderId: assignments.orderId })
+    .from(assignments)
+    .where(and(eq(assignments.riderId, riderId), eq(assignments.state, 'ACTIVE')))
+    .then(async (activeOrders) => {
+      if (activeOrders.length === 0) return;
+      await Promise.all(
+        activeOrders.map((row) =>
+          publishJson(RedisChannels.order(row.orderId), {
+            type: 'location',
+            order_id: row.orderId,
+            rider_id: riderId,
+            lat: input.lat,
+            lng: input.lng,
+            ts_ms: nowMs,
+            is_online: true,
+            is_stale: false,
+          }),
+        ),
+      );
+    })
+    .catch((err) => {
+      logger.warn({ err, riderId }, 'Failed to fan out rider GPS to active order channels');
+    });
 
   return {
     ok: true,

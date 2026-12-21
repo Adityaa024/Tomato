@@ -21,6 +21,8 @@ import { evalRoutes } from './modules/eval/routes.js';
 import { locationRoutes } from './modules/locations/routes.js';
 import { observabilityRoutes } from './modules/observability/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
+import { paymentWebhookRoutes } from './modules/payments/routes.js';
+import { trackingRoutes } from './modules/tracking/routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const env = getEnv();
@@ -82,6 +84,8 @@ export async function buildApp(): Promise<FastifyInstance> {
         { name: 'Orders', description: 'Idempotent order creation and state machine' },
         { name: 'Locations', description: 'High-frequency rider GPS ingestion and heartbeat' },
         { name: 'Dispatch', description: 'Rider offer listing, acceptance, and decline' },
+        { name: 'Payments', description: 'HMAC-SHA256 signed payment provider webhooks' },
+        { name: 'Tracking', description: 'Live SSE order tracking and dynamic ETA' },
       ],
     },
     transform: jsonSchemaTransform,
@@ -167,6 +171,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(orderRoutes);
   await app.register(locationRoutes);
   await app.register(dispatchRoutes);
+  await app.register(paymentWebhookRoutes);
+  await app.register(trackingRoutes);
 
   return app;
 }

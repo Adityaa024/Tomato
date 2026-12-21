@@ -1,0 +1,182 @@
+import { and, eq } from 'drizzle-orm';
+import { getEnv } from '../../config/env.js';
+import { assignments, orders, restaurants, riders } from '../../db/schema.js';
+import { getDb } from '../../infra/db.js';
+import { Errors } from '../../infra/errors.js';
+import type { AuthClaims } from '../auth/jwt.js';
+import { getRiderHeartbeatStatus } from '../locations/service.js';
+import { assertCanReadOrder } from '../orders/service.js';
+import { calculateEta, type EtaResult } from './eta.js';
+
+export interface TrackingRiderLocation {
+  rider_id: string;
+  lat: number;
+  lng: number;
+  is_online: boolean;
+  is_stale: boolean;
+  age_seconds: number | null;
+  updated_at: string | null;
+  source: 'valkey_live' | 'postgres_fallback';
+}
+
+export interface TrackingSnapshot {
+  order_id: string;
+  status: string;
+  payment_status: string;
+  dispatch_status: string;
+  version: number;
+  assigned_rider_id: string | null;
+  restaurant: {
+    id: string;
+    name: string;
+    lat: number;
+    lng: number;
+  };
+  dropoff: {
+    lat: number;
+    lng: number;
+    address: string | null;
+  };
+  rider_location: TrackingRiderLocation | null;
+  eta: EtaResult & { disclaimer: string };
+  snapshot_at: string;
+}
+
+const ETA_DISCLAIMER =
+  'Estimated using Haversine distance with configured road factor and average speed; not a live road-routing prediction.';
+
+export async function authorizeTrackingOrder(claims: AuthClaims, orderId: string) {
+  const db = getDb();
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!order) {
+    throw Errors.notFound('ORDER_NOT_FOUND', `Order ${orderId} not found`);
+  }
+  await assertCanReadOrder(claims, order);
+  return order;
+}
+
+/**
+ * Builds the authoritative tracking snapshot from PostgreSQL (order, restaurant,
+ * ACTIVE assignment) and Valkey (fresh rider GPS + heartbeat). Never fabricates
+ * an assigned rider, GPS coordinate, or ETA when offline or unassigned.
+ */
+export async function buildTrackingSnapshot(orderId: string): Promise<TrackingSnapshot | null> {
+  const env = getEnv();
+  const db = getDb();
+
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!order) return null;
+
+  const [[restaurant], [activeAssignment]] = await Promise.all([
+    db.select().from(restaurants).where(eq(restaurants.id, order.restaurantId)).limit(1),
+    db
+      .select({ riderId: assignments.riderId })
+      .from(assignments)
+      .where(and(eq(assignments.orderId, order.id), eq(assignments.state, 'ACTIVE')))
+      .limit(1),
+  ]);
+
+  if (!restaurant) return null;
+
+  // Never expose a rider's GPS unless an ACTIVE assignment still links them to this order!
+  const activeRiderId =
+    order.status === 'DELIVERED' || order.status === 'CANCELLED'
+      ? null
+      : (activeAssignment?.riderId ?? null);
+
+  let riderLocation: TrackingRiderLocation | null = null;
+  let etaRiderInput: { lat: number; lng: number; isOnline: boolean } | null = null;
+
+  if (activeRiderId) {
+    let hbStatus: Awaited<ReturnType<typeof getRiderHeartbeatStatus>> | null = null;
+    try {
+      hbStatus = await getRiderHeartbeatStatus(activeRiderId, env.RIDER_OFFLINE_SECONDS);
+    } catch {
+      hbStatus = null;
+    }
+
+    if (hbStatus && hbStatus.lat !== null && hbStatus.lng !== null) {
+      const ageSeconds = hbStatus.ageMs !== null ? Math.round(hbStatus.ageMs / 1000) : null;
+      riderLocation = {
+        rider_id: activeRiderId,
+        lat: hbStatus.lat,
+        lng: hbStatus.lng,
+        is_online: hbStatus.isOnline,
+        is_stale: !hbStatus.isOnline,
+        age_seconds: ageSeconds,
+        updated_at:
+          hbStatus.ageMs !== null
+            ? new Date(hbStatus.serverNowMs - hbStatus.ageMs).toISOString()
+            : null,
+        source: 'valkey_live',
+      };
+      etaRiderInput = {
+        lat: hbStatus.lat,
+        lng: hbStatus.lng,
+        isOnline: hbStatus.isOnline,
+      };
+    } else {
+      // Fallback to throttled PostgreSQL snapshot (honestly labeled stale if > 60s).
+      const [dbRider] = await db
+        .select({
+          lastLat: riders.lastLat,
+          lastLng: riders.lastLng,
+          lastSeenAt: riders.lastSeenAt,
+        })
+        .from(riders)
+        .where(eq(riders.id, activeRiderId))
+        .limit(1);
+
+      if (dbRider && dbRider.lastLat !== null && dbRider.lastLng !== null) {
+        const ageMs = dbRider.lastSeenAt ? Math.max(0, Date.now() - dbRider.lastSeenAt.getTime()) : null;
+        const isOnline =
+          ageMs !== null && ageMs <= env.RIDER_OFFLINE_SECONDS * 1000;
+        riderLocation = {
+          rider_id: activeRiderId,
+          lat: dbRider.lastLat,
+          lng: dbRider.lastLng,
+          is_online: isOnline,
+          is_stale: !isOnline,
+          age_seconds: ageMs !== null ? Math.round(ageMs / 1000) : null,
+          updated_at: dbRider.lastSeenAt?.toISOString() ?? null,
+          source: 'postgres_fallback',
+        };
+        etaRiderInput = {
+          lat: dbRider.lastLat,
+          lng: dbRider.lastLng,
+          isOnline,
+        };
+      }
+    }
+  }
+
+  const eta = calculateEta({
+    status: order.status,
+    restaurant: { lat: restaurant.lat, lng: restaurant.lng },
+    dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
+    riderLocation: etaRiderInput,
+  });
+
+  return {
+    order_id: order.id,
+    status: order.status,
+    payment_status: order.paymentStatus,
+    dispatch_status: order.dispatchStatus,
+    version: order.version,
+    assigned_rider_id: activeRiderId,
+    restaurant: {
+      id: restaurant.id,
+      name: restaurant.name,
+      lat: restaurant.lat,
+      lng: restaurant.lng,
+    },
+    dropoff: {
+      lat: order.deliveryLat,
+      lng: order.deliveryLng,
+      address: order.deliveryAddress ?? null,
+    },
+    rider_location: riderLocation,
+    eta: { ...eta, disclaimer: ETA_DISCLAIMER },
+    snapshot_at: new Date().toISOString(),
+  };
+}

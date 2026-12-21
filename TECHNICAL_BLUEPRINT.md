@@ -589,7 +589,7 @@ Every critical section obeys:
 ## 9. Project Folder Structure
 
 ```text
-d:\Tomato\
+tomato-live/
 ├── Dockerfile                          # Multi-stage Node 22 Alpine build (API & Worker share image)
 ├── docker-compose.yml                  # postgres:17-alpine, valkey/valkey:8-alpine, api, worker
 ├── package.json                        # pnpm scripts: dev, build, start:api, start:worker, migrate, test, sim

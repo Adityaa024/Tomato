@@ -55,7 +55,11 @@ export async function askOrderSupport(params: {
         });
 
         if (turn.toolCalls && turn.toolCalls.length > 0) {
-          messages.push({ role: 'model', toolCalls: turn.toolCalls });
+          messages.push({
+            role: 'model',
+            toolCalls: turn.toolCalls,
+            rawProviderContent: turn.rawProviderContent,
+          });
           const responses: Array<{ id?: string; name: string; result: Record<string, unknown> }> = [];
 
           for (const call of turn.toolCalls.slice(0, 6)) {

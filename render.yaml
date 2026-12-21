@@ -1,0 +1,78 @@
+services:
+  - type: web
+    name: tomato-live-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    dockerCommand: sh -c "node dist/scripts/migrate.js && node dist/src/server.js"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: CHECK_WORKER_HEALTH
+        value: "true"
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-postgres
+          property: connectionString
+      - key: DATABASE_DIRECT_URL
+        fromDatabase:
+          name: tomato-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: tomato-valkey
+          property: connectionString
+
+  - type: worker
+    name: tomato-live-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    dockerCommand: node dist/src/worker.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: JWT_SECRET
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-postgres
+          property: connectionString
+      - key: DATABASE_DIRECT_URL
+        fromDatabase:
+          name: tomato-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: tomato-valkey
+          property: connectionString
+
+  - type: redis
+    name: tomato-valkey
+    plan: starter
+    ipAllowList: []
+    maxmemoryPolicy: volatile-lru
+
+databases:
+  - name: tomato-postgres
+    plan: basic-256mb
+    postgresMajorVersion: "17"

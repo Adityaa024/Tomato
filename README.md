@@ -1,0 +1,418 @@
+# Tomato Live
+
+Race-safe food order dispatch, high-frequency rider location tracking, Server-Sent Events (SSE) live tracking with dynamic ETA, HMAC-SHA256 signed payment webhooks, and grounded AI customer support — built with TypeScript, Fastify 5, Zod 4, Drizzle ORM, PostgreSQL 17, Valkey 8, and `pg-boss`.
+
+> **Backend-first deliverable.** Full interactive OpenAPI documentation is served at **`/docs`** (raw spec at `/openapi.json`). For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
+
+---
+
+## Table of Contents
+
+- [Problem Statement](#problem-statement)
+- [Implemented Features](#implemented-features)
+- [System Architecture](#system-architecture)
+- [Order State Machine](#order-state-machine)
+- [Dispatch & Queue Workflow](#dispatch--queue-workflow)
+- [Database & Concurrency Strategy](#database--concurrency-strategy)
+- [Rider Location Architecture](#rider-location-architecture)
+- [Payments & Webhook Verification](#payments--webhook-verification)
+- [Grounded AI Support](#grounded-ai-support)
+- [Surge & Route-Aware Batching](#surge--route-aware-batching)
+- [API Contract & Examples](#api-contract--examples)
+- [Local Setup](#local-setup)
+- [Environment Variables](#environment-variables)
+- [Docker Compose](#docker-compose)
+- [Simulator & Load Testing](#simulator--load-testing)
+- [Measured Benchmark Results](#measured-benchmark-results)
+- [Deployment Status & Manifests](#deployment-status--manifests)
+- [Known Limitations](#known-limitations)
+
+---
+
+## Problem Statement
+
+Tomato processes **50,000 orders/day** in one city. When food is `READY`, the nearest free online rider must be assigned within seconds:
+
+- **Zero double assignments** — no order may ever be held by two riders simultaneously.
+- **Strict capacity limits** — no rider may ever exceed their configured carrying capacity (`active_count + reserved_count <= capacity`).
+- **Live tracking & ETA** — customers subscribe to real-time status, rider location updates (pings every ~5s, offline after 60s silent), and dynamic ETA.
+- **Verified payments** — orders cannot be accepted until a signed HMAC-SHA256 payment webhook succeeds.
+- **Grounded AI support** — answers `"where is my order?"` and `"why is it late?"` solely via authorized read-only tool calls, never inventing statuses, locations, or ETAs.
+
+---
+
+## Implemented Features
+
+| ID | Area | Status | Notes |
+| --- | --- | --- | --- |
+| **M1** | Auth, roles (`customer`, `restaurant`, `rider`, `admin`), validation, unified error envelope, `/docs` | Complete | HS256 JWT (`jose`), `scrypt` password hashing, resource-ownership guards |
+| **M2** | Order state machine & idempotent creation (`Idempotency-Key`) | Complete | Separate `status`, `payment_status`, `dispatch_status`; canonical SHA-256 hash; `BigInt` minor-unit money |
+| **M3** | High-frequency rider locations & 60s offline detection | Complete | Atomic Valkey Lua scripts (`GEOADD` + server `TIME` heartbeat), throttled 15s PG snapshots |
+| **M4** | Async queue dispatch, 30s timeout, reassignment, concurrency safety | Complete | `pg-boss` v12 (`fromDrizzle` transactional enqueue), `clock_timestamp()` deadlines, 15s reconciler |
+| **M5** | Live SSE tracking & dynamic ETA | Complete | Ref-counted Valkey Pub/Sub hub, subscribe-before-snapshot, monotonic versions, active 2s offline detector |
+| **M6** | Signed payment webhook & replay protection | Complete | Scoped raw-`Buffer` parser, constant-time HMAC-SHA256, replay window, idempotent dedup, unpaid gate |
+| **M7** | Grounded AI support & deterministic delay classifier | Complete | `@google/genai` function calling, 5 bound read-only tools, post-generation grounding guard, fallback |
+| **G1** | Concurrency race integration tests | Complete | Real PostgreSQL + Valkey + `pg-boss` parallel race tests (no sequential mocks) |
+| **G2** | Production HTTP simulator (100 riders, 200+ orders) | Complete | Real HTTP/SSE/HMAC client (`scripts/simulate.ts`), Scenarios A (`200`) & B (`300/120s`) |
+| **B1** | Rate limiting | Complete | Valkey-backed, actor-keyed (`user:<id>` so shared evaluator IPs don't collide), `429` + headers |
+| **B2** | Surge-aware assignment | Complete | Zone demand/supply ratio persisted per zone, safe priority tie-break preserving nearest-rider invariants |
+| **B3** | Route-aware 2-order batching | Complete | Pickup proximity, stop precedence (pickup before drop-off), detour ratio & SLA guard, accept-time revalidation |
+| **Ops** | Metrics & Admin APIs | Complete | `/metrics` (Prometheus, real SQL-audited invariants), `/api/admin/{orders,riders,ops/snapshot,ops/stream,orders/:id/reassign}` |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    Client["Customers / Restaurants / Riders / Eval Harness"] --> API["Fastify 5 API (src/server.ts)"]
+    Pay["Payment Provider"] -->|"POST /api/payments/webhook (HMAC raw bytes)"| API
+    API -->|"Transactions & Row Locks"| PG[("PostgreSQL 17")]
+    API -->|"Atomic Lua GEO / Heartbeat / Rate Limit"| VK[("Valkey 8")]
+    API -->|"fromDrizzle(tx) transactional enqueue"| PGQ[("pg-boss Queue (in PostgreSQL)")]
+    PGQ -->|"LISTEN/NOTIFY + 1s poll"| Worker["Async Dispatch Worker (src/worker.ts)"]
+    Worker -->|"GEOSEARCH nearest eligible"| VK
+    Worker -->|"Offers, Reservations, Reconciler (15s)"| PG
+    Worker -->|"Publish committed events"| VK
+    API -->|"Publish status / location events"| VK
+    VK -->|"Ref-counted Pub/Sub"| SSE["SSE Tracking Hub (src/modules/tracking/sseHub.ts)"]
+    SSE --> Client
+    API -->|"Read-only bound tools + grounding guard"| AI["Gemini (@google/genai)"]
+```
+
+One multi-stage Docker image builds both entry points:
+- **`api`** (`dist/src/server.js`) — HTTP REST API, Swagger UI (`/docs`), raw-body payment webhook, SSE streaming gateway, and AI support.
+- **`worker`** (`dist/src/worker.js`) — asynchronous `pg-boss` consumers (`dispatch.order`, `dispatch.offer-expire`, `dispatch.wake-nearby`, `dispatch.dlq`) plus the 15-second recovery reconciler.
+
+---
+
+## Order State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLACED: POST /api/orders (Idempotency-Key)
+    PLACED --> ACCEPTED: restaurant (requires payment_status = SUCCEEDED)
+    ACCEPTED --> READY: restaurant (enqueues dispatch.order atomically)
+    READY --> PICKED_UP: assigned rider only
+    PICKED_UP --> DELIVERED: assigned rider only (releases capacity once)
+    PLACED --> CANCELLED: customer / restaurant / admin
+    ACCEPTED --> CANCELLED: customer / restaurant / admin
+    READY --> CANCELLED: customer / restaurant / admin (releases offer/assignment)
+    DELIVERED --> [*]
+    CANCELLED --> [*]
+```
+
+Order lifecycle (`status`), payment state (`payment_status`), and dispatch state (`dispatch_status`) are tracked separately so payment events never bypass lifecycle transitions or resurrect cancelled orders.
+
+---
+
+## Dispatch & Queue Workflow
+
+```mermaid
+sequenceDiagram
+    participant R as Restaurant
+    participant API as Fastify API
+    participant PG as PostgreSQL
+    participant W as Dispatch Worker
+    participant VK as Valkey GEO
+    participant D as Rider
+
+    R->>API: POST /api/orders/:id/status { status: "READY" }
+    API->>PG: BEGIN: update status=READY + INSERT pgboss dispatch.order job
+    PG-->>API: COMMIT (no inline matching inside HTTP request)
+    API-->>R: 200 OK { id, status: "READY", total }
+    W->>PG: Consume dispatch.order (LISTEN/NOTIFY)
+    W->>VK: GEOSEARCH near restaurant (2→4→7→10 km) + heartbeat <= 60s
+    W->>PG: BEGIN: lock order → riders → offers → reserve slot + insert PENDING offer + enqueue 30s expire job
+    PG-->>W: COMMIT
+    D->>API: GET /api/riders/:id/offers
+    API-->>D: { offers: [{ offer_id, order_id, ... }] }
+    D->>API: POST /api/riders/:id/offers/:offerId/accept
+    API->>PG: BEGIN: verify clock_timestamp() < expires_at, move reserved→active, create ACTIVE assignment
+    PG-->>API: COMMIT
+    API-->>D: 200 OK
+```
+
+- **Late acceptance (>30s):** checked via PostgreSQL `clock_timestamp()` *after* row locks are acquired. The handler commits inline expiration, releases the reserved slot exactly once, schedules re-dispatch to the next eligible rider, and *then* returns `409 OFFER_EXPIRED`.
+- **Recovery reconciler (15s):** sweeps stranded `WAITING` READY orders and overdue `PENDING` offers as a safety net behind the event-driven queue.
+
+---
+
+## Database & Concurrency Strategy
+
+Defense-in-depth invariants enforced inside PostgreSQL (`src/db/schema.ts`, `src/db/migrations/0000_messy_quasimodo.sql`):
+
+- **Global lock order** across every multi-row transaction: `orders -> riders -> dispatch_offers -> assignments` (ascending UUID order within each table) with bounded deadlock retry (`withDeadlockRetry`).
+- **Partial unique indexes:**
+  - At most **one `PENDING` offer per order**.
+  - At most **one `ACTIVE` assignment per order**.
+- **`CHECK` constraints on `riders`:**
+  - `active_count >= 0`, `reserved_count >= 0`, `active_count + reserved_count <= capacity`.
+- **Idempotency keys:** `INSERT ... ON CONFLICT DO NOTHING` scoped per customer with canonical SHA-256 request payload hashing (`409` on key reuse with conflicting payload).
+- **Money arithmetic:** exact `BigInt` minor units (`total_minor`, `amount_minor`) with zero floating-point rounding drift.
+
+---
+
+## Rider Location Architecture
+
+`POST /api/riders/:id/location` executes an atomic Valkey Lua script (`src/modules/locations/geoScripts.ts`):
+
+1. Reads Valkey server `TIME` (never trusting client clocks).
+2. Writes `GEOADD riders:geo <lng> <lat> <riderId>` (longitude-first).
+3. Updates `riders:heartbeat` sorted set score with server epoch ms and rider metadata hash.
+4. Rejects out-of-order stale pings and protects fresh pings against racing `evictIfStale` cleanup.
+5. Throttles PostgreSQL fallback snapshots to once every 15 seconds per rider so 5-second GPS pings never hammer Postgres.
+6. Excludes riders silent for `> 60s` (`RIDER_OFFLINE_SECONDS`) from dispatch and actively emits `rider_offline` + unavailable ETA on SSE streams.
+
+---
+
+## Payments & Webhook Verification
+
+`POST /api/payments/webhook` runs inside an encapsulated Fastify plugin (`src/modules/payments/routes.ts`) that preserves the exact unmodified raw request `Buffer` only for this route:
+
+- Header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`
+- Strict header parsing, replay tolerance window (`WEBHOOK_TOLERANCE_SECONDS`, default `300s`), strict lowercase hex length check, and `crypto.timingSafeEqual`.
+- Body: `{"id": "evt_123", "type": "payment.succeeded", "data": {"order_id": "<uuid>", "amount": 499}}`
+- Deduplicates by unique provider event ID + payload SHA-256 hash; rejects conflicting payloads reusing the same event ID and amount mismatches.
+- Prevents double-paying via distinct event IDs; records `REFUND_PENDING` if payment arrives for an already cancelled order (never resurrects it).
+- Restaurant acceptance (`PLACED -> ACCEPTED`) is strictly blocked until `payment_status = SUCCEEDED`.
+
+---
+
+## Grounded AI Support
+
+`POST /api/support/ask` uses `@google/genai` (configurable via `GEMINI_MODEL`, default `gemini-3.5-flash-lite`) with 5 actor-bound read-only tools:
+
+1. `get_order_details`
+2. `get_order_timeline`
+3. `get_rider_location`
+4. `calculate_eta`
+5. `classify_delay_reason` (`PAYMENT_PENDING`, `RESTAURANT_DELAY`, `NO_AVAILABLE_RIDER`, `RIDER_ACCEPTANCE_TIMEOUT`, `RIDER_OFFLINE`, `DELIVERY_DELAY`, `ORDER_CANCELLED`, `ON_TIME`, `UNKNOWN`)
+
+Security & grounding guarantees:
+- Authenticates actor and authorizes order access **before** calling the LLM; tools are bound exclusively to that authorized order (cross-order prompt injection cannot escape).
+- Preserves raw Gemini 3.x opaque content (`thought_signature`) across multi-turn function calling.
+- Runs a post-generation grounding guard (`src/modules/support/groundingGuard.ts`) verifying status, payment state, rider assignment, ETA (within ±5m), coordinates, and secret leakage; contradictions are replaced with a deterministic tool-backed answer.
+- On provider errors/timeouts/429s, returns a transparent `provider: "deterministic-fallback"` answer built from the same real tool results (never reported as an LLM call).
+
+---
+
+## Surge & Route-Aware Batching
+
+- **Surge (`ENABLE_SURGE=true`, `src/modules/dispatch/surge.ts`):** computes per-zone demand/supply ratio from waiting `READY` orders vs. online free rider capacity and applies priority tie-breaking without altering order totals or weakening nearest-rider invariants.
+- **Batching (`ENABLE_BATCHING=true`, `src/modules/dispatch/batching.ts`):** evaluates legal 2-order stop permutations (pickup always before drop-off) enforcing pickup proximity (`BATCH_MAX_PICKUP_KM`, default `0.5 km`), detour ratio (`BATCH_MAX_DETOUR_RATIO`, default `1.35`), and added delay SLA (`BATCH_MAX_EXTRA_DELAY_SECONDS`, default `600s`). Batch compatibility is revalidated inside the accept transaction; cancelling one member prunes its stops safely without corrupting the surviving order.
+
+---
+
+## API Contract & Examples
+
+### Exact Evaluator Test Hooks
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/eval/actors` | Provision `{ riders, restaurants, customers, near: { lat, lng }, rider_capacity }` (gated by `ENABLE_EVAL_HOOKS=true`, returns `404` when off) |
+| `GET /api/riders/:id/offers` | Returns `{ offers: [{ offer_id, order_id, ... }] }` for the authenticated rider |
+| `POST /api/payments/webhook` | Raw-body HMAC-SHA256 webhook (eval secret: `whsec_aiopen_r2_test`) |
+| `GET /docs` | Interactive Swagger UI OpenAPI docs |
+
+### Full Endpoint Summary
+
+- **System:** `GET /health`, `GET /ready`, `GET /metrics`
+- **Auth:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- **Orders:** `POST /api/orders` (`Idempotency-Key`), `GET /api/orders/:id`, `POST /api/orders/:id/status`
+- **Locations:** `POST /api/riders/:id/location`
+- **Dispatch:** `GET /api/riders/:id/offers`, `POST /api/riders/:id/offers/:offerId/accept`, `POST /api/riders/:id/offers/:offerId/decline`
+- **Tracking:** `POST /api/orders/:id/track-ticket`, `GET /api/orders/:id/track` (SSE)
+- **Payments:** `POST /api/payments/webhook`
+- **AI Support:** `POST /api/support/ask`
+- **Admin (role `admin`):** `GET /api/admin/orders` (includes `pending_offer` `{ offer_id, rider_id, expires_at }`), `GET /api/admin/riders`, `GET /api/admin/ops/snapshot`, `GET /api/admin/ops/stream` (SSE), `POST /api/admin/orders/:id/reassign`
+
+### Quick Lifecycle `curl` Flow
+
+```bash
+# 1. Provision actors
+curl -sS -X POST http://localhost:3000/api/eval/actors \
+  -H "Content-Type: application/json" \
+  -d '{"riders":2,"restaurants":1,"customers":1,"near":{"lat":28.6139,"lng":77.2090},"rider_capacity":2}'
+
+# 2. Rider sends live location (repeat every 5s)
+curl -sS -X POST http://localhost:3000/api/riders/<RIDER_ID>/location \
+  -H "Authorization: Bearer <RIDER_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"lat":28.6140,"lng":77.2091}'
+
+# 3. Customer creates idempotent order
+curl -sS -X POST http://localhost:3000/api/orders \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
+  -H "Idempotency-Key: demo-order-001" -H "Content-Type: application/json" \
+  -d '{"restaurant_id":"<RESTAURANT_ID>","total":499,"delivery":{"lat":28.622,"lng":77.218}}'
+
+# 4. Sign & send mock payment webhook (server-side CLI)
+pnpm exec tsx scripts/mock-pay.ts <ORDER_ID> 499 evt_demo_001 http://localhost:3000
+
+# 5. Restaurant accepts -> marks READY
+curl -sS -X POST http://localhost:3000/api/orders/<ORDER_ID>/status \
+  -H "Authorization: Bearer <RESTAURANT_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"status":"ACCEPTED"}'
+curl -sS -X POST http://localhost:3000/api/orders/<ORDER_ID>/status \
+  -H "Authorization: Bearer <RESTAURANT_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"status":"READY"}'
+
+# 6. Rider polls offers & accepts
+curl -sS http://localhost:3000/api/riders/<RIDER_ID>/offers -H "Authorization: Bearer <RIDER_TOKEN>"
+curl -sS -X POST http://localhost:3000/api/riders/<RIDER_ID>/offers/<OFFER_ID>/accept -H "Authorization: Bearer <RIDER_TOKEN>"
+
+# 7. Customer streams live tracking (SSE)
+curl -N http://localhost:3000/api/orders/<ORDER_ID>/track -H "Authorization: Bearer <CUSTOMER_TOKEN>"
+
+# 8. Grounded AI support
+curl -sS -X POST http://localhost:3000/api/support/ask \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"order_id":"<ORDER_ID>","question":"Where is my order?"}'
+```
+
+---
+
+## Local Setup
+
+Prerequisites: Node.js `>= 22`, `pnpm`, PostgreSQL 17+, Valkey 8 (or Redis 7+).
+
+```bash
+pnpm install
+cp .env.example .env
+# Populate JWT_SECRET (min 32 chars) and GEMINI_API_KEY in .env (never commit .env!)
+
+pnpm db:migrate
+# Terminal 1: API
+pnpm dev:api
+# Terminal 2: Dispatch worker
+pnpm dev:worker
+```
+
+Create an admin account securely (public registration forbids `role: "admin"`):
+
+```bash
+ADMIN_EMAIL=ops@tomato.local ADMIN_PASSWORD='strong-password-12plus' pnpm exec tsx scripts/create-admin.ts
+```
+
+Run checks and tests:
+
+```bash
+pnpm typecheck
+pnpm build
+pnpm test
+```
+
+---
+
+## Environment Variables
+
+See `.env.example` for the full list (never commit live credentials):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgres://tomato:tomato@localhost:5432/tomato_live` | PostgreSQL connection URL |
+| `DATABASE_DIRECT_URL` | same as `DATABASE_URL` | Direct session URL required for `pg-boss` `LISTEN/NOTIFY` |
+| `REDIS_URL` | `redis://localhost:6379` | Valkey 8 / Redis 7+ connection URL |
+| `JWT_SECRET` | *(required, ≥32 chars)* | HS256 signing secret |
+| `ENABLE_EVAL_HOOKS` | `false` | Enables `POST /api/eval/actors` (`true` on eval deployment) |
+| `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC-SHA256 webhook secret (`whsec_aiopen_r2_test` on eval deployment) |
+| `WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay window tolerance |
+| `OFFER_TTL_SECONDS` | `30` | Authoritative offer acceptance deadline |
+| `RIDER_OFFLINE_SECONDS` | `60` | Rider heartbeat staleness threshold |
+| `GEMINI_API_KEY` | *(blank)* | Google GenAI key for `POST /api/support/ask` |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model identifier supporting function calling |
+| `ENABLE_RATE_LIMIT` / `ENABLE_SURGE` / `ENABLE_BATCHING` | `true` | Bonus feature flags |
+| `CHECK_WORKER_HEALTH` | `false` | Set `true` in production so `/ready` requires live worker heartbeat |
+| `METRICS_TOKEN` | *(blank)* | Optional bearer token guarding `/metrics` |
+
+---
+
+## Docker Compose
+
+```bash
+docker compose config --quiet
+docker compose up --build
+```
+
+Services defined in `docker-compose.yml`:
+- `postgres` (`postgres:17-alpine`, port `5432`)
+- `valkey` (`valkey/valkey:8-alpine`, port `6379`)
+- `api` (runs `node dist/scripts/migrate.js && node dist/src/server.js`, port `3000`)
+- `worker` (runs `node dist/src/worker.js`)
+
+---
+
+## Simulator & Load Testing
+
+`scripts/simulate.ts` interacts exclusively through real HTTP APIs, HMAC-signed payment webhooks, and live SSE tracking streams (zero direct DB inserts for orders/assignments/payments):
+
+```bash
+# Scenario A — G2 Mandatory Simulator (100 moving riders, 200 orders)
+pnpm exec tsx scripts/simulate.ts \
+  --scenario=g2 --riders=100 --orders=200 --restaurants=10 --capacity=2 \
+  --submit-window-sec=20 --delivery-sim-sec=6 --max-drain-sec=60 --seed=42
+
+# Scenario B — Official Evaluation Stress (100 riders, 300 orders in 120s, capacity 2)
+pnpm exec tsx scripts/simulate.ts \
+  --scenario=eval --riders=100 --orders=300 --restaurants=10 --capacity=2 \
+  --submit-window-sec=120 --delivery-sim-sec=8 --max-drain-sec=90 --seed=42
+
+# Point against a live deployment URL
+pnpm exec tsx scripts/simulate.ts --scenario=eval --base-url=https://your-deployment.example.com --clean-db=false
+```
+
+Reproducible JSON reports are written to `reports/sim-*.json`.
+
+---
+
+## Measured Benchmark Results
+
+All numbers below come directly from saved local runs in `reports/` (`PostgreSQL 18.1` + `Redis 8.10.1` on localhost, `ENABLE_RATE_LIMIT=true`, `ENABLE_SURGE=true`, `ENABLE_BATCHING=true`, `seed=42`):
+
+| Metric | Scenario A (G2: 100r / 200o) | Scenario B (Eval: 100r / 300o / 120s) |
+| --- | ---: | ---: |
+| Orders created / delivered | **200 / 200** | **300 / 300** |
+| Pending / failed orders | 0 / 0 | 0 / 0 |
+| Submission window elapsed | 19.91s | 119.60s |
+| Total simulation elapsed | 26.51s | 128.20s |
+| Order creation throughput | 10.04 req/s | 2.51 req/s |
+| Location pings (throughput) | 600 (22.64 pings/s) | 2,600 (20.28 pings/s) |
+| SSE streams / events received | 10 / 114 | 10 / 122 |
+| HTTP errors | 0 | 2¹ |
+| `orderCreate` latency (p50 / p95 / p99) | 38 / 119 / 197 ms | 40 / 116 / 165 ms |
+| `locationPing` latency (p50 / p95 / p99) | 71 / 250 / 254 ms | 79 / 183 / 227 ms |
+| `paymentWebhook` latency (p50 / p95 / p99) | 10 / 50 / 112 ms | 8 / 95 / 148 ms |
+| `readyHttp` latency (p50 / p95 / p99) | 11 / 26 / 113 ms | 10 / 35 / 127 ms |
+| `dbReadyToFirstOffer` (p50 / p95 / p99) | 24 / 66 / 165 ms | 22 / 103 / 164 ms (302 offers) |
+| `readyToAssignment` (p50 / p95 / p99) | 407 / 530 / 668 ms | 402 / 574 / 678 ms |
+| `doubleAssignments` | **0** | **0** |
+| `capacityViolations` | **0** | **0** |
+| `duplicatePendingOffers` | **0** | **0** |
+| `reservedCounterDrifts` / `activeCounterDrifts` | **0 / 0** | **0 / 0** |
+
+¹ In Scenario B, 2 offer-accept requests returned `409` under concurrent batch revalidation, safely released the reserved slot, and triggered automatic re-dispatch (`302` total offers for `300` orders), with all `300/300` orders delivered and `0` invariant violations.
+
+Source files:
+- [`reports/sim-g2-1797870455910.json`](reports/sim-g2-1797870455910.json)
+- [`reports/sim-eval-1797870640117.json`](reports/sim-eval-1797870640117.json)
+
+---
+
+## Deployment Status & Manifests
+
+Production deployment manifests are included for persistent multi-service hosting (API + always-on worker + PostgreSQL 17 + Valkey 8):
+
+- `Dockerfile` — multi-stage Node 22 Alpine image shared by API and worker.
+- `render.yaml` — Render Blueprint defining `tomato-live-api`, `tomato-live-worker`, `tomato-postgres` (PG 17), and `tomato-valkey`.
+- `railway.json` — Railway Dockerfile build config.
+
+**Current public deployment status:** Not yet deployed to a public HTTPS URL from this environment (no Railway, Render, or Fly CLI credentials are authenticated locally). Deploy via Render Blueprint (`render.yaml`) or Railway (`railway.json`), setting `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `CHECK_WORKER_HEALTH=true`, a random ≥32-char `JWT_SECRET`, and `GEMINI_API_KEY`.
+
+---
+
+## Known Limitations
+
+- **Docker runtime build:** `docker compose config --quiet` passed, while full `docker compose up --build` could not be executed here because the local Docker daemon is stopped. Integration tests and simulators ran against native local PostgreSQL 18.1 and Redis 8.10.1.
+- **ETA model:** uses Haversine distance with configurable road factor (`1.25`) and city speed (`20 km/h`) rather than live traffic turn-by-turn routing.
+- **Gemini free-tier quota:** `gemini-3.5-flash-lite` enforces a tight free-tier RPM cap; burst AI traffic gracefully falls back to `provider: "deterministic-fallback"` backed by the exact same authorized tools.
+- **Redis Pub/Sub durability:** Pub/Sub is intentionally transient; reconnects and missed frames recover deterministically from PostgreSQL snapshots.

@@ -1,0 +1,103 @@
+{
+  "scenario": "eval",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 42,
+    "target": "local_ephemeral_http"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.6,
+    "totalSimulationElapsedSec": 128.2,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 20.28,
+    "totalLocationPings": 2600
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 300,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 0,
+    "httpErrors": 2,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 122
+  },
+  "latencyMs": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 40,
+      "p95": 116,
+      "p99": 165,
+      "max": 264
+    },
+    "locationPing": {
+      "count": 2600,
+      "p50": 79,
+      "p95": 183,
+      "p99": 227,
+      "max": 232
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 8,
+      "p95": 95,
+      "p99": 148,
+      "max": 323
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 10,
+      "p95": 35,
+      "p99": 127,
+      "max": 136
+    },
+    "dbReadyToFirstOffer": {
+      "count": 302,
+      "p50": 22,
+      "p95": 103,
+      "p99": 164,
+      "max": 216
+    },
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 344,
+      "p95": 510,
+      "p99": 596,
+      "max": 615
+    },
+    "offerAccept": {
+      "count": 302,
+      "p50": 54,
+      "p95": 90,
+      "p99": 178,
+      "max": 334
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 402,
+      "p95": 574,
+      "p99": 678,
+      "max": 708
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 8703,
+      "p95": 8967,
+      "p99": 9126,
+      "max": 9292
+    }
+  },
+  "invariants": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0
+  },
+  "timestamp": "2026-12-21T16:30:40.117Z"
+}

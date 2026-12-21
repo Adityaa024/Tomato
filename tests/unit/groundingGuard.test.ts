@@ -43,6 +43,18 @@ describe('post-generation grounding guard', () => {
         placedUnpaidFacts,
       ).grounded,
     ).toBe(true);
+    expect(
+      verifyGroundedAnswer(
+        'Your order is waiting. We will share live tracking as soon as a rider is assigned.',
+        placedUnpaidFacts,
+      ).grounded,
+    ).toBe(true);
+    expect(
+      verifyGroundedAnswer(
+        'No free riders are nearby right now; tracking starts once a rider is assigned.',
+        placedUnpaidFacts,
+      ).grounded,
+    ).toBe(true);
   });
 
   it('rejects hallucinated status, payment, rider, ETA, coordinates, and leaked secrets', () => {

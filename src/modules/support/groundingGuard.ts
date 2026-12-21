@@ -101,10 +101,10 @@ export function verifyGroundedAnswer(
     };
   }
 
-  // 3. Rider assignment contradictions (respect explicit negations like "no rider is assigned")
+  // 3. Rider assignment contradictions (respect explicit negations & conditional phrasing)
   if (
     !facts.assigned_rider_id &&
-    /(?<!\bno\s)(?<!\bnot\s)(?<!\bwithout\sa\s)\b(?:rider has been assigned|rider is assigned|rider is on the way|your rider is heading)\b/.test(
+    /(?<!\bno\s)(?<!\bnot\s)(?<!\bwithout\sa\s)(?<!\buntil\sa\s)(?<!\bonce\sa\s)(?<!\bwhen\sa\s)(?<!\bbefore\sa\s)(?<!\bas\ssoon\sas\sa\s)(?<!\bif\sa\s)\b(?:rider has been assigned|rider is assigned|rider is on the way|your rider is heading)\b/.test(
       lower,
     )
   ) {

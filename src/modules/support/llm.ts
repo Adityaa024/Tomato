@@ -11,12 +11,15 @@ export interface LlmToolCall {
 export interface LlmTurnResult {
   text?: string;
   toolCalls?: LlmToolCall[];
+  /** Preserves opaque provider turn metadata (e.g. Gemini 3.x thoughtSignature) for multi-turn tool calls. */
+  rawProviderContent?: unknown;
 }
 
 export interface LlmMessage {
   role: 'user' | 'model' | 'tool';
   text?: string;
   toolCalls?: LlmToolCall[];
+  rawProviderContent?: unknown;
   toolResponses?: Array<{ id?: string; name: string; result: Record<string, unknown> }>;
 }
 
@@ -53,6 +56,9 @@ function toGeminiContents(messages: LlmMessage[]): Content[] {
       return { role: 'user', parts: [{ text: m.text ?? '' }] };
     }
     if (m.role === 'model') {
+      if (m.rawProviderContent && typeof m.rawProviderContent === 'object') {
+        return m.rawProviderContent as Content;
+      }
       const parts: Content['parts'] = [];
       if (m.text) parts.push({ text: m.text });
       if (m.toolCalls) {
@@ -117,6 +123,7 @@ export class GeminiProvider implements LlmProvider {
     const fnCalls = response.functionCalls;
     if (fnCalls && fnCalls.length > 0) {
       return {
+        rawProviderContent: response.candidates?.[0]?.content,
         toolCalls: fnCalls.map((fc) => ({
           id: fc.id,
           name: fc.name ?? '',

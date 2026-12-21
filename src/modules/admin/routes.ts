@@ -81,21 +81,36 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
         .limit(req.query.limit);
 
       const expiredMap = new Map<string, number>();
+      const pendingOfferMap = new Map<
+        string,
+        { offer_id: string; rider_id: string; expires_at: string }
+      >();
       if (rows.length > 0) {
-        const expRows = await db
-          .select({ orderId: dispatchOffers.orderId, cnt: sql<number>`COUNT(*)::int` })
-          .from(dispatchOffers)
-          .where(
-            and(
-              inArray(
-                dispatchOffers.orderId,
-                rows.map((r) => r.order.id),
-              ),
-              eq(dispatchOffers.state, 'EXPIRED'),
-            ),
-          )
-          .groupBy(dispatchOffers.orderId);
+        const orderIds = rows.map((r) => r.order.id);
+        const [expRows, pendingRows] = await Promise.all([
+          db
+            .select({ orderId: dispatchOffers.orderId, cnt: sql<number>`COUNT(*)::int` })
+            .from(dispatchOffers)
+            .where(and(inArray(dispatchOffers.orderId, orderIds), eq(dispatchOffers.state, 'EXPIRED')))
+            .groupBy(dispatchOffers.orderId),
+          db
+            .select({
+              orderId: dispatchOffers.orderId,
+              offerId: dispatchOffers.id,
+              riderId: dispatchOffers.riderId,
+              expiresAt: dispatchOffers.expiresAt,
+            })
+            .from(dispatchOffers)
+            .where(and(inArray(dispatchOffers.orderId, orderIds), eq(dispatchOffers.state, 'PENDING'))),
+        ]);
         for (const e of expRows) expiredMap.set(e.orderId, e.cnt);
+        for (const p of pendingRows) {
+          pendingOfferMap.set(p.orderId, {
+            offer_id: p.offerId,
+            rider_id: p.riderId,
+            expires_at: p.expiresAt.toISOString(),
+          });
+        }
       }
 
       const items = await Promise.all(
@@ -138,6 +153,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
             restaurant_name: restaurantName,
             zone_id: zoneId,
             assigned_rider_id: order.assignedRiderId,
+            pending_offer: pendingOfferMap.get(order.id) ?? null,
             batch_id: order.batchId,
             surge_multiplier: order.surgeMultiplier,
             last_dispatch_reason: order.lastDispatchReason,

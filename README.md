@@ -403,11 +403,11 @@ Source files:
 Production deployment manifests are included for persistent multi-service hosting (API + always-on worker + PostgreSQL 17 + Valkey 8):
 
 - `Dockerfile` — multi-stage Node 22 Alpine image shared by API and worker.
-- `render.yaml` — Render Blueprint defining `tomato-live-api`, `tomato-live-worker`, `tomato-postgres` (PG 17), and `tomato-valkey` (`type: keyvalue`), with automatic `JWT_SECRET` sharing via `fromService`, `CHECK_WORKER_HEALTH=true`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, and `GEMINI_MODEL=gemini-3.5-flash-lite`.
+- `render.yaml` — Render **Free Tier (\$0)** Blueprint defining one combined web service (`tomato-live`, `plan: free`, `RUN_WORKER_IN_API=true`, `NODE_OPTIONS=--max-old-space-size=384`, `PG_POOL_MAX=10`, `CHECK_WORKER_HEALTH=true`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `GEMINI_MODEL=gemini-3.5-flash-lite`), `tomato-postgres` (`plan: free`, PG 17), and `tomato-valkey` (`type: keyvalue`, `plan: free`). Verified locally in a 512 MB single-container smoke check (`59.14 MiB / 512 MiB`, `/ready`: `{"postgres":true,"valkey":true,"worker":true}`).
 - `railway.json` — Railway Dockerfile build config.
-- Single-container option: set `RUN_WORKER_IN_API=true` (wired in `src/server.ts`) if deploying without a separate background worker service.
+- Both separate-service (`RUN_WORKER_IN_API=false`, used in `docker-compose.yml`) and combined single-container (`RUN_WORKER_IN_API=true`, used on Render free tier) execution modes preserve the exact same decoupled API (`src/app.ts`) and async worker (`src/modules/dispatch/worker.ts`) modules.
 
-**Current public deployment status:** Ready to deploy on **Render** via `render.yaml` (not yet live — requires completing account login/plan confirmation in the Render Dashboard and adding `GEMINI_API_KEY`).
+**Current public deployment status:** `render.yaml` is pushed and configured for **Render Free Tier (\$0)** — awaiting your Render Dashboard Blueprint deployment (login, connect repo, supply `GEMINI_API_KEY`, click **Apply**). Once deployed, public HTTPS verification and the non-destructive 100-rider/300-order eval simulator will be recorded here.
 
 ---
 

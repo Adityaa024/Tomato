@@ -1,20 +1,26 @@
 services:
   - type: web
-    name: tomato-live-api
+    name: tomato-live
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: starter
+    plan: free
     healthCheckPath: /health
     dockerCommand: sh -c "node dist/scripts/migrate.js && node dist/src/server.js"
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
       - key: PORT
-        value: 3000
+        value: "3000"
+      - key: HOST
+        value: 0.0.0.0
       - key: RUN_WORKER_IN_API
-        value: "false"
+        value: "true"
       - key: CHECK_WORKER_HEALTH
         value: "true"
+      - key: PG_POOL_MAX
+        value: "10"
       - key: ENABLE_EVAL_HOOKS
         value: "true"
       - key: PAYMENT_WEBHOOK_SECRET
@@ -39,45 +45,13 @@ services:
           name: tomato-valkey
           property: connectionString
 
-  - type: worker
-    name: tomato-live-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    plan: starter
-    dockerCommand: node dist/src/worker.js
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: GEMINI_MODEL
-        value: gemini-3.5-flash-lite
-      - key: JWT_SECRET
-        fromService:
-          type: web
-          name: tomato-live-api
-          envVarKey: JWT_SECRET
-      - key: PAYMENT_WEBHOOK_SECRET
-        value: whsec_aiopen_r2_test
-      - key: DATABASE_URL
-        fromDatabase:
-          name: tomato-postgres
-          property: connectionString
-      - key: DATABASE_DIRECT_URL
-        fromDatabase:
-          name: tomato-postgres
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: tomato-valkey
-          property: connectionString
-
   - type: keyvalue
     name: tomato-valkey
-    plan: starter
+    plan: free
     ipAllowList: []
     maxmemoryPolicy: volatile-lru
 
 databases:
   - name: tomato-postgres
-    plan: basic-256mb
+    plan: free
     postgresMajorVersion: "17"

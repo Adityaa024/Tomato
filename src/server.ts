@@ -5,19 +5,30 @@ import { closeDb } from './infra/db.js';
 import { logger } from './infra/logger.js';
 import { getDispatchQueue } from './infra/queue.js';
 import { closeRedis, getRedis } from './infra/redis.js';
+import { startDispatchWorker, type RunningWorker } from './modules/dispatch/worker.js';
 
 async function main() {
   const env = loadEnv();
   const queue = getDispatchQueue();
 
   // Warm connections & ensure pg-boss queues exist before accepting traffic.
-  await queue.start();
+  let runningWorker: RunningWorker | null = null;
+  if (env.RUN_WORKER_IN_API) {
+    runningWorker = await startDispatchWorker();
+  } else {
+    await queue.start();
+  }
   getRedis();
 
   const app = await buildApp();
   await app.listen({ port: env.PORT, host: env.HOST });
   logger.info(
-    { port: env.PORT, host: env.HOST, evalHooks: env.ENABLE_EVAL_HOOKS },
+    {
+      port: env.PORT,
+      host: env.HOST,
+      evalHooks: env.ENABLE_EVAL_HOOKS,
+      embeddedWorker: env.RUN_WORKER_IN_API,
+    },
     'Tomato Live API started',
   );
 
@@ -28,7 +39,11 @@ async function main() {
     logger.info({ signal }, 'Shutting down API gracefully');
     try {
       await app.close();
-      await queue.stop();
+      if (runningWorker) {
+        await runningWorker.stop();
+      } else {
+        await queue.stop();
+      }
       await closeRedis();
       await closeDb();
       logger.info('API shutdown complete');

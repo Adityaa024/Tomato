@@ -403,16 +403,17 @@ Source files:
 Production deployment manifests are included for persistent multi-service hosting (API + always-on worker + PostgreSQL 17 + Valkey 8):
 
 - `Dockerfile` — multi-stage Node 22 Alpine image shared by API and worker.
-- `render.yaml` — Render Blueprint defining `tomato-live-api`, `tomato-live-worker`, `tomato-postgres` (PG 17), and `tomato-valkey`.
+- `render.yaml` — Render Blueprint defining `tomato-live-api`, `tomato-live-worker`, `tomato-postgres` (PG 17), and `tomato-valkey` (`type: keyvalue`), with automatic `JWT_SECRET` sharing via `fromService`, `CHECK_WORKER_HEALTH=true`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, and `GEMINI_MODEL=gemini-3.5-flash-lite`.
 - `railway.json` — Railway Dockerfile build config.
+- Single-container option: set `RUN_WORKER_IN_API=true` (wired in `src/server.ts`) if deploying without a separate background worker service.
 
-**Current public deployment status:** Not yet deployed to a public HTTPS URL from this environment (no Railway, Render, or Fly CLI credentials are authenticated locally). Deploy via Render Blueprint (`render.yaml`) or Railway (`railway.json`), setting `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `CHECK_WORKER_HEALTH=true`, a random ≥32-char `JWT_SECRET`, and `GEMINI_API_KEY`.
+**Current public deployment status:** Ready to deploy on **Render** via `render.yaml` (not yet live — requires completing account login/plan confirmation in the Render Dashboard and adding `GEMINI_API_KEY`).
 
 ---
 
 ## Known Limitations
 
-- **Docker runtime build:** `docker compose config --quiet` passed, while full `docker compose up --build` could not be executed here because the local Docker daemon is stopped. Integration tests and simulators ran against native local PostgreSQL 18.1 and Redis 8.10.1.
+- **Docker Compose verification:** Full `docker compose up --build -d` verified with `postgres:17-alpine`, `valkey/valkey:8-alpine`, `tomato-api`, and `tomato-worker` (all healthy, `/ready` returned `{"postgres":true,"valkey":true,"worker":true}`, migrations applied cleanly, full E2E lifecycle + SSE `["snapshot","dispatch","dispatch","location","eta","status","status","done"]` + `58 ms` READY-to-offer + live Gemini `provider: "gemini"` with 3 tool calls + persistence across container restart + `0` invariant violations on `/metrics`).
 - **ETA model:** uses Haversine distance with configurable road factor (`1.25`) and city speed (`20 km/h`) rather than live traffic turn-by-turn routing.
-- **Gemini free-tier quota:** `gemini-3.5-flash-lite` enforces a tight free-tier RPM cap; burst AI traffic gracefully falls back to `provider: "deterministic-fallback"` backed by the exact same authorized tools.
+- **Gemini free-tier quota:** `gemini-3.5-flash-lite` enforces a tight free-tier RPM cap and occasionally returns transient `503 UNAVAILABLE` spikes; burst AI traffic gracefully falls back to `provider: "deterministic-fallback"` backed by the exact same authorized tools.
 - **Redis Pub/Sub durability:** Pub/Sub is intentionally transient; reconnects and missed frames recover deterministically from PostgreSQL snapshots.

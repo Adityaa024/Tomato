@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,14 @@ import { logger } from '../src/infra/logger.js';
 import { PgBossQueueAdapter } from '../src/infra/queue.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const migrationsFolder = path.resolve(__dirname, '..', 'src', 'db', 'migrations');
+const migrationCandidates = [
+  path.resolve(__dirname, '..', 'src', 'db', 'migrations'),
+  path.resolve(__dirname, '..', '..', 'src', 'db', 'migrations'),
+  path.resolve(process.cwd(), 'src', 'db', 'migrations'),
+];
+const migrationsFolder =
+  migrationCandidates.find((dir) => fs.existsSync(path.join(dir, 'meta', '_journal.json'))) ??
+  migrationCandidates[0]!;
 
 async function main() {
   const env = loadEnv();

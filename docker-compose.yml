@@ -51,6 +51,7 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
       RUN_WORKER_IN_API: "false"
+      CHECK_WORKER_HEALTH: ${CHECK_WORKER_HEALTH:-true}
       DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato_live
       DATABASE_DIRECT_URL: postgres://tomato:tomato@postgres:5432/tomato_live
       REDIS_URL: redis://valkey:6379

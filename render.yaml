@@ -11,6 +11,8 @@ services:
         value: production
       - key: PORT
         value: 3000
+      - key: RUN_WORKER_IN_API
+        value: "false"
       - key: CHECK_WORKER_HEALTH
         value: "true"
       - key: ENABLE_EVAL_HOOKS
@@ -33,7 +35,7 @@ services:
           property: connectionString
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: tomato-valkey
           property: connectionString
 
@@ -49,7 +51,10 @@ services:
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: JWT_SECRET
-        sync: false
+        fromService:
+          type: web
+          name: tomato-live-api
+          envVarKey: JWT_SECRET
       - key: PAYMENT_WEBHOOK_SECRET
         value: whsec_aiopen_r2_test
       - key: DATABASE_URL
@@ -62,11 +67,11 @@ services:
           property: connectionString
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: tomato-valkey
           property: connectionString
 
-  - type: redis
+  - type: keyvalue
     name: tomato-valkey
     plan: starter
     ipAllowList: []

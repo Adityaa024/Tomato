@@ -44,6 +44,20 @@ services:
           name: tomato-valkey
           property: connectionString
 
+  - type: web
+    name: tomato-live-ui
+    runtime: static
+    rootDir: ./frontend
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://tomato-live-ic3o.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
   - type: keyvalue
     name: tomato-valkey
     plan: free

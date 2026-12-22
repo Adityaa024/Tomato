@@ -16,6 +16,7 @@ import { getEnv } from './config/env.js';
 import { AppError, formatErrorResponse } from './infra/errors.js';
 import { loggerOptions } from './infra/logger.js';
 import { registerRateLimiting } from './infra/rateLimit.js';
+import { adminDemoRoutes } from './modules/admin/demoRoutes.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { dispatchRoutes } from './modules/dispatch/routes.js';
@@ -182,6 +183,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(trackingRoutes);
   await app.register(supportRoutes);
   await app.register(adminRoutes);
+  await app.register(adminDemoRoutes);
 
   return app;
 }

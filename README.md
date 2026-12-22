@@ -225,7 +225,7 @@ Security & grounding guarantees:
 - **Tracking:** `POST /api/orders/:id/track-ticket`, `GET /api/orders/:id/track` (SSE)
 - **Payments:** `POST /api/payments/webhook`
 - **AI Support:** `POST /api/support/ask`
-- **Admin (role `admin`):** `GET /api/admin/orders` (includes `pending_offer` `{ offer_id, rider_id, expires_at }`), `GET /api/admin/riders`, `GET /api/admin/ops/snapshot`, `GET /api/admin/ops/stream` (SSE), `POST /api/admin/orders/:id/reassign`
+- **Admin (role `admin`):** `GET /api/admin/orders` (includes `pending_offer` `{ offer_id, rider_id, expires_at }`), `GET /api/admin/riders`, `GET /api/admin/ops/snapshot` (includes `restaurants`, `surge_zones`, `active_batches`, live `metrics`), `GET /api/admin/ops/stream` (SSE), `POST /api/admin/orders/:id/reassign`, `POST /api/admin/demo/pay` (server-side HMAC webhook signing — secret never exposed), `GET /api/admin/demo/sim/status`, `POST /api/admin/demo/sim/start`, `POST /api/admin/demo/sim/stop`
 
 ### Quick Lifecycle `curl` Flow
 
@@ -425,6 +425,39 @@ Production deployment manifests are included for persistent multi-service hostin
 | Post-run 30s expiry & 60s offline check | `offers_expired_total` `108 → 268`, `pending_offers` & `reserved_capacity` `89 → 0` (exact 1:1), `riders_online` `100 → 0` (`206` offline), all 5 SQL invariants **`0`** |
 
 ² Run 2 ran non-destructively against the same database containing `57` leftover `READY+WAITING` orders from Run 1 (`357` total competing orders) and pushed `+42%` more GPS pings (`3,686` vs `2,600`), proving Render Free Tier's **0.1 shared vCPU** is the unavoidable burst bottleneck (~100 ms CPU/s cannot keep up with 100+ HTTPS req/s). Smallest sufficient upgrade for sub-second production burst dispatch: **Render Web Service Starter (`0.5` dedicated vCPU, ~\$7/mo)** keeping `RUN_WORKER_IN_API=true` (no separate paid worker required).
+
+---
+
+## Dispatch Control Tower Frontend (`frontend/`)
+
+Built with **React 19, Vite 6, TypeScript, Tailwind CSS v4, MapLibre GL JS v6** (with Vite `?url` worker bundling), and **`@deck.gl/maplibre` 9.4 (`MapLibreOverlay`, `interleaved: true`)**:
+
+- **Panel 1 — Top Control Bar:** Live / Reconnecting / Disconnected SSE state, authoritative KPIs (active orders, online riders, average ETA, capacity utilization, pending offers), **Spawn Actors** (`POST /api/eval/actors`), **Pay Webhook** (server-side HMAC signing via `POST /api/admin/demo/pay`), and **Start/Stop Sim** (`POST /api/admin/demo/sim/{start,stop}`).
+- **Panel 2 — Full-Height GPU City Map:** Zero-API-key dark vector tiles (CARTO Dark Matter GL), GPU `ScatterplotLayer` for 100+ riders (free/busy/offer/offline >60s) & restaurants, `PathLayer` fleet trails, `ArcLayer` straight-line dispatch/delivery & batch arcs, selective `MapRadar` animation for a selected waiting `READY` order, optional `Follow Rider` camera, and live SSE order tracking overlay.
+- **Panel 3 — Order State Machine & Offer Queue:** Search, status/delayed/offer filters, 5-step lifecycle bar (`PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` + `CANCELLED`), live 30-second countdown driven by authoritative `pending_offer.expires_at`, batch & surge badges, and contextual `Ask AI` / `Sign & Pay` / `Reassign` actions.
+- **Panel 4 — Grounded AI Support & Ops Inspector:** Slide-over AI drawer displaying live Gemini vs deterministic fallback badges, grounding status, delay classification evidence, collapsible read-only tool-call traces, and raw JSON. Separate Ops drawer surfaces dependency health, dispatch latency percentiles, SQL-audited invariants, surge zones, active route batches, and demo simulator stats.
+- **Security:** HS256 admin JWT login (`sessionStorage`), zero hardcoded credentials, `PAYMENT_WEBHOOK_SECRET` strictly server-side, `Authorization` headers on `fetch()` SSE streams (never in URLs), and graceful `429 Retry-After` handling.
+
+Run locally:
+
+```bash
+cd frontend
+cp .env.example .env.local
+# Set VITE_API_BASE_URL=http://localhost:3000 (or https://tomato-live-ic3o.onrender.com)
+pnpm install
+pnpm dev
+```
+
+Build for production:
+
+```bash
+cd frontend
+pnpm typecheck && pnpm build
+```
+
+Deploy (free static hosting):
+- **Render Static Site (\$0):** Defined in `render.yaml` as `tomato-live-ui` (`runtime: static`, `rootDir: ./frontend`, `staticPublishPath: ./dist`, SPA rewrite `/* → /index.html`). Click **Manual sync** on your Render Blueprint to publish.
+- **Vercel:** `frontend/vercel.json` is preconfigured with SPA rewrites (`VITE_API_BASE_URL=https://tomato-live-ic3o.onrender.com`).
 
 ---
 

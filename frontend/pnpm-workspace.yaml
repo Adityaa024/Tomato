@@ -1,0 +1,8 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@deck.gl/core@9.4.3'
+  - '@deck.gl/geo-layers@9.4.3'
+  - '@deck.gl/layers@9.4.3'
+  - '@deck.gl/maplibre@9.4.3'
+  - maplibre-gl@6.23.1

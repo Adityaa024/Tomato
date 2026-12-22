@@ -236,15 +236,27 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async () => {
       const db = getDb();
-      const [metrics, surgeZones, activeBatches] = await Promise.all([
+      const [metrics, surgeZones, activeBatches, restRows] = await Promise.all([
         collectLiveMetrics(),
         refreshAllZoneSurges(),
         db.select().from(batches).where(eq(batches.state, 'ACTIVE')).limit(50),
+        db
+          .select({
+            id: restaurants.id,
+            name: restaurants.name,
+            lat: restaurants.lat,
+            lng: restaurants.lng,
+            zone_id: restaurants.zoneId,
+          })
+          .from(restaurants)
+          .where(eq(restaurants.isActive, true))
+          .limit(200),
       ]);
 
       return {
         metrics,
         surge_zones: surgeZones,
+        restaurants: restRows,
         active_batches: activeBatches.map((b) => ({
           id: b.id,
           rider_id: b.riderId,

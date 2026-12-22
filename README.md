@@ -2,7 +2,7 @@
 
 Race-safe food order dispatch, high-frequency rider location tracking, Server-Sent Events (SSE) live tracking with dynamic ETA, HMAC-SHA256 signed payment webhooks, and grounded AI customer support — built with TypeScript, Fastify 5, Zod 4, Drizzle ORM, PostgreSQL 17, Valkey 8, and `pg-boss`.
 
-> **Backend-first deliverable.** Full interactive OpenAPI documentation is served at **`/docs`** (raw spec at `/openapi.json`). For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
+> **Backend-first deliverable.** Live public deployment: **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** · Interactive OpenAPI docs: **[`/docs`](https://tomato-live-ic3o.onrender.com/docs)** · Raw OpenAPI 3.1 spec: [`/openapi.json`](https://tomato-live-ic3o.onrender.com/openapi.json). For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ---
 
@@ -407,12 +407,31 @@ Production deployment manifests are included for persistent multi-service hostin
 - `railway.json` — Railway Dockerfile build config.
 - Both separate-service (`RUN_WORKER_IN_API=false`, used in `docker-compose.yml`) and combined single-container (`RUN_WORKER_IN_API=true`, used on Render free tier) execution modes preserve the exact same decoupled API (`src/app.ts`) and async worker (`src/modules/dispatch/worker.ts`) modules.
 
-**Current public deployment status:** `render.yaml` is pushed and configured for **Render Free Tier (\$0)** — awaiting your Render Dashboard Blueprint deployment (login, connect repo, supply `GEMINI_API_KEY`, click **Apply**). Once deployed, public HTTPS verification and the non-destructive 100-rider/300-order eval simulator will be recorded here.
+**Current public deployment status:** **LIVE** on Render Free Tier (\$0) — **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** (Swagger UI: [`/docs`](https://tomato-live-ic3o.onrender.com/docs)).
+
+### Verified Live Production Results (`https://tomato-live-ic3o.onrender.com`)
+
+| Check | Result |
+| --- | --- |
+| `GET /health` & `GET /ready` | `200` — `{"status":"ready","checks":{"postgres":true,"valkey":true,"worker":true}}` |
+| `GET /docs` & `GET /openapi.json` | `200` — OpenAPI `3.1.0`, **23 paths** |
+| `POST /api/eval/actors` | `200` — exact keys `["riders","restaurants","customers"]`, `capacity: 2` |
+| `POST /api/orders` (`Idempotency-Key`) | `201` — `id`, `status: "PLACED"`, `total: 499`, replay returned identical `id` |
+| Unpaid `ACCEPTED` transition | `409` rejected |
+| `POST /api/payments/webhook` | Forged `401` rejected; valid HMAC-SHA256 `200`; duplicate replay `200` (`duplicate: true`) |
+| Async `pg-boss` dispatch (uncontended) | **`263 ms`** DB `READY`-to-offer |
+| Live SSE (`GET /api/orders/:id/track`) | `200` unbuffered `text/event-stream; charset=utf-8`, `no-cache, no-transform`; streamed `snapshot → dispatch → location → eta → status → status → done` |
+| Live Gemini AI (`POST /api/support/ask`) | `200`, `provider: "gemini"`, `grounded: true`, 4 real tool calls (`get_order_details`, `get_rider_location`, `calculate_eta`, `classify_delay_reason`), prompt injection blocked (`7,989 ms`) |
+| 100r / 300o Eval Simulator (`--clean-db=false`) | **300 created, 0 failed**, **223 delivered** within 240s window (`77` cleanly in-flight), **2,600 pings** (`10.85/s`), **10/10 SSE streams** (`115` events), **6 active route-aware batches**, **1 HTTP error**, **`0` double assignments / `0` capacity violations / `0` duplicate pending offers / `0` counter drifts** — report: [`reports/sim-eval-1797958524365.json`](reports/sim-eval-1797958524365.json) |
+| Post-run 30s expiry & 60s offline check | `offers_expired_total` `2 → 107`, `pending_offers` & `reserved_capacity` `50 → 1` (exact 1:1), `riders_online` `100 → 0`, all 5 SQL invariants **`0`** |
+
+*(Latency note: Render Free Tier allocates 0.1 shared CPU for both the Fastify API and embedded `pg-boss` worker, so burst `READY`-to-offer latency reached `p50: 88.5 s` under 2,600 HTTPS GPS pings + 300 orders while preserving zero crashes, zero OOM kills, and zero invariant violations. Uncontended `READY`-to-offer on the same deployment was `263 ms`, and local benchmark `p50`/`p95` was `22 ms` / `103 ms`.)*
 
 ---
 
 ## Known Limitations
 
+- **Free-tier compute & lifecycle:** Render Free Tier web services sleep after 15 min idle (first request wakes the container and runs idempotent migrations in ~0.4 s), share 0.1 CPU between API and embedded worker, and free PostgreSQL expires after 30 days. Upgrade to paid Starter plans for always-on dedicated CPU when running peak-rate benchmarks.
 - **Docker Compose verification:** Full `docker compose up --build -d` verified with `postgres:17-alpine`, `valkey/valkey:8-alpine`, `tomato-api`, and `tomato-worker` (all healthy, `/ready` returned `{"postgres":true,"valkey":true,"worker":true}`, migrations applied cleanly, full E2E lifecycle + SSE `["snapshot","dispatch","dispatch","location","eta","status","status","done"]` + `58 ms` READY-to-offer + live Gemini `provider: "gemini"` with 3 tool calls + persistence across container restart + `0` invariant violations on `/metrics`).
 - **ETA model:** uses Haversine distance with configurable road factor (`1.25`) and city speed (`20 km/h`) rather than live traffic turn-by-turn routing.
 - **Gemini free-tier quota:** `gemini-3.5-flash-lite` enforces a tight free-tier RPM cap and occasionally returns transient `503 UNAVAILABLE` spikes; burst AI traffic gracefully falls back to `provider: "deterministic-fallback"` backed by the exact same authorized tools.

@@ -1,0 +1,91 @@
+{
+  "scenario": "eval",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 42,
+    "target": "https://tomato-live-ic3o.onrender.com"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.61,
+    "totalSimulationElapsedSec": 239.62,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 10.85,
+    "totalLocationPings": 2600
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 223,
+    "ordersPendingOrInProgress": 77,
+    "ordersFailed": 0,
+    "httpErrors": 1,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 115
+  },
+  "latencyMs": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 2812,
+      "p95": 7176,
+      "p99": 9461,
+      "max": 9505
+    },
+    "locationPing": {
+      "count": 2600,
+      "p50": 2169,
+      "p95": 5748,
+      "p99": 7551,
+      "max": 8470
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 1865,
+      "p95": 5834,
+      "p99": 8072,
+      "max": 9289
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 1990,
+      "p95": 6595,
+      "p99": 9201,
+      "max": 10236
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 245,
+      "p50": 89314,
+      "p95": 126583,
+      "p99": 129532,
+      "max": 132997
+    },
+    "offerAccept": {
+      "count": 245,
+      "p50": 2430,
+      "p95": 7002,
+      "p99": 9029,
+      "max": 9408
+    },
+    "readyToAssignment": {
+      "count": 244,
+      "p50": 90784,
+      "p95": 128576,
+      "p99": 132361,
+      "max": 134359
+    },
+    "fullDeliveryFromReady": {
+      "count": 223,
+      "p50": 107739,
+      "p95": 136387,
+      "p99": 140934,
+      "max": 142911
+    }
+  },
+  "invariants": null,
+  "timestamp": "2026-12-22T16:55:24.365Z"
+}

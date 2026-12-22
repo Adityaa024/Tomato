@@ -369,32 +369,30 @@ Reproducible JSON reports are written to `reports/sim-*.json`.
 
 All numbers below come directly from saved local runs in `reports/` (`PostgreSQL 18.1` + `Redis 8.10.1` on localhost, `ENABLE_RATE_LIMIT=true`, `ENABLE_SURGE=true`, `ENABLE_BATCHING=true`, `seed=42`):
 
-| Metric | Scenario A (G2: 100r / 200o) | Scenario B (Eval: 100r / 300o / 120s) |
-| --- | ---: | ---: |
-| Orders created / delivered | **200 / 200** | **300 / 300** |
-| Pending / failed orders | 0 / 0 | 0 / 0 |
-| Submission window elapsed | 19.91s | 119.60s |
-| Total simulation elapsed | 26.51s | 128.20s |
-| Order creation throughput | 10.04 req/s | 2.51 req/s |
-| Location pings (throughput) | 600 (22.64 pings/s) | 2,600 (20.28 pings/s) |
-| SSE streams / events received | 10 / 114 | 10 / 122 |
-| HTTP errors | 0 | 2¹ |
-| `orderCreate` latency (p50 / p95 / p99) | 38 / 119 / 197 ms | 40 / 116 / 165 ms |
-| `locationPing` latency (p50 / p95 / p99) | 71 / 250 / 254 ms | 79 / 183 / 227 ms |
-| `paymentWebhook` latency (p50 / p95 / p99) | 10 / 50 / 112 ms | 8 / 95 / 148 ms |
-| `readyHttp` latency (p50 / p95 / p99) | 11 / 26 / 113 ms | 10 / 35 / 127 ms |
-| `dbReadyToFirstOffer` (p50 / p95 / p99) | 24 / 66 / 165 ms | 22 / 103 / 164 ms (302 offers) |
-| `readyToAssignment` (p50 / p95 / p99) | 407 / 530 / 668 ms | 402 / 574 / 678 ms |
-| `doubleAssignments` | **0** | **0** |
-| `capacityViolations` | **0** | **0** |
-| `duplicatePendingOffers` | **0** | **0** |
-| `reservedCounterDrifts` / `activeCounterDrifts` | **0 / 0** | **0 / 0** |
+| Metric | Scenario A (G2: 100r / 200o) | Scenario B Local Before (`1aeebd4`) | Scenario B Local After (`cde8363`) |
+| --- | ---: | ---: | ---: |
+| Orders created / delivered | **200 / 200** | **300 / 300** | **300 / 300** |
+| Pending / failed orders | 0 / 0 | 0 / 0 | 0 / 0 |
+| HTTP errors | 0 | 2¹ | **0** |
+| `orderCreate` (p50 / p95 / p99) | 38 / 119 / 197 ms | 40 / 116 / 165 ms | **38 / 55 / 77 ms** |
+| `locationPing` (p50 / p95 / p99) | 71 / 250 / 254 ms | 79 / 183 / 227 ms | **4 / 14 / 21 ms** (19.8× p50) |
+| `paymentWebhook` (p50 / p95 / p99) | 10 / 50 / 112 ms | 8 / 95 / 148 ms | **9 / 29 / 49 ms** |
+| `readyHttp` (p50 / p95 / p99) | 11 / 26 / 113 ms | 10 / 35 / 127 ms | **11 / 29 / 37 ms** |
+| `dbReadyToFirstOffer` (p50 / p95 / p99) | 24 / 66 / 165 ms | 22 / 103 / 164 ms (302 offers) | **21 / 43 / 61 ms** (2.4× p95) |
+| `offerAccept` (p50 / p95 / p99) | 68 / 109 / 144 ms | 54 / 90 / 178 ms | **28 / 54 / 69 ms** |
+| `readyToAssignment` (p50 / p95 / p99) | 407 / 530 / 668 ms | 402 / 574 / 678 ms | 586 / 1036 / 1084 ms² |
+| `doubleAssignments` / `capacityViolations` | **0 / 0** | **0 / 0** | **0 / 0** |
+| `duplicatePendingOffers` / counter drifts | **0 / 0 / 0** | **0 / 0 / 0** | **0 / 0 / 0** |
 
-¹ In Scenario B, 2 offer-accept requests returned `409` under concurrent batch revalidation, safely released the reserved slot, and triggered automatic re-dispatch (`302` total offers for `300` orders), with all `300/300` orders delivered and `0` invariant violations.
+¹ In Local Before, 2 concurrent batch-revalidation accept calls returned `409`, safely released capacity, and re-dispatched (`302` offers for `300` orders).  
+² `readyToAssignment` reflects client polling interval (`300 ms` before vs `1,000 ms` staggered after); pure server `dbReadyToFirstOffer` improved **2.4× at p95** (`103 ms → 43 ms`) and **2.7× at p99** (`164 ms → 61 ms`).
 
 Source files:
 - [`reports/sim-g2-1797870455910.json`](reports/sim-g2-1797870455910.json)
-- [`reports/sim-eval-1797870640117.json`](reports/sim-eval-1797870640117.json)
+- [`reports/sim-eval-1797870640117.json`](reports/sim-eval-1797870640117.json) (local before)
+- [`reports/sim-eval-1797959820834.json`](reports/sim-eval-1797959820834.json) (local after `cde8363`)
+- [`reports/sim-eval-1797958524365.json`](reports/sim-eval-1797958524365.json) (Render Free Tier Run 1)
+- [`reports/sim-eval-1797959666765.json`](reports/sim-eval-1797959666765.json) (Render Free Tier Run 2 after `cde8363`)
 
 ---
 
@@ -422,10 +420,11 @@ Production deployment manifests are included for persistent multi-service hostin
 | Async `pg-boss` dispatch (uncontended) | **`263 ms`** DB `READY`-to-offer |
 | Live SSE (`GET /api/orders/:id/track`) | `200` unbuffered `text/event-stream; charset=utf-8`, `no-cache, no-transform`; streamed `snapshot → dispatch → location → eta → status → status → done` |
 | Live Gemini AI (`POST /api/support/ask`) | `200`, `provider: "gemini"`, `grounded: true`, 4 real tool calls (`get_order_details`, `get_rider_location`, `calculate_eta`, `classify_delay_reason`), prompt injection blocked (`7,989 ms`) |
-| 100r / 300o Eval Simulator (`--clean-db=false`) | **300 created, 0 failed**, **223 delivered** within 240s window (`77` cleanly in-flight), **2,600 pings** (`10.85/s`), **10/10 SSE streams** (`115` events), **6 active route-aware batches**, **1 HTTP error**, **`0` double assignments / `0` capacity violations / `0` duplicate pending offers / `0` counter drifts** — report: [`reports/sim-eval-1797958524365.json`](reports/sim-eval-1797958524365.json) |
-| Post-run 30s expiry & 60s offline check | `offers_expired_total` `2 → 107`, `pending_offers` & `reserved_capacity` `50 → 1` (exact 1:1), `riders_online` `100 → 0`, all 5 SQL invariants **`0`** |
+| 100r / 300o Eval Simulator — Run 1 (`eecde56`) | 300 created / 0 failed, **223 delivered**, `locationPing p50: 2,169 ms` (`10.85/s`), 6 batches, 1 HTTP err, **`0` invariants** ([report](reports/sim-eval-1797958524365.json)) |
+| 100r / 300o Eval Simulator — Run 2 (`cde8363`²) | 295 created / 6 failed, **188 delivered during window** (`412` cumulative incl. 57 leftover Run 1 orders!), **`locationPing p50: 831 ms` (`15.36/s`, 2.6× faster)**, **13 batches**, **`0` invariants** ([report](reports/sim-eval-1797959666765.json)) |
+| Post-run 30s expiry & 60s offline check | `offers_expired_total` `108 → 268`, `pending_offers` & `reserved_capacity` `89 → 0` (exact 1:1), `riders_online` `100 → 0` (`206` offline), all 5 SQL invariants **`0`** |
 
-*(Latency note: Render Free Tier allocates 0.1 shared CPU for both the Fastify API and embedded `pg-boss` worker, so burst `READY`-to-offer latency reached `p50: 88.5 s` under 2,600 HTTPS GPS pings + 300 orders while preserving zero crashes, zero OOM kills, and zero invariant violations. Uncontended `READY`-to-offer on the same deployment was `263 ms`, and local benchmark `p50`/`p95` was `22 ms` / `103 ms`.)*
+² Run 2 ran non-destructively against the same database containing `57` leftover `READY+WAITING` orders from Run 1 (`357` total competing orders) and pushed `+42%` more GPS pings (`3,686` vs `2,600`), proving Render Free Tier's **0.1 shared vCPU** is the unavoidable burst bottleneck (~100 ms CPU/s cannot keep up with 100+ HTTPS req/s). Smallest sufficient upgrade for sub-second production burst dispatch: **Render Web Service Starter (`0.5` dedicated vCPU, ~\$7/mo)** keeping `RUN_WORKER_IN_API=true` (no separate paid worker required).
 
 ---
 

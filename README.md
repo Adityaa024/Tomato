@@ -2,7 +2,8 @@
 
 Race-safe food order dispatch, high-frequency rider location tracking, Server-Sent Events (SSE) live tracking with dynamic ETA, HMAC-SHA256 signed payment webhooks, and grounded AI customer support — built with TypeScript, Fastify 5, Zod 4, Drizzle ORM, PostgreSQL 17, Valkey 8, and `pg-boss`.
 
-> **Backend-first deliverable.** Live public deployment: **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** · Interactive OpenAPI docs: **[`/docs`](https://tomato-live-ic3o.onrender.com/docs)** · Raw OpenAPI 3.1 spec: [`/openapi.json`](https://tomato-live-ic3o.onrender.com/openapi.json). For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
+> **Full-stack live deployment (Backend + Dispatch Control Tower):**  
+> Control Tower UI: **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** · Backend API: **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** · Interactive OpenAPI docs: **[`/docs`](https://tomato-live-ic3o.onrender.com/docs)** · Raw OpenAPI 3.1 spec: [`/openapi.json`](https://tomato-live-ic3o.onrender.com/openapi.json). For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ---
 
@@ -456,7 +457,7 @@ pnpm typecheck && pnpm build
 ```
 
 Deploy (free static hosting):
-- **Render Static Site (\$0):** Defined in `render.yaml` as `tomato-live-ui` (`runtime: static`, `rootDir: ./frontend`, `staticPublishPath: ./dist`, SPA rewrite `/* → /index.html`). Click **Manual sync** on your Render Blueprint to publish.
+- **Live Render Static Site (\$0):** **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** (defined in `render.yaml` as `tomato-live-ui`; verified `HTTP 200`, SPA rewrite `/* → /index.html` `HTTP 200`, production JS contains backend URL with zero secrets, CORS `204` reflecting `https://tomato-live-ui.onrender.com`, backend `/openapi.json` serving all `27` paths including `/api/admin/demo/pay` and `/api/admin/demo/sim/start`).
 - **Vercel:** `frontend/vercel.json` is preconfigured with SPA rewrites (`VITE_API_BASE_URL=https://tomato-live-ic3o.onrender.com`).
 
 ---

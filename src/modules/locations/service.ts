@@ -26,6 +26,42 @@ export interface RiderHeartbeatStatus {
   serverNowMs: number;
 }
 
+export async function invalidateRiderActiveOrdersCache(riderId: string): Promise<void> {
+  try {
+    await getRedis().del(RedisKeys.riderActiveOrders(riderId));
+  } catch {
+    // Non-fatal: cache has short TTL (30s) and SSE hub enforces assignment ownership defense-in-depth.
+  }
+}
+
+async function getActiveOrderIdsForFanout(riderId: string): Promise<string[]> {
+  const redis = getRedis();
+  const key = RedisKeys.riderActiveOrders(riderId);
+  try {
+    const cached = await redis.get(key);
+    if (cached === '__none__') return [];
+    if (cached !== null) {
+      const parsed = JSON.parse(cached) as unknown;
+      if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+    }
+  } catch {
+    // Fall through to authoritative PostgreSQL lookup.
+  }
+
+  const rows = await getDb()
+    .select({ orderId: assignments.orderId })
+    .from(assignments)
+    .where(and(eq(assignments.riderId, riderId), eq(assignments.state, 'ACTIVE')));
+  const orderIds = rows.map((r) => r.orderId);
+
+  try {
+    await redis.set(key, orderIds.length === 0 ? '__none__' : JSON.stringify(orderIds), 'EX', 30);
+  } catch {
+    // Non-fatal cache population.
+  }
+  return orderIds;
+}
+
 export async function getRedisServerTimeMs(): Promise<number> {
   const redis = getRedis();
   const res = (await redis.time()) as unknown as [string | number, string | number];
@@ -122,18 +158,16 @@ export async function recordRiderLocation(params: {
   }
 
   // Publish live GPS update ONLY to orders currently linked via an ACTIVE assignment.
-  // Cancelled, delivered, or reassigned orders never receive subsequent rider locations.
-  void getDb()
-    .select({ orderId: assignments.orderId })
-    .from(assignments)
-    .where(and(eq(assignments.riderId, riderId), eq(assignments.state, 'ACTIVE')))
-    .then(async (activeOrders) => {
-      if (activeOrders.length === 0) return;
+  // Uses short-TTL Valkey cache (invalidated immediately on assign/deliver/cancel/reassign)
+  // so idle riders sending 5s GPS pings generate zero PostgreSQL reads.
+  void getActiveOrderIdsForFanout(riderId)
+    .then(async (activeOrderIds) => {
+      if (activeOrderIds.length === 0) return;
       await Promise.all(
-        activeOrders.map((row) =>
-          publishJson(RedisChannels.order(row.orderId), {
+        activeOrderIds.map((orderId) =>
+          publishJson(RedisChannels.order(orderId), {
             type: 'location',
-            order_id: row.orderId,
+            order_id: orderId,
             rider_id: riderId,
             lat: input.lat,
             lng: input.lng,

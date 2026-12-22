@@ -13,11 +13,14 @@ import { getDb, getPool, withDeadlockRetry } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { logger } from '../../infra/logger.js';
 import { getDispatchQueue } from '../../infra/queue.js';
-import { publishJson, RedisChannels } from '../../infra/redis.js';
+import { getRedis, publishJson, RedisChannels, RedisKeys } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
-import { getRiderHeartbeatStatus, searchFreshNearbyRiders } from '../locations/service.js';
+import {
+  getRiderHeartbeatStatus,
+  invalidateRiderActiveOrdersCache,
+  searchFreshNearbyRiders,
+} from '../locations/service.js';
 import { evaluateTwoOrderBatch } from './batching.js';
-import { computeZoneSurge } from './surge.js';
 import type { RiderOffersResponse } from './schemas.js';
 
 export type DispatchOutcome =
@@ -102,6 +105,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
   const radii = env.DISPATCH_RADII_KM;
   const backoffs = env.DISPATCH_BACKOFF_SECONDS;
 
+  // Single joined query for order + restaurant + dropoff coords (replaces 3 separate SELECTs).
   const [initial] = await db
     .select({
       id: orders.id,
@@ -110,8 +114,14 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       dispatchRound: orders.dispatchRound,
       dispatchAttempt: orders.dispatchAttempt,
       restaurantId: orders.restaurantId,
+      deliveryLat: orders.deliveryLat,
+      deliveryLng: orders.deliveryLng,
+      restLat: restaurants.lat,
+      restLng: restaurants.lng,
+      zoneId: restaurants.zoneId,
     })
     .from(orders)
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
     .where(eq(orders.id, orderId))
     .limit(1);
 
@@ -121,32 +131,27 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
     return { outcome: 'NOOP', reason: `DISPATCH_${initial.dispatchStatus}` };
   }
 
-  const [restaurant] = await db
-    .select({
-      id: restaurants.id,
-      lat: restaurants.lat,
-      lng: restaurants.lng,
-      zoneId: restaurants.zoneId,
-    })
-    .from(restaurants)
-    .where(eq(restaurants.id, initial.restaurantId))
-    .limit(1);
+  const restaurant = {
+    id: initial.restaurantId,
+    lat: initial.restLat,
+    lng: initial.restLng,
+    zoneId: initial.zoneId,
+  };
+  const candOrderCoords = {
+    deliveryLat: initial.deliveryLat,
+    deliveryLng: initial.deliveryLng,
+  };
 
-  if (!restaurant) return { outcome: 'NOOP', reason: 'RESTAURANT_NOT_FOUND' };
-
-  // Fetch candidate order dropoff coords for optional B3 route-aware batch evaluation.
-  const [candOrderCoords] = await db
-    .select({ deliveryLat: orders.deliveryLat, deliveryLng: orders.deliveryLng })
-    .from(orders)
-    .where(eq(orders.id, orderId))
-    .limit(1);
-
-  // B2 Surge: refresh/stamp zone surge multiplier (never alters order total/payment).
+  // B2 Surge: read cached zone surge multiplier from Valkey (refreshed every 15s by reconciler).
+  // Eliminates 3 PG queries + full GEOSEARCH from every dispatch attempt.
   let currentSurgeMultiplier = 1.0;
   if (env.ENABLE_SURGE) {
     try {
-      const surge = await computeZoneSurge(restaurant.zoneId);
-      currentSurgeMultiplier = surge.surge_multiplier;
+      const cachedMult = await getRedis().hget(RedisKeys.surgeZone(restaurant.zoneId), 'surge_multiplier');
+      const parsed = cachedMult !== null ? Number(cachedMult) : NaN;
+      if (Number.isFinite(parsed) && parsed >= 1.0 && parsed <= 2.0) {
+        currentSurgeMultiplier = parsed;
+      }
     } catch {
       currentSurgeMultiplier = 1.0;
     }
@@ -224,68 +229,81 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       });
     }
 
+    // Preload active orders for all eligible riders with activeCount === 1 in ONE batched query
+    // (eliminates 3xN sequential N+1 queries inside the candidate loop).
+    const activeBatchMap = new Map<
+      string,
+      {
+        orderId: string;
+        status: typeof orders.$inferSelect.status;
+        deliveryLat: number;
+        deliveryLng: number;
+        restLat: number;
+        restLng: number;
+      }
+    >();
+    if (env.ENABLE_BATCHING) {
+      const singleActiveRiderIds = orderedEligible
+        .filter((c) => c.activeCount === 1 && c.capacity >= 2)
+        .map((c) => c.riderId);
+      if (singleActiveRiderIds.length > 0) {
+        const activeRows = await db
+          .select({
+            riderId: assignments.riderId,
+            orderId: orders.id,
+            status: orders.status,
+            deliveryLat: orders.deliveryLat,
+            deliveryLng: orders.deliveryLng,
+            restLat: restaurants.lat,
+            restLng: restaurants.lng,
+          })
+          .from(assignments)
+          .innerJoin(orders, eq(assignments.orderId, orders.id))
+          .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+          .where(
+            and(
+              inArray(assignments.riderId, singleActiveRiderIds),
+              eq(assignments.state, 'ACTIVE'),
+            ),
+          );
+        for (const row of activeRows) {
+          if (!activeBatchMap.has(row.riderId)) {
+            activeBatchMap.set(row.riderId, row);
+          }
+        }
+      }
+    }
+
     for (const candidate of orderedEligible) {
       // B3 Route-aware 2-order batching check when rider already carries 1 ACTIVE order.
       let batchCandidateOrderId: string | null = null;
       let batchPreviewDetour: number | null = null;
-      if (candidate.activeCount === 1 && candidate.capacity >= 2) {
-        if (!env.ENABLE_BATCHING) {
-          // When batching flag is off, still allow normal capacity-2 offer without batch link.
-        } else {
-          const [existingAssign] = await db
-            .select({ orderId: assignments.orderId })
-            .from(assignments)
-            .where(and(eq(assignments.riderId, candidate.riderId), eq(assignments.state, 'ACTIVE')))
-            .limit(1);
+      if (env.ENABLE_BATCHING && candidate.activeCount === 1 && candidate.capacity >= 2) {
+        const existingOrd = activeBatchMap.get(candidate.riderId);
+        if (!existingOrd) continue;
 
-          if (existingAssign && candOrderCoords) {
-            const [existingOrd] = await db
-              .select({
-                id: orders.id,
-                status: orders.status,
-                deliveryLat: orders.deliveryLat,
-                deliveryLng: orders.deliveryLng,
-                restaurantId: orders.restaurantId,
-              })
-              .from(orders)
-              .where(eq(orders.id, existingAssign.orderId))
-              .limit(1);
-            const existingRest = existingOrd
-              ? (
-                  await db
-                    .select({ lat: restaurants.lat, lng: restaurants.lng })
-                    .from(restaurants)
-                    .where(eq(restaurants.id, existingOrd.restaurantId))
-                    .limit(1)
-                )[0]
-              : undefined;
+        const evalRes = evaluateTwoOrderBatch({
+          riderPos: { lat: candidate.lat, lng: candidate.lng },
+          existingOrder: {
+            orderId: existingOrd.orderId,
+            status: existingOrd.status,
+            pickup: { lat: existingOrd.restLat, lng: existingOrd.restLng },
+            dropoff: { lat: existingOrd.deliveryLat, lng: existingOrd.deliveryLng },
+          },
+          candidateOrder: {
+            orderId,
+            status: 'READY',
+            pickup: { lat: restaurant.lat, lng: restaurant.lng },
+            dropoff: { lat: candOrderCoords.deliveryLat, lng: candOrderCoords.deliveryLng },
+          },
+        });
 
-            if (!existingOrd || !existingRest) continue;
-
-            const evalRes = evaluateTwoOrderBatch({
-              riderPos: { lat: candidate.lat, lng: candidate.lng },
-              existingOrder: {
-                orderId: existingOrd.id,
-                status: existingOrd.status,
-                pickup: { lat: existingRest.lat, lng: existingRest.lng },
-                dropoff: { lat: existingOrd.deliveryLat, lng: existingOrd.deliveryLng },
-              },
-              candidateOrder: {
-                orderId,
-                status: 'READY',
-                pickup: { lat: restaurant.lat, lng: restaurant.lng },
-                dropoff: { lat: candOrderCoords.deliveryLat, lng: candOrderCoords.deliveryLng },
-              },
-            });
-
-            if (!evalRes.compatible) {
-              // Skip incompatible rider rather than forcing a bad route detour!
-              continue;
-            }
-            batchCandidateOrderId = existingOrd.id;
-            batchPreviewDetour = evalRes.detourRatio;
-          }
+        if (!evalRes.compatible) {
+          // Skip incompatible rider rather than forcing a bad route detour!
+          continue;
         }
+        batchCandidateOrderId = existingOrd.orderId;
+        batchPreviewDetour = evalRes.detourRatio;
       }
       const attemptResult = await withDeadlockRetry(() =>
         db.transaction(async (tx) => {
@@ -989,6 +1007,7 @@ export async function acceptOffer(params: {
   }
 
   await Promise.all([
+    invalidateRiderActiveOrdersCache(txResult.payload.rider_id),
     publishJson(RedisChannels.order(txResult.payload.order_id), {
       type: 'dispatch',
       order_id: txResult.payload.order_id,

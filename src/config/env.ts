@@ -47,6 +47,9 @@ const envSchema = z.object({
   DISPATCH_RADII_KM: csvNumbers([2, 4, 7, 10]),
   DISPATCH_BACKOFF_SECONDS: csvNumbers([5, 10, 20, 30]),
   RECONCILER_INTERVAL_SECONDS: z.coerce.number().int().min(2).max(300).default(15),
+  WORKER_DISPATCH_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  WORKER_EXPIRE_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  WORKER_WAKE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   DEFAULT_PREP_SLA_SECONDS: z.coerce.number().int().min(60).max(7200).default(900),
 
   ETA_ROAD_FACTOR: z.coerce.number().min(1).max(3).default(1.25),
@@ -60,7 +63,7 @@ const envSchema = z.object({
   OPENAI_COMPAT_BASE_URL: z.string().optional(),
   OPENAI_COMPAT_API_KEY: z.string().optional(),
   OPENAI_COMPAT_MODEL: z.string().optional(),
-  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(12000),
   AI_MAX_TOOL_ITERATIONS: z.coerce.number().int().min(1).max(8).default(4),
 
   ENABLE_RATE_LIMIT: booleanString.default(true),

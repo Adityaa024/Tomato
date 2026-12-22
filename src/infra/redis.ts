@@ -73,6 +73,7 @@ export const RedisKeys = {
   ridersHeartbeat: 'riders:heartbeat',
   riderMeta: (riderId: string) => `riders:meta:${riderId}`,
   riderDbFlush: (riderId: string) => `riders:last_db_flush:${riderId}`,
+  riderActiveOrders: (riderId: string) => `riders:active_orders:${riderId}`,
   sseTicket: (ticket: string) => `sse:ticket:${ticket}`,
   surgeZone: (zoneId: string) => `surge:zone:${zoneId}`,
   workerHeartbeat: 'worker:heartbeat',

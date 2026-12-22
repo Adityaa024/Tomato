@@ -88,6 +88,15 @@ function toGeminiContents(messages: LlmMessage[]): Content[] {
   });
 }
 
+let cachedGeminiClient: { apiKey: string; client: GoogleGenAI } | null = null;
+
+function getGeminiClient(apiKey: string): GoogleGenAI {
+  if (!cachedGeminiClient || cachedGeminiClient.apiKey !== apiKey) {
+    cachedGeminiClient = { apiKey, client: new GoogleGenAI({ apiKey }) };
+  }
+  return cachedGeminiClient.client;
+}
+
 export class GeminiProvider implements LlmProvider {
   public readonly name = 'gemini';
 
@@ -108,7 +117,7 @@ export class GeminiProvider implements LlmProvider {
       throw new Error('GEMINI_API_KEY is not configured');
     }
 
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = getGeminiClient(apiKey);
     const response = await ai.models.generateContent({
       model: env.GEMINI_MODEL,
       contents: toGeminiContents(params.messages),

@@ -19,6 +19,7 @@ import { Errors } from '../../infra/errors.js';
 import { getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
+import { invalidateRiderActiveOrdersCache } from '../locations/service.js';
 import { majorToMinor, minorToMajor } from './money.js';
 import type { CreateOrderRequest, OrderResponse, UpdateOrderStatusRequest } from './schemas.js';
 import { assertValidTransition } from './stateMachine.js';
@@ -673,6 +674,13 @@ export async function updateOrderStatus(params: {
       return serializeOrder(saved);
     }),
   );
+
+  if (
+    updated.assigned_rider_id &&
+    (updated.status === 'DELIVERED' || updated.status === 'CANCELLED')
+  ) {
+    await invalidateRiderActiveOrdersCache(updated.assigned_rider_id);
+  }
 
   await publishJson(RedisChannels.order(updated.id), {
     type: 'status',

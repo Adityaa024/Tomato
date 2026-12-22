@@ -18,7 +18,10 @@ import { getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import { requireRoles } from '../auth/guard.js';
 import { refreshAllZoneSurges } from '../dispatch/surge.js';
-import { getRiderHeartbeatStatus } from '../locations/service.js';
+import {
+  getRiderHeartbeatStatus,
+  invalidateRiderActiveOrdersCache,
+} from '../locations/service.js';
 import { orderIdParamSchema, orderStatusSchema } from '../orders/schemas.js';
 import { minorToMajor } from '../orders/money.js';
 import { classifyDelayReason } from '../support/delayClassifier.js';
@@ -445,8 +448,18 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
             { tx, singletonKey: `dispatch:${orderId}:admin:${Date.now()}` },
           );
 
-          return { order_id: orderId, status: order.status, dispatch_status: 'WAITING', version: nextVersion };
+          return {
+            order_id: orderId,
+            status: order.status,
+            dispatch_status: 'WAITING',
+            version: nextVersion,
+            affected_rider_ids: riderIds,
+          };
         }),
+      );
+
+      await Promise.all(
+        result.affected_rider_ids.map((rid) => invalidateRiderActiveOrdersCache(rid)),
       );
 
       await publishJson(RedisChannels.order(orderId), {
@@ -457,7 +470,12 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
         reason,
       });
 
-      return result;
+      return {
+        order_id: result.order_id,
+        status: result.status,
+        dispatch_status: result.dispatch_status,
+        version: result.version,
+      };
     },
   );
 };

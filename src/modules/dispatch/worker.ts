@@ -36,8 +36,8 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
     QUEUES.dispatchOrder,
     {
       batchSize: 1,
-      localConcurrency: 8,
-      pollingIntervalSeconds: 0.5,
+      localConcurrency: env.WORKER_DISPATCH_CONCURRENCY,
+      pollingIntervalSeconds: 1,
       notifyPollingIntervalSeconds: 1,
       burstWhenBatchFull: true,
     },
@@ -53,8 +53,8 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
     QUEUES.offerExpire,
     {
       batchSize: 1,
-      localConcurrency: 4,
-      pollingIntervalSeconds: 0.5,
+      localConcurrency: env.WORKER_EXPIRE_CONCURRENCY,
+      pollingIntervalSeconds: 1,
       notifyPollingIntervalSeconds: 1,
       burstWhenBatchFull: true,
     },
@@ -73,8 +73,8 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
     QUEUES.wakeNearby,
     {
       batchSize: 1,
-      localConcurrency: 2,
-      pollingIntervalSeconds: 0.5,
+      localConcurrency: env.WORKER_WAKE_CONCURRENCY,
+      pollingIntervalSeconds: 1,
       notifyPollingIntervalSeconds: 2,
       burstWhenBatchFull: true,
     },

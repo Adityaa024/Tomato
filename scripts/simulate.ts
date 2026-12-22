@@ -19,6 +19,7 @@ interface SimArgs {
   submitWindowSec: number;
   deliverySimSec: number;
   pingIntervalSec: number;
+  offerPollMs: number;
   maxDrainSec: number;
   seed: number;
   cleanLocalDb: boolean;
@@ -46,6 +47,7 @@ function parseArgs(): SimArgs {
     submitWindowSec: Number(map.get('submit-window-sec') ?? (isEval ? 120 : 20)),
     deliverySimSec: Number(map.get('delivery-sim-sec') ?? 8),
     pingIntervalSec: Number(map.get('ping-interval-sec') ?? 5),
+    offerPollMs: Number(map.get('offer-poll-ms') ?? 1000),
     maxDrainSec: Number(map.get('max-drain-sec') ?? 90),
     seed: Number(map.get('seed') ?? 42),
     cleanLocalDb: map.get('clean-db') !== 'false',
@@ -239,112 +241,122 @@ async function main() {
     if (res?.ok) pingCount += 1;
   }
 
-  // Initial parallel online ping for all riders
-  await Promise.all(riders.map((r) => pingRider(r)));
+  // Initial staggered online ping so 100 riders establish heartbeats smoothly without a 100-way cliff.
+  await Promise.all(
+    riders.map(async (r, idx) => {
+      await sleep((idx * Math.min(2000, args.pingIntervalSec * 1000)) / Math.max(1, riders.length));
+      await pingRider(r);
+    }),
+  );
 
-  const pingLoop = (async () => {
-    while (simRunning) {
-      await sleep(args.pingIntervalSec * 1000);
-      if (!simRunning) break;
-      await Promise.all(riders.map((r) => pingRider(r)));
-    }
-  })();
+  // Each rider runs its own staggered 5-second GPS loop (steady 20 pings/sec instead of a 100-req spike).
+  const pingLoop = Promise.all(
+    riders.map(async (r, idx) => {
+      const initialOffset = (idx * args.pingIntervalSec * 1000) / Math.max(1, riders.length);
+      await sleep(initialOffset);
+      while (simRunning) {
+        await pingRider(r);
+        await sleep(args.pingIntervalSec * 1000);
+      }
+    }),
+  );
 
-  // 3. Rider offer polling, acceptance, pickup & delivery loop
-  const riderLoop = (async () => {
-    while (simRunning) {
-      await Promise.all(
-        riders.map(async (r) => {
-          // Process active deliveries first to free capacity slots!
-          const now = Date.now();
-          for (const active of [...r.activeOrders]) {
-            if (!active.pickedUp && now >= active.pickupAt) {
-              const pRes = await timedFetch(`${baseUrl}/api/orders/${active.orderId}/status`, {
-                method: 'POST',
-                headers: {
-                  'content-type': 'application/json',
-                  authorization: `Bearer ${r.token}`,
-                },
-                body: JSON.stringify({ status: 'PICKED_UP' }),
-              });
-              if (pRes?.ok) {
-                active.pickedUp = true;
-                const st = orderStates.get(active.orderId);
-                if (st) st.status = 'PICKED_UP';
+  // 3. Per-rider offer polling, acceptance, pickup & delivery loop (staggered to avoid 333 req/s polling storm).
+  const riderLoop = Promise.all(
+    riders.map(async (r, idx) => {
+      await sleep((idx * args.offerPollMs) / Math.max(1, riders.length));
+      while (simRunning) {
+        // Process active deliveries first to free capacity slots!
+        const now = Date.now();
+        for (const active of [...r.activeOrders]) {
+          if (!active.pickedUp && now >= active.pickupAt) {
+            const pRes = await timedFetch(`${baseUrl}/api/orders/${active.orderId}/status`, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${r.token}`,
+              },
+              body: JSON.stringify({ status: 'PICKED_UP' }),
+            });
+            if (pRes?.ok) {
+              active.pickedUp = true;
+              const st = orderStates.get(active.orderId);
+              if (st) st.status = 'PICKED_UP';
+            }
+          } else if (active.pickedUp && now >= active.deliverAt) {
+            const dRes = await timedFetch(`${baseUrl}/api/orders/${active.orderId}/status`, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${r.token}`,
+              },
+              body: JSON.stringify({ status: 'DELIVERED' }),
+            });
+            if (dRes?.ok) {
+              const st = orderStates.get(active.orderId);
+              if (st) {
+                st.deliveredAt = Date.now();
+                st.status = 'DELIVERED';
+                latFullDelivery.push(st.deliveredAt - st.readyAt);
               }
-            } else if (active.pickedUp && now >= active.deliverAt) {
-              const dRes = await timedFetch(`${baseUrl}/api/orders/${active.orderId}/status`, {
-                method: 'POST',
-                headers: {
-                  'content-type': 'application/json',
-                  authorization: `Bearer ${r.token}`,
-                },
-                body: JSON.stringify({ status: 'DELIVERED' }),
-              });
-              if (dRes?.ok) {
-                const st = orderStates.get(active.orderId);
-                if (st) {
-                  st.deliveredAt = Date.now();
-                  st.status = 'DELIVERED';
-                  latFullDelivery.push(st.deliveredAt - st.readyAt);
-                }
-                r.activeOrders = r.activeOrders.filter((x) => x.orderId !== active.orderId);
-              }
+              r.activeOrders = r.activeOrders.filter((x) => x.orderId !== active.orderId);
             }
           }
+        }
 
-          if (r.activeOrders.length >= r.capacity) return;
-
+        if (r.activeOrders.length < r.capacity) {
           const offersRes = await timedFetch(`${baseUrl}/api/riders/${r.id}/offers`, {
             headers: { authorization: `Bearer ${r.token}` },
           });
-          if (!offersRes?.ok) return;
-          const body = (await offersRes.json()) as {
-            offers: Array<{ offer_id: string; order_id: string }>;
-          };
+          if (offersRes?.ok) {
+            const body = (await offersRes.json()) as {
+              offers: Array<{ offer_id: string; order_id: string }>;
+            };
 
-          for (const offer of body.offers) {
-            const st = orderStates.get(offer.order_id);
-            const nowOffer = Date.now();
-            if (st && !st.offeredAt) {
-              st.offeredAt = nowOffer;
-              latReadyToOffer.push(nowOffer - st.readyAt);
-            }
-
-            const accRes = await timedFetch(
-              `${baseUrl}/api/riders/${r.id}/offers/${offer.offer_id}/accept`,
-              {
-                method: 'POST',
-                headers: { authorization: `Bearer ${r.token}` },
-              },
-              latOfferAccept,
-            );
-            if (accRes?.ok) {
-              const assignedAt = Date.now();
-              if (st) {
-                st.assignedAt = assignedAt;
-                st.status = 'ASSIGNED';
-                latReadyToAssign.push(assignedAt - st.readyAt);
+            for (const offer of body.offers) {
+              const st = orderStates.get(offer.order_id);
+              const nowOffer = Date.now();
+              if (st && !st.offeredAt) {
+                st.offeredAt = nowOffer;
+                latReadyToOffer.push(nowOffer - st.readyAt);
               }
-              r.targetLat = center.lat + (rng() - 0.5) * 0.02;
-              r.targetLng = center.lng + (rng() - 0.5) * 0.02;
-              const pickupDelayMs = Math.max(800, Math.round(args.deliverySimSec * 300));
-              const deliverDelayMs = Math.max(1500, Math.round(args.deliverySimSec * 1000));
-              r.activeOrders.push({
-                orderId: offer.order_id,
-                pickedUp: false,
-                pickupAt: assignedAt + pickupDelayMs,
-                deliverAt: assignedAt + deliverDelayMs,
-                assignedAt,
-                readyAt: st?.readyAt ?? assignedAt,
-              });
+
+              const accRes = await timedFetch(
+                `${baseUrl}/api/riders/${r.id}/offers/${offer.offer_id}/accept`,
+                {
+                  method: 'POST',
+                  headers: { authorization: `Bearer ${r.token}` },
+                },
+                latOfferAccept,
+              );
+              if (accRes?.ok) {
+                const assignedAt = Date.now();
+                if (st) {
+                  st.assignedAt = assignedAt;
+                  st.status = 'ASSIGNED';
+                  latReadyToAssign.push(assignedAt - st.readyAt);
+                }
+                r.targetLat = center.lat + (rng() - 0.5) * 0.02;
+                r.targetLng = center.lng + (rng() - 0.5) * 0.02;
+                const pickupDelayMs = Math.max(800, Math.round(args.deliverySimSec * 300));
+                const deliverDelayMs = Math.max(1500, Math.round(args.deliverySimSec * 1000));
+                r.activeOrders.push({
+                  orderId: offer.order_id,
+                  pickedUp: false,
+                  pickupAt: assignedAt + pickupDelayMs,
+                  deliverAt: assignedAt + deliverDelayMs,
+                  assignedAt,
+                  readyAt: st?.readyAt ?? assignedAt,
+                });
+              }
             }
           }
-        }),
-      );
-      await sleep(300);
-    }
-  })();
+        }
+
+        await sleep(args.offerPollMs);
+      }
+    }),
+  );
 
   // 4. Submit orders over submitWindowSec with real HMAC payments + ACCEPTED + READY
   const simStart = Date.now();

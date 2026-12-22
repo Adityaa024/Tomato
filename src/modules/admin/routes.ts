@@ -283,7 +283,12 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       reply.hijack();
       const rawRes = reply.raw;
+      const corsHeaders: Record<string, string | string[] | number> = {};
+      for (const [k, v] of Object.entries(reply.getHeaders())) {
+        if (v !== undefined) corsHeaders[k] = v;
+      }
       rawRes.writeHead(200, {
+        ...corsHeaders,
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',

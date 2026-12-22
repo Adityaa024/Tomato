@@ -1,73 +1,61 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity,
-  AlertCircle,
+  ArrowRight,
   Bike,
-  FlaskConical,
+  CheckCircle2,
   Loader2,
-  Lock,
-  Server,
+  MapPin,
+  Moon,
+  Play,
+  ShieldCheck,
   Store,
+  Sun,
   User,
-  UserPlus,
 } from 'lucide-react';
-import { api, API_BASE_URL, ApiError } from '@/lib/api';
+import { TomatoLogo } from '@/components/shared/TomatoLogo';
 import { Button } from '@/components/ui/button';
+import { api, ApiError } from '@/lib/api';
+import { friendlyErrorMessage } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import type { EvalSandboxSession } from '@/lib/auth';
 import type { AuthUser } from '@/types/api';
 
 interface AuthGateProps {
+  dark: boolean;
+  onToggleTheme: () => void;
   expiredMessage?: string | null;
   onAuthenticated: (token: string, user: AuthUser) => void;
-  onStartEvalSandbox: (sandbox: EvalSandboxSession, firstToken: string, firstUser: AuthUser) => void;
+  onStartDemo: (sandbox: EvalSandboxSession, firstToken: string, firstUser: AuthUser) => void;
 }
 
-type AuthTab = 'login' | 'register';
-type RegisterRole = 'customer' | 'restaurant' | 'rider';
-
 export function AuthGate({
+  dark,
+  onToggleTheme,
   expiredMessage,
   onAuthenticated,
-  onStartEvalSandbox,
+  onStartDemo,
 }: AuthGateProps) {
-  const [tab, setTab] = useState<AuthTab>('login');
+  const [tab, setTab] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [regRole, setRegRole] = useState<RegisterRole>('customer');
+  const [role, setRole] = useState<'customer' | 'restaurant' | 'rider'>('customer');
   const [restaurantName, setRestaurantName] = useState('');
-  const [riderCapacity, setRiderCapacity] = useState(2);
-
   const [submitting, setSubmitting] = useState(false);
-  const [launchingEval, setLaunchingEval] = useState(false);
+  const [startingDemo, setStartingDemo] = useState(false);
   const [error, setError] = useState<string | null>(expiredMessage ?? null);
-  const [healthState, setHealthState] = useState<'checking' | 'ready' | 'degraded' | 'offline'>('checking');
-  const [workerOk, setWorkerOk] = useState<boolean | null>(null);
+  const [serviceReady, setServiceReady] = useState<'checking' | 'online' | 'starting'>('checking');
 
   useEffect(() => {
     const ctrl = new AbortController();
-    let active = true;
     api
       .ready(ctrl.signal)
-      .then((res) => {
-        if (!active) return;
-        setWorkerOk(res.checks.worker);
-        setHealthState(
-          res.checks.postgres && res.checks.valkey && res.checks.worker ? 'ready' : 'degraded',
-        );
-      })
-      .catch(() => {
-        if (!active) return;
-        setHealthState('offline');
-      });
-    return () => {
-      active = false;
-      ctrl.abort();
-    };
+      .then((r) => setServiceReady(r.checks.postgres && r.checks.valkey ? 'online' : 'starting'))
+      .catch(() => setServiceReady('starting'));
+    return () => ctrl.abort();
   }, []);
 
-  async function handleLogin(e: React.FormEvent) {
+  async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
@@ -75,17 +63,17 @@ export function AuthGate({
       const res = await api.login(email.trim(), password);
       onAuthenticated(res.token, res.user);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Unable to reach backend. If on Render free tier, wait ~30s for wake-up and retry.');
-      }
+      setError(
+        err instanceof ApiError
+          ? friendlyErrorMessage(err.code, err.message)
+          : 'Could not reach Tomato right now. Please wait a moment and try again.',
+      );
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleRegister(e: React.FormEvent) {
+  async function handleSignUp(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
@@ -94,380 +82,334 @@ export function AuthGate({
         email: email.trim(),
         password,
         name: name.trim(),
-        role: regRole,
-        ...(regRole === 'restaurant'
-          ? {
-              restaurant_name: restaurantName.trim() || `${name.trim()} Kitchen`,
-              lat: 28.6139,
-              lng: 77.209,
-            }
+        role,
+        ...(role === 'restaurant'
+          ? { restaurant_name: restaurantName.trim() || `${name.trim()}'s Kitchen`, lat: 28.6139, lng: 77.209 }
           : {}),
-        ...(regRole === 'rider' ? { rider_capacity: riderCapacity } : {}),
+        ...(role === 'rider' ? { rider_capacity: 2 } : {}),
       });
       onAuthenticated(res.token, res.user);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Registration failed.');
+      setError(
+        err instanceof ApiError
+          ? friendlyErrorMessage(err.code, err.message)
+          : 'Could not create your account right now.',
+      );
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleLaunchEvalSandbox() {
+  async function handleStartDemo() {
     setError(null);
-    setLaunchingEval(true);
+    setStartingDemo(true);
     try {
-      const provisioned = await api.spawnActors({
+      const actors = await api.spawnActors({
         riders: 2,
         restaurants: 1,
         customers: 1,
         near: { lat: 28.6139, lng: 77.209 },
         rider_capacity: 2,
       });
-      const customer = provisioned.customers[0]!;
-      const restaurant = provisioned.restaurants[0]!;
-      const rider1 = provisioned.riders[0]!;
-      const rider2 = provisioned.riders[1]!;
+      const c = actors.customers[0]!;
+      const rest = actors.restaurants[0]!;
+      const r1 = actors.riders[0]!;
+      const r2 = actors.riders[1]!;
 
       const sandbox: EvalSandboxSession = {
         createdAt: new Date().toISOString(),
         actors: [
-          { label: 'Customer', role: 'customer', id: customer.id, token: customer.token },
-          { label: 'Restaurant', role: 'restaurant', id: restaurant.id, token: restaurant.token },
-          {
-            label: 'Rider 1',
-            role: 'rider',
-            id: rider1.id,
-            token: rider1.token,
-            capacity: rider1.capacity,
-          },
-          {
-            label: 'Rider 2',
-            role: 'rider',
-            id: rider2.id,
-            token: rider2.token,
-            capacity: rider2.capacity,
-          },
+          { label: 'Customer', role: 'customer', id: c.id, token: c.token },
+          { label: 'Restaurant', role: 'restaurant', id: rest.id, token: rest.token },
+          { label: 'Rider 1', role: 'rider', id: r1.id, token: r1.token, capacity: r1.capacity },
+          { label: 'Rider 2', role: 'rider', id: r2.id, token: r2.token, capacity: r2.capacity },
         ],
       };
 
-      const profile = await api.me(customer.token);
-      onStartEvalSandbox(sandbox, customer.token, profile);
+      const profile = await api.me(c.token);
+      onStartDemo(sandbox, c.token, profile);
     } catch (err) {
       setError(
         err instanceof ApiError
-          ? `${err.code}: ${err.message}`
-          : 'Failed to launch Evaluation Mode. Verify ENABLE_EVAL_HOOKS=true on backend.',
+          ? friendlyErrorMessage(err.code, err.message)
+          : 'Demo mode is temporarily waking up. Please try again in a few seconds.',
       );
     } finally {
-      setLaunchingEval(false);
+      setStartingDemo(false);
     }
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#09090B] text-zinc-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md border border-[#27272A] bg-[#18181B] rounded-lg p-6 space-y-4">
-        {/* Brand Header */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-md bg-zinc-900 border border-[#27272A] flex items-center justify-center">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" stroke="#10B981" strokeWidth="1.75" strokeDasharray="4 2.5" />
-                <circle cx="12" cy="12" r="3.5" fill="#10B981" />
-                <path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="#52525B" strokeWidth="1.5" />
-              </svg>
-            </div>
-            <div>
-              <h1 className="text-sm font-semibold tracking-tight text-zinc-100">Tomato Live</h1>
-              <p className="text-[11px] text-zinc-400">Multi-Role Dispatch Platform</p>
-            </div>
-          </div>
-
-          <span
-            className={cn(
-              'inline-flex items-center gap-1 rounded border border-[#27272A] bg-[#09090B] px-2 py-0.5 text-[10px] font-medium',
-              healthState === 'ready'
-                ? 'text-emerald-400'
-                : healthState === 'checking'
-                  ? 'text-amber-400'
-                  : 'text-red-400',
-            )}
-          >
+    <div className="min-h-screen bg-[var(--bg-app)] flex flex-col">
+      {/* Minimal Header */}
+      <header className="h-16 max-w-6xl w-full mx-auto px-5 flex items-center justify-between">
+        <TomatoLogo />
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
             <span
               className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                healthState === 'ready'
-                  ? 'bg-emerald-400'
-                  : healthState === 'checking'
-                    ? 'bg-amber-400'
-                    : 'bg-red-400',
+                'h-2 w-2 rounded-full',
+                serviceReady === 'online' ? 'bg-emerald-500' : 'bg-amber-400',
               )}
             />
-            {healthState === 'ready'
-              ? workerOk
-                ? 'Ready'
-                : 'No Worker'
-              : healthState === 'checking'
-                ? 'Waking…'
-                : healthState === 'degraded'
-                  ? 'Degraded'
-                  : 'Offline'}
+            {serviceReady === 'online' ? 'Service online' : serviceReady === 'checking' ? 'Checking status…' : 'Waking up…'}
           </span>
-        </div>
-
-        {/* Backend endpoint strip */}
-        <div className="flex items-center justify-between rounded-md border border-[#27272A] bg-[#09090B] px-3 py-1.5 text-[10px] text-zinc-400">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <Server className="h-3 w-3 shrink-0 text-zinc-500" />
-            <span className="truncate font-mono-tabular">{API_BASE_URL.replace(/^https?:\/\//, '')}</span>
-          </span>
-          <a
-            href={`${API_BASE_URL}/docs`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-zinc-300 hover:text-white underline underline-offset-2 shrink-0 ml-2"
-          >
-            /docs
-          </a>
-        </div>
-
-        {/* Tabs: Sign In / Register */}
-        <div className="grid grid-cols-2 gap-1 rounded-md bg-[#09090B] p-1 border border-[#27272A]">
           <button
             type="button"
-            onClick={() => {
-              setTab('login');
-              setError(null);
-            }}
-            className={cn(
-              'h-7 rounded text-[11px] font-medium transition-colors cursor-pointer',
-              tab === 'login' ? 'bg-[#18181B] text-zinc-100 border border-[#27272A]' : 'text-zinc-400 hover:text-zinc-200',
-            )}
+            onClick={onToggleTheme}
+            aria-label="Toggle color theme"
+            className="h-9 w-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] flex items-center justify-center text-gray-600 dark:text-gray-300 cursor-pointer"
           >
-            Sign In (All Roles)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('register');
-              setError(null);
-            }}
-            className={cn(
-              'h-7 rounded text-[11px] font-medium transition-colors cursor-pointer',
-              tab === 'register' ? 'bg-[#18181B] text-zinc-100 border border-[#27272A]' : 'text-zinc-400 hover:text-zinc-200',
-            )}
-          >
-            Create Account
+            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
         </div>
+      </header>
 
-        {tab === 'login' ? (
-          <form onSubmit={handleLogin} className="space-y-3">
-            <div>
-              <label htmlFor="auth-email" className="block text-[11px] font-medium text-zinc-300 mb-1">
-                Email
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                autoComplete="username"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@tomato.local"
-                className="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
-              />
-            </div>
-            <div>
-              <label htmlFor="auth-password" className="block text-[11px] font-medium text-zinc-300 mb-1">
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
-              />
-            </div>
+      {/* Main Split Content */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-5 py-8 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+        {/* Left: Clear Product Overview + Prominent Start Demo */}
+        <div className="lg:col-span-6 space-y-6">
+          <div className="space-y-3">
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 dark:text-white leading-[1.15]">
+              Real-time delivery tracking &amp; dispatch, made simple.
+            </h1>
+            <p className="text-base text-gray-600 dark:text-gray-300 leading-relaxed max-w-lg">
+              Follow every order from kitchen confirmation to doorstep delivery across Customer, Restaurant, Rider, and Operations views — all powered by live backend updates.
+            </p>
+          </div>
 
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300"
-              >
-                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <Button type="submit" variant="default" className="w-full h-9" disabled={submitting}>
-              {submitting ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              size="default"
+              className="h-11 px-6 text-sm font-semibold rounded-xl"
+              disabled={startingDemo}
+              onClick={() => void handleStartDemo()}
+            >
+              {startingDemo ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Authenticating…
+                  <Loader2 className="h-4 w-4 animate-spin" /> Setting up demo…
                 </>
               ) : (
                 <>
-                  <Lock className="h-3.5 w-3.5" /> Sign In
+                  <Play className="h-4 w-4 fill-current" /> Start Demo
+                  <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </Button>
-            <p className="text-[10px] text-zinc-500 text-center">
-              Redirects automatically to your authorized Customer, Restaurant, Rider, or Admin dashboard.
-            </p>
-          </form>
-        ) : (
-          <form onSubmit={handleRegister} className="space-y-3">
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'customer', label: 'Customer', Icon: User },
-                  { id: 'restaurant', label: 'Restaurant', Icon: Store },
-                  { id: 'rider', label: 'Rider', Icon: Bike },
-                ] as const
-              ).map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setRegRole(id)}
-                  className={cn(
-                    'flex flex-col items-center gap-1 rounded-md border py-2 text-[11px] font-medium cursor-pointer transition-colors',
-                    regRole === id
-                      ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
-                      : 'bg-[#09090B] border-[#27272A] text-zinc-400 hover:text-zinc-200',
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Full Name</label>
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Alex Sharma"
-                  className="w-full h-8 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Email</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="alex@example.com"
-                  className="w-full h-8 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Password (min 8 chars)</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full h-8 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500"
-              />
-            </div>
-
-            {regRole === 'restaurant' && (
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Restaurant Name</label>
-                <input
-                  value={restaurantName}
-                  onChange={(e) => setRestaurantName(e.target.value)}
-                  placeholder="Central Kitchen"
-                  className="w-full h-8 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500"
-                />
-              </div>
-            )}
-
-            {regRole === 'rider' && (
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Carrying Capacity (1–4)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={4}
-                  value={riderCapacity}
-                  onChange={(e) => setRiderCapacity(Math.min(4, Math.max(1, Number(e.target.value) || 2)))}
-                  className="w-full h-8 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-xs font-mono-tabular text-zinc-100 focus:outline-none focus:border-zinc-500"
-                />
-              </div>
-            )}
-
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300"
-              >
-                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <Button type="submit" variant="emerald" className="w-full h-9" disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Creating…
-                </>
-              ) : (
-                <>
-                  <UserPlus className="h-3.5 w-3.5" /> Create {regRole} Account
-                </>
-              )}
-            </Button>
-            <p className="text-[10px] text-zinc-500 text-center">
-              Public signup cannot create admin accounts (provisioned securely via CLI).
-            </p>
-          </form>
-        )}
-
-        {/* Interactive Evaluation Mode Launcher */}
-        <div className="pt-3 border-t border-[#27272A] space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-              <FlaskConical className="h-3.5 w-3.5" /> Evaluation Mode (No Admin Needed)
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              No signup required · Switch freely between Customer, Kitchen &amp; Riders
             </span>
           </div>
-          <p className="text-[10px] text-zinc-400 leading-relaxed">
-            Provisions real persisted actors via <code className="font-mono-tabular text-zinc-300">POST /api/eval/actors</code> (1 Customer, 1 Restaurant, 2 Riders with capacity 2) and lets you switch between their authentic JWT sessions to walk the complete lifecycle.
-          </p>
-          <Button
-            type="button"
-            variant="amber"
-            className="w-full h-9"
-            disabled={launchingEval}
-            onClick={() => void handleLaunchEvalSandbox()}
-          >
-            {launchingEval ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Provisioning Real Actors…
-              </>
-            ) : (
-              <>
-                <FlaskConical className="h-3.5 w-3.5" /> Launch Interactive Eval Sandbox
-              </>
-            )}
-          </Button>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+            {[
+              { Icon: CheckCircle2, title: 'Verified payments', desc: 'Orders only start once payment clears.' },
+              { Icon: MapPin, title: 'Live map tracking', desc: 'See delivery partners move with updated ETAs.' },
+              { Icon: ShieldCheck, title: 'Smart matching', desc: 'Nearest free rider assigned automatically.' },
+            ].map(({ Icon, title, desc }) => (
+              <div key={title} className="surface-card p-3.5 space-y-1">
+                <Icon className="h-4 w-4 text-[#E23744]" />
+                <p className="text-xs font-semibold text-gray-900 dark:text-white">{title}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 leading-snug">{desc}</p>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center justify-center text-[10px] text-zinc-500 gap-1.5">
-          <Activity className="h-3 w-3" /> HS256 JWT · Backend-enforced RBAC &amp; Ownership
+        {/* Right: Clean White Sign In / Sign Up Card */}
+        <div className="lg:col-span-6 flex justify-center lg:justify-end">
+          <div className="surface-card w-full max-w-md p-6 sm:p-7 space-y-5">
+            <div className="grid grid-cols-2 rounded-lg bg-[var(--bg-muted)] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('signin');
+                  setError(null);
+                }}
+                className={cn(
+                  'h-9 rounded-md text-sm font-medium transition-all cursor-pointer',
+                  tab === 'signin'
+                    ? 'bg-white dark:bg-[#171A21] text-gray-900 dark:text-white shadow-xs'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200',
+                )}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('signup');
+                  setError(null);
+                }}
+                className={cn(
+                  'h-9 rounded-md text-sm font-medium transition-all cursor-pointer',
+                  tab === 'signup'
+                    ? 'bg-white dark:bg-[#171A21] text-gray-900 dark:text-white shadow-xs'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200',
+                )}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {tab === 'signin' ? (
+              <form onSubmit={handleSignIn} className="space-y-4">
+                <div>
+                  <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    Email address
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    required
+                    autoComplete="username"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3.5 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    Password
+                  </label>
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3.5 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                  />
+                </div>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2.5 text-xs text-red-700 dark:text-red-300"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <Button type="submit" className="w-full h-10" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Signing in…
+                    </>
+                  ) : (
+                    'Sign In'
+                  )}
+                </Button>
+                <p className="text-xs text-center text-gray-500 dark:text-gray-400">
+                  We’ll take you straight to your Customer, Restaurant, Rider, or Admin workspace.
+                </p>
+              </form>
+            ) : (
+              <form onSubmit={handleSignUp} className="space-y-3.5">
+                <div>
+                  <span className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    I’m joining as a
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'customer', label: 'Customer', Icon: User },
+                        { id: 'restaurant', label: 'Restaurant', Icon: Store },
+                        { id: 'rider', label: 'Rider', Icon: Bike },
+                      ] as const
+                    ).map(({ id, label, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setRole(id)}
+                        className={cn(
+                          'flex flex-col items-center gap-1 rounded-lg border py-2.5 text-xs font-medium cursor-pointer transition-all',
+                          role === id
+                            ? 'bg-[#FEF2F2] border-[#E23744] text-[#E23744] dark:bg-red-500/15 dark:text-red-300'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-color)] text-gray-600 dark:text-gray-300 hover:bg-gray-50',
+                        )}
+                      >
+                        <Icon className="h-4 w-4" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Full name</label>
+                  <input
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Priya Nair"
+                    className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Email address</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="priya@example.com"
+                    className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 8 characters"
+                    className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                  />
+                </div>
+
+                {role === 'restaurant' && (
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Restaurant name</label>
+                    <input
+                      value={restaurantName}
+                      onChange={(e) => setRestaurantName(e.target.value)}
+                      placeholder="Spice Garden Kitchen"
+                      className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                    />
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2.5 text-xs text-red-700 dark:text-red-300"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <Button type="submit" className="w-full h-10" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Creating account…
+                    </>
+                  ) : (
+                    `Create ${role} account`
+                  )}
+                </Button>
+              </form>
+            )}
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

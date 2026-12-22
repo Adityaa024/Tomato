@@ -413,7 +413,7 @@ Production deployment manifests are included for persistent multi-service hostin
 | Check | Result |
 | --- | --- |
 | `GET /health` & `GET /ready` | `200` — `{"status":"ready","checks":{"postgres":true,"valkey":true,"worker":true}}` |
-| `GET /docs` & `GET /openapi.json` | `200` — OpenAPI `3.1.0`, **23 paths** |
+| `GET /docs` & `GET /openapi.json` | `200` — OpenAPI `3.1.0`, **30 paths** |
 | `POST /api/eval/actors` | `200` — exact keys `["riders","restaurants","customers"]`, `capacity: 2` |
 | `POST /api/orders` (`Idempotency-Key`) | `201` — `id`, `status: "PLACED"`, `total: 499`, replay returned identical `id` |
 | Unpaid `ACCEPTED` transition | `409` rejected |
@@ -429,25 +429,48 @@ Production deployment manifests are included for persistent multi-service hostin
 
 ---
 
-## Multi-Role Frontend & Dispatch Control Tower (`frontend/`)
+## Multi-Role Web App (`frontend/`)
 
-Built with **React 19, Vite 6, TypeScript, Tailwind CSS v4, MapLibre GL JS v6** (with Vite `?url` worker bundling), and **`@deck.gl/maplibre` 9.4 (`MapLibreOverlay`, `interleaved: true`)**:
+A clean, modern, **light-first** delivery and fleet-operations web app built with **React 19, Vite 6, TypeScript, Tailwind CSS v4, MapLibre GL JS v6** (with Vite `?url` worker bundling), and **`@deck.gl/maplibre` 9.4 (`MapLibreOverlay`, `interleaved: true`)**, featuring **Tomato Red (`#E23744`)** accents, **Inter** typography, an **optional Dark Mode toggle** (automatically switching between CARTO Positron Light and Dark Matter vector basemaps), and plain-English workflows across all four roles.
 
-### Unified Authentication & Interactive Evaluation Mode
-- **Sign In / Create Account:** Single auth screen supporting `customer`, `restaurant`, `rider`, and `admin` login (`POST /api/auth/login`) and public signup (`POST /api/auth/register` — `admin` signup is blocked). Users automatically route to their role-specific dashboard.
-- **Interactive Eval Sandbox (`POST /api/eval/actors`):** One-click launcher provisions real persisted actors (`1` Customer, `1` Restaurant, `2` Riders with capacity `2`) and provides a compact header switcher swapping genuine JWT sessions — zero role spoofing, zero admin credential exposure, and full backend ownership enforcement.
+### Guided Demo & Unified Sign-In
+- **One-click Start Demo (`POST /api/eval/actors`):** Creates an isolated demo sandbox (`1` Customer, `1` Restaurant, `2` Delivery Partners with capacity `2`) and guides evaluators step by step: **Place Order → Confirm Payment → Kitchen Prepares → Rider Accepts → Live Tracking → Delivered**. Role switching swaps genuine HS256 JWT sessions — zero role spoofing, zero admin credential exposure, and full backend ownership enforcement.
+- **Sign In / Create Account:** Supports `customer`, `restaurant`, `rider`, and `admin` login (`POST /api/auth/login`) and public signup (`POST /api/auth/register` — `admin` signup is blocked). Users automatically route to their role-specific workspace.
 
-### Four Role-Specific Dashboards
-- **Customer Dashboard:** Create orders with editable `Idempotency-Key` (`POST /api/orders`), view order history & payment status, fire server-signed eval payment (`POST /api/eval/orders/:id/pay` gated by `ENABLE_EVAL_HOOKS=true`), cancel pre-pickup orders, track assigned rider live on MapLibre (`GET /api/orders/:id/track` SSE + Haversine ETA + 5-step timeline), and query **Grounded AI Support** (`POST /api/support/ask`).
-- **Restaurant Dashboard:** Ownership-scoped order list (`GET /api/orders`), payment verification badges, **Accept Order** (paid gate enforced server-side with `409`), **Mark READY** (triggers async `pg-boss` dispatch), legal cancellation, and assigned rider pickup info.
-- **Rider Dashboard (mobile-first):** Online/offline status, capacity utilization bar (`active + reserved / capacity`), explicit **Simulated GPS (Demo)** vs **Browser Geolocation** 5-second location broadcaster (`POST /api/riders/:id/location`), incoming offers with authoritative 30-second countdown (`GET /api/riders/:id/offers`), **Accept / Decline**, active route map with 2-order batch stops (`GET /api/riders/:id/summary`), and **Mark PICKED_UP / DELIVERED**.
-- **Admin Dispatch Control Tower (preserved):**
-  - **Panel 1 — Top Control Bar:** Live / Reconnecting / Disconnected SSE state, authoritative KPIs (active orders, online riders, avg ETA, capacity utilization, pending offers), **Spawn Actors**, **Pay Webhook** (`POST /api/admin/demo/pay`), and **Start/Stop Sim** (`POST /api/admin/demo/sim/{start,stop}`).
-  - **Panel 2 — Full-Height GPU City Map:** Zero-API-key dark vector tiles (CARTO Dark Matter GL), GPU `ScatterplotLayer` for 100+ riders & restaurants, `PathLayer` fleet trails, `ArcLayer` straight-line dispatch/delivery & batch arcs, selective `MapRadar` for selected waiting `READY` orders, optional `Follow Rider` camera, and live SSE order tracking overlay.
-  - **Panel 3 — Order State Machine & Offer Queue:** Search, status/delayed/offer filters, 5-step lifecycle bar (`PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` + `CANCELLED`), live 30s countdown from real `pending_offer.expires_at`, batch & surge badges, and contextual `Ask AI` / `Sign & Pay` / `Reassign` actions.
-  - **Panel 4 — Grounded AI Support & Ops Inspector:** Live Gemini vs deterministic fallback badges, grounding status, delay classification evidence, collapsible read-only tool-call traces, raw JSON, dependency health, dispatch latency percentiles, SQL-audited invariants, surge zones, active route batches, and demo simulator stats.
+### Four Role-Specific Workspaces
+- **Customer (`My Orders`, `Track Order`, `Help`, `Profile`):** Place orders with preset kitchens/amounts/delivery addresses (with custom lat/lng and idempotency key tucked inside *Advanced options*), confirm payment, track assigned partners live with ETA and a 5-step progress timeline (`GET /api/orders/:id/track` SSE), cancel eligible orders, and chat with the **Order Assistant** (`POST /api/support/ask` with verified answers and collapsed *Advanced Details* hiding provider info, tool traces, and raw JSON).
+- **Restaurant (`New Orders`, `Preparing`, `Ready for Pickup`, `Order History`):** Ownership-scoped kitchen queue (`GET /api/orders`), payment verification prompt, **Accept Order** (paid gate enforced server-side with `409`), **Mark Ready for Pickup** (triggers async `pg-boss` dispatch), legal cancellations, and assigned partner status.
+- **Rider (`Go Online`, `Available Deliveries`, `My Deliveries`, `Profile`):** Mobile-first layout with **Go Online / Offline**, explicit **Demo Location (Simulated)** vs **Real GPS** 5-second location broadcaster (`POST /api/riders/:id/location`), live load bar (`active + reserved / capacity`), incoming delivery cards with authoritative 30-second countdown (`GET /api/riders/:id/offers`), **Accept Delivery / Skip**, shared 2-order batch stop guidance, and **Picked Up — Start Trip / Complete Delivery**.
+- **Admin (`Overview`, `Orders`, `Live Map`, `Riders`, `Operations`):**
+  - **Overview:** Calm KPI summary (Active Orders, Online Partners, Avg Delivery ETA, Pending Offers, Delivered), fleet availability breakdown, **Start Demo**, **Start / Stop Simulation**, and recent orders.
+  - **Orders:** Search, status/delayed/offer filters, live 30-second offer countdowns from `pending_offer.expires_at`, shared-route labels, ETA notes, and **Track / Confirm Pay / Reassign / Order Assistant** actions.
+  - **Live Map:** Full-height GPU-accelerated fleet map (`ScatterplotLayer`, `PathLayer` trails, `ArcLayer` delivery/offer/shared-route arcs), hover tooltips, Reset View, Follow Partner, and floating selected-order tracking card.
+  - **Riders:** Online-first partner directory (Delivering → Pending Offer → Available → Offline) with load utilization bars and heartbeat freshness.
+  - **Operations:** Live delivery simulation controls, **Busy Areas**, **Shared Routes**, and a neatly collapsed **Developer Diagnostics** accordion containing PostgreSQL/Valkey/Worker health, SQL-audited concurrency invariants, `p50/p95/p99` dispatch latencies, live stream client counts, and the `/docs` API reference link.
 
-- **Security:** HS256 JWT (`sessionStorage`), zero hardcoded credentials, `PAYMENT_WEBHOOK_SECRET` strictly server-side, `Authorization` headers on `fetch()` SSE streams (never in URLs), ownership-scoped `GET /api/orders` & `GET /api/riders/:id/summary`, and graceful `429 Retry-After` handling.
+### Screenshots
+
+| Welcome & Start Demo | Customer — Live Tracking |
+| --- | --- |
+| ![Welcome & Start Demo](docs/screenshots/login-desktop.png) | ![Customer Live Tracking](docs/screenshots/customer-track-desktop.png) |
+
+| Customer — Order Assistant | Restaurant — New Orders |
+| --- | --- |
+| ![Order Assistant](docs/screenshots/customer-help-desktop.png) | ![Restaurant New Orders](docs/screenshots/restaurant-desktop.png) |
+
+| Rider — Incoming Offer (Mobile) | Rider — Active Trip (Mobile) |
+| --- | --- |
+| ![Rider Mobile Offer](docs/screenshots/rider-mobile.png) | ![Rider Active Mobile](docs/screenshots/rider-active-mobile.png) |
+
+| Admin — Overview (Light) | Admin — Live Map (Light) |
+| --- | --- |
+| ![Admin Overview](docs/screenshots/admin-overview-desktop.png) | ![Admin Live Map](docs/screenshots/admin-livemap-desktop.png) |
+
+| Admin — Live Map (Dark Mode) | Admin — Operations & Diagnostics |
+| --- | --- |
+| ![Admin Live Map Dark](docs/screenshots/admin-livemap-dark-desktop.png) | ![Admin Operations Diagnostics](docs/screenshots/admin-diagnostics-desktop.png) |
+
+- **Security:** HS256 JWT (`sessionStorage`), zero hardcoded credentials, `PAYMENT_WEBHOOK_SECRET` strictly server-side, `Authorization` headers on `fetch()` SSE streams (never in URLs), CORS headers preserved across hijacked Fastify SSE responses (`reply.getHeaders()` copied into `rawRes.writeHead()`), ownership-scoped `GET /api/orders` & `GET /api/riders/:id/summary`, and graceful `429 Retry-After` handling.
 
 Run locally:
 
@@ -467,7 +490,7 @@ pnpm typecheck && pnpm build
 ```
 
 Deploy (free static hosting):
-- **Live Render Static Site (\$0):** **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** (defined in `render.yaml` as `tomato-live-ui`; verified `HTTP 200`, SPA rewrite `/* → /index.html` `HTTP 200`, production JS contains backend URL with zero secrets, CORS `204` reflecting `https://tomato-live-ui.onrender.com`, backend `/openapi.json` serving all `27` paths including `/api/admin/demo/pay` and `/api/admin/demo/sim/start`).
+- **Live Render Static Site (\$0):** **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** (defined in `render.yaml` as `tomato-live-ui`; SPA rewrite `/* → /index.html`).
 - **Vercel:** `frontend/vercel.json` is preconfigured with SPA rewrites (`VITE_API_BASE_URL=https://tomato-live-ic3o.onrender.com`).
 
 ---

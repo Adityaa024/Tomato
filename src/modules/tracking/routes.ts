@@ -157,10 +157,15 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         );
       }
 
-      // 2. Hijack raw response and write SSE headers immediately.
+      // 2. Hijack raw response and write SSE headers (preserving @fastify/cors headers).
       reply.hijack();
       const rawRes = reply.raw;
+      const corsHeaders: Record<string, string | string[] | number> = {};
+      for (const [k, v] of Object.entries(reply.getHeaders())) {
+        if (v !== undefined) corsHeaders[k] = v;
+      }
       rawRes.writeHead(200, {
+        ...corsHeaders,
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',

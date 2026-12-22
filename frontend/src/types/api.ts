@@ -245,4 +245,62 @@ export interface SimStatus {
   };
 }
 
+export interface ActorOrder {
+  id: string;
+  status: OrderStatus;
+  total: number;
+  total_minor: string;
+  currency: string;
+  payment_status: PaymentStatus;
+  dispatch_status: DispatchStatus;
+  customer_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  zone_id: string;
+  assigned_rider_id: string | null;
+  batch_id: string | null;
+  pickup: GeoPoint;
+  delivery: {
+    lat: number;
+    lng: number;
+    address: string | null;
+  };
+  version: number;
+  dispatch_round: number;
+  dispatch_attempt: number;
+  last_dispatch_reason: string | null;
+  placed_at: string;
+  accepted_at: string | null;
+  ready_at: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+  updated_at: string;
+}
+
+export interface RiderOfferItem {
+  offer_id: string;
+  order_id: string;
+  expires_at?: string;
+  distance_km?: number;
+  round?: number;
+  attempt?: number;
+}
+
+export interface RiderSummary {
+  id: string;
+  capacity: number;
+  active_count: number;
+  reserved_count: number;
+  free_slots: number;
+  is_online: boolean;
+  last_ping_age_seconds: number | null;
+  location: GeoPoint | null;
+  active_batch: {
+    id: string;
+    detour_ratio: number;
+    route_stops: RouteStop[];
+  } | null;
+}
+
 export type StreamConnectionState = 'connecting' | 'live' | 'reconnecting' | 'disconnected';

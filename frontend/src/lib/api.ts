@@ -1,10 +1,15 @@
 import { clearSession, getStoredToken } from '@/lib/auth';
 import type {
+  ActorOrder,
   AdminOrder,
   AdminRider,
   AuthTokenResponse,
   AuthUser,
   OpsSnapshot,
+  OrderStatus,
+  RestaurantInfo,
+  RiderOfferItem,
+  RiderSummary,
   SimStatus,
   SupportAskResponse,
 } from '@/types/api';
@@ -34,12 +39,14 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = {};
+async function apiRequest<T>(path: string, opts: RequestOptions & { headers?: Record<string, string>; tokenOverride?: string } = {}): Promise<T> {
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
   if (opts.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  if (opts.auth !== false) {
+  if (opts.tokenOverride) {
+    headers.Authorization = `Bearer ${opts.tokenOverride}`;
+  } else if (opts.auth !== false) {
     const token = getStoredToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
@@ -97,7 +104,93 @@ export const api = {
       body: { email, password },
     }),
 
-  me: () => apiRequest<AuthUser>('/api/auth/me'),
+  me: (tokenOverride?: string) => apiRequest<AuthUser>('/api/auth/me', { tokenOverride }),
+
+  register: (payload: {
+    email: string;
+    password: string;
+    name: string;
+    role: 'customer' | 'restaurant' | 'rider';
+    restaurant_name?: string;
+    lat?: number;
+    lng?: number;
+    rider_capacity?: number;
+  }) =>
+    apiRequest<AuthTokenResponse>('/api/auth/register', {
+      method: 'POST',
+      auth: false,
+      body: payload,
+    }),
+
+  getRestaurants: (signal?: AbortSignal) =>
+    apiRequest<{ restaurants: RestaurantInfo[] }>('/api/restaurants', { signal }),
+
+  listMyOrders: (limit = 50, status?: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status) params.set('status', status);
+    return apiRequest<{ orders: ActorOrder[] }>(`/api/orders?${params.toString()}`, { signal });
+  },
+
+  createOrder: (
+    idempotencyKey: string,
+    payload: {
+      restaurant_id: string;
+      total: number;
+      delivery: { lat: number; lng: number; address?: string };
+      note?: string;
+    },
+  ) =>
+    apiRequest<ActorOrder>('/api/orders', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: payload,
+    }),
+
+  updateOrderStatus: (orderId: string, status: OrderStatus, reason?: string) =>
+    apiRequest<ActorOrder>(`/api/orders/${orderId}/status`, {
+      method: 'POST',
+      body: reason ? { status, reason } : { status },
+    }),
+
+  evalPayOrder: (orderId: string) =>
+    apiRequest<{
+      received: boolean;
+      event_id: string;
+      order_id: string;
+      duplicate: boolean;
+      payment_status: string;
+      order_status?: string;
+    }>(`/api/eval/orders/${orderId}/pay`, { method: 'POST' }),
+
+  getRiderSummary: (riderId: string, signal?: AbortSignal) =>
+    apiRequest<RiderSummary>(`/api/riders/${riderId}/summary`, { signal }),
+
+  updateRiderLocation: (
+    riderId: string,
+    coords: { lat: number; lng: number; speed_mps?: number; heading?: number },
+  ) =>
+    apiRequest<{
+      ok: boolean;
+      rider_id: string;
+      received_at_ms: number;
+      is_online: boolean;
+      reconnected: boolean;
+    }>(`/api/riders/${riderId}/location`, { method: 'POST', body: coords }),
+
+  getRiderOffers: (riderId: string, signal?: AbortSignal) =>
+    apiRequest<{ offers: RiderOfferItem[] }>(`/api/riders/${riderId}/offers`, { signal }),
+
+  acceptRiderOffer: (riderId: string, offerId: string) =>
+    apiRequest<{ offer_id: string; order_id: string; assignment_id: string; status: string }>(
+      `/api/riders/${riderId}/offers/${offerId}/accept`,
+      { method: 'POST' },
+    ),
+
+  declineRiderOffer: (riderId: string, offerId: string) =>
+    apiRequest<{ offer_id: string; order_id: string; state: string }>(
+      `/api/riders/${riderId}/offers/${offerId}/decline`,
+      { method: 'POST' },
+    ),
 
   getOrders: (limit = 150, status?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(limit) });

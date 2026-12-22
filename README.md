@@ -429,15 +429,25 @@ Production deployment manifests are included for persistent multi-service hostin
 
 ---
 
-## Dispatch Control Tower Frontend (`frontend/`)
+## Multi-Role Frontend & Dispatch Control Tower (`frontend/`)
 
 Built with **React 19, Vite 6, TypeScript, Tailwind CSS v4, MapLibre GL JS v6** (with Vite `?url` worker bundling), and **`@deck.gl/maplibre` 9.4 (`MapLibreOverlay`, `interleaved: true`)**:
 
-- **Panel 1 — Top Control Bar:** Live / Reconnecting / Disconnected SSE state, authoritative KPIs (active orders, online riders, average ETA, capacity utilization, pending offers), **Spawn Actors** (`POST /api/eval/actors`), **Pay Webhook** (server-side HMAC signing via `POST /api/admin/demo/pay`), and **Start/Stop Sim** (`POST /api/admin/demo/sim/{start,stop}`).
-- **Panel 2 — Full-Height GPU City Map:** Zero-API-key dark vector tiles (CARTO Dark Matter GL), GPU `ScatterplotLayer` for 100+ riders (free/busy/offer/offline >60s) & restaurants, `PathLayer` fleet trails, `ArcLayer` straight-line dispatch/delivery & batch arcs, selective `MapRadar` animation for a selected waiting `READY` order, optional `Follow Rider` camera, and live SSE order tracking overlay.
-- **Panel 3 — Order State Machine & Offer Queue:** Search, status/delayed/offer filters, 5-step lifecycle bar (`PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` + `CANCELLED`), live 30-second countdown driven by authoritative `pending_offer.expires_at`, batch & surge badges, and contextual `Ask AI` / `Sign & Pay` / `Reassign` actions.
-- **Panel 4 — Grounded AI Support & Ops Inspector:** Slide-over AI drawer displaying live Gemini vs deterministic fallback badges, grounding status, delay classification evidence, collapsible read-only tool-call traces, and raw JSON. Separate Ops drawer surfaces dependency health, dispatch latency percentiles, SQL-audited invariants, surge zones, active route batches, and demo simulator stats.
-- **Security:** HS256 admin JWT login (`sessionStorage`), zero hardcoded credentials, `PAYMENT_WEBHOOK_SECRET` strictly server-side, `Authorization` headers on `fetch()` SSE streams (never in URLs), and graceful `429 Retry-After` handling.
+### Unified Authentication & Interactive Evaluation Mode
+- **Sign In / Create Account:** Single auth screen supporting `customer`, `restaurant`, `rider`, and `admin` login (`POST /api/auth/login`) and public signup (`POST /api/auth/register` — `admin` signup is blocked). Users automatically route to their role-specific dashboard.
+- **Interactive Eval Sandbox (`POST /api/eval/actors`):** One-click launcher provisions real persisted actors (`1` Customer, `1` Restaurant, `2` Riders with capacity `2`) and provides a compact header switcher swapping genuine JWT sessions — zero role spoofing, zero admin credential exposure, and full backend ownership enforcement.
+
+### Four Role-Specific Dashboards
+- **Customer Dashboard:** Create orders with editable `Idempotency-Key` (`POST /api/orders`), view order history & payment status, fire server-signed eval payment (`POST /api/eval/orders/:id/pay` gated by `ENABLE_EVAL_HOOKS=true`), cancel pre-pickup orders, track assigned rider live on MapLibre (`GET /api/orders/:id/track` SSE + Haversine ETA + 5-step timeline), and query **Grounded AI Support** (`POST /api/support/ask`).
+- **Restaurant Dashboard:** Ownership-scoped order list (`GET /api/orders`), payment verification badges, **Accept Order** (paid gate enforced server-side with `409`), **Mark READY** (triggers async `pg-boss` dispatch), legal cancellation, and assigned rider pickup info.
+- **Rider Dashboard (mobile-first):** Online/offline status, capacity utilization bar (`active + reserved / capacity`), explicit **Simulated GPS (Demo)** vs **Browser Geolocation** 5-second location broadcaster (`POST /api/riders/:id/location`), incoming offers with authoritative 30-second countdown (`GET /api/riders/:id/offers`), **Accept / Decline**, active route map with 2-order batch stops (`GET /api/riders/:id/summary`), and **Mark PICKED_UP / DELIVERED**.
+- **Admin Dispatch Control Tower (preserved):**
+  - **Panel 1 — Top Control Bar:** Live / Reconnecting / Disconnected SSE state, authoritative KPIs (active orders, online riders, avg ETA, capacity utilization, pending offers), **Spawn Actors**, **Pay Webhook** (`POST /api/admin/demo/pay`), and **Start/Stop Sim** (`POST /api/admin/demo/sim/{start,stop}`).
+  - **Panel 2 — Full-Height GPU City Map:** Zero-API-key dark vector tiles (CARTO Dark Matter GL), GPU `ScatterplotLayer` for 100+ riders & restaurants, `PathLayer` fleet trails, `ArcLayer` straight-line dispatch/delivery & batch arcs, selective `MapRadar` for selected waiting `READY` orders, optional `Follow Rider` camera, and live SSE order tracking overlay.
+  - **Panel 3 — Order State Machine & Offer Queue:** Search, status/delayed/offer filters, 5-step lifecycle bar (`PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` + `CANCELLED`), live 30s countdown from real `pending_offer.expires_at`, batch & surge badges, and contextual `Ask AI` / `Sign & Pay` / `Reassign` actions.
+  - **Panel 4 — Grounded AI Support & Ops Inspector:** Live Gemini vs deterministic fallback badges, grounding status, delay classification evidence, collapsible read-only tool-call traces, raw JSON, dependency health, dispatch latency percentiles, SQL-audited invariants, surge zones, active route batches, and demo simulator stats.
+
+- **Security:** HS256 JWT (`sessionStorage`), zero hardcoded credentials, `PAYMENT_WEBHOOK_SECRET` strictly server-side, `Authorization` headers on `fetch()` SSE streams (never in URLs), ownership-scoped `GET /api/orders` & `GET /api/riders/:id/summary`, and graceful `429 Retry-After` handling.
 
 Run locally:
 

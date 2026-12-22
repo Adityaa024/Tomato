@@ -1,21 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, ListOrdered, Loader2, Map as MapIcon, X } from 'lucide-react';
-import { AdminLoginGate } from '@/components/auth/AdminLoginGate';
+import { AuthGate } from '@/components/auth/AuthGate';
 import { OpsMetricsDrawer } from '@/components/dashboard/OpsMetricsDrawer';
 import { TopControlBar } from '@/components/dashboard/TopControlBar';
 import { LiveCityMap } from '@/components/map/LiveCityMap';
 import { OrderQueuePanel } from '@/components/orders/OrderQueuePanel';
+import { CustomerDashboard } from '@/components/roles/CustomerDashboard';
+import { RestaurantDashboard } from '@/components/roles/RestaurantDashboard';
+import { RiderDashboard } from '@/components/roles/RiderDashboard';
 import { AiSupportDrawer } from '@/components/support/AiSupportDrawer';
 import { useNowTicker } from '@/hooks/useNowTicker';
 import { useOpsStream } from '@/hooks/useOpsStream';
 import { useOrderTracking } from '@/hooks/useOrderTracking';
 import { api, ApiError } from '@/lib/api';
 import {
+  clearEvalSandbox,
   clearSession,
+  getEvalSandbox,
   getStoredToken,
   getStoredUser,
   isTokenExpiredClient,
+  saveEvalSandbox,
   saveSession,
+  type EvalSandboxActor,
+  type EvalSandboxSession,
 } from '@/lib/auth';
 import { cn, estimateOrderEtaSeconds, formatEta, shortId } from '@/lib/utils';
 import type { AuthUser } from '@/types/api';
@@ -29,11 +37,12 @@ export default function App() {
   const [user, setUser] = useState<AuthUser | null>(() => {
     const token = getStoredToken();
     const stored = getStoredUser();
-    if (!token || !stored || isTokenExpiredClient(token) || stored.role !== 'admin') {
+    if (!token || !stored || isTokenExpiredClient(token)) {
       return null;
     }
     return stored;
   });
+  const [evalSandbox, setEvalSandbox] = useState<EvalSandboxSession | null>(() => getEvalSandbox());
   const [expiredMessage, setExpiredMessage] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -61,6 +70,8 @@ export default function App() {
 
   const handleSignOut = useCallback(() => {
     clearSession();
+    clearEvalSandbox();
+    setEvalSandbox(null);
     setUser(null);
     setSelectedOrderId(null);
     setAiOpen(false);
@@ -74,6 +85,33 @@ export default function App() {
     setExpiredMessage(null);
   }, []);
 
+  const handleStartEvalSandbox = useCallback(
+    (sandbox: EvalSandboxSession, firstToken: string, firstUser: AuthUser) => {
+      saveEvalSandbox(sandbox);
+      setEvalSandbox(sandbox);
+      saveSession(firstToken, firstUser);
+      setUser(firstUser);
+      setExpiredMessage(null);
+    },
+    [],
+  );
+
+  const handleSwitchEvalActor = useCallback(
+    async (actor: EvalSandboxActor) => {
+      try {
+        const profile = await api.me(actor.token);
+        saveSession(actor.token, profile);
+        setSelectedOrderId(null);
+        setAiOpen(false);
+        setOpsOpen(false);
+        setUser(profile);
+      } catch {
+        handleAuthExpired();
+      }
+    },
+    [handleAuthExpired],
+  );
+
   // Close slide-over drawers on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -86,8 +124,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const ops = useOpsStream(Boolean(user), handleAuthExpired);
-  const tracking = useOrderTracking(selectedOrderId, Boolean(user), handleAuthExpired);
+  const isAdmin = user?.role === 'admin';
+  const ops = useOpsStream(isAdmin, handleAuthExpired);
+  const tracking = useOrderTracking(selectedOrderId, isAdmin, handleAuthExpired);
   const nowMs = useNowTicker(1000);
 
   const ridersById = useMemo(
@@ -213,7 +252,49 @@ export default function App() {
   }, [ops, showToast]);
 
   if (!user) {
-    return <AdminLoginGate expiredMessage={expiredMessage} onAuthenticated={handleAuthenticated} />;
+    return (
+      <AuthGate
+        expiredMessage={expiredMessage}
+        onAuthenticated={handleAuthenticated}
+        onStartEvalSandbox={handleStartEvalSandbox}
+      />
+    );
+  }
+
+  if (user.role === 'customer') {
+    return (
+      <CustomerDashboard
+        user={user}
+        evalSandbox={evalSandbox}
+        onSwitchEvalActor={(actor) => void handleSwitchEvalActor(actor)}
+        onAuthExpired={handleAuthExpired}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  if (user.role === 'restaurant') {
+    return (
+      <RestaurantDashboard
+        user={user}
+        evalSandbox={evalSandbox}
+        onSwitchEvalActor={(actor) => void handleSwitchEvalActor(actor)}
+        onAuthExpired={handleAuthExpired}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  if (user.role === 'rider') {
+    return (
+      <RiderDashboard
+        user={user}
+        evalSandbox={evalSandbox}
+        onSwitchEvalActor={(actor) => void handleSwitchEvalActor(actor)}
+        onAuthExpired={handleAuthExpired}
+        onSignOut={handleSignOut}
+      />
+    );
   }
 
   const activeOrders = ops.metrics

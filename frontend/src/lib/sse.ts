@@ -22,7 +22,6 @@ export interface ConnectSseOptions {
  */
 export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<void> {
   let attempt = 0;
-  let lastSeenId: string | null = null;
 
   while (!opts.signal.aborted) {
     const token = getStoredToken();
@@ -35,19 +34,27 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
     opts.onStateChange(attempt === 0 ? 'connecting' : 'reconnecting');
 
     try {
+      // Backend resets SSE sequence numbers per connection and always emits an authoritative
+      // `snapshot` on connect, so reset per-connection dedup state cleanly.
+      let lastSeenId: string | null = null;
+
       const res = await fetch(`${API_BASE_URL}${opts.path}`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'text/event-stream',
-          ...(lastSeenId ? { 'Last-Event-ID': lastSeenId } : {}),
         },
         signal: opts.signal,
       });
 
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
         opts.onStateChange('disconnected');
         opts.onAuthExpired?.();
+        return;
+      }
+
+      if (res.status === 403) {
+        opts.onStateChange('disconnected');
         return;
       }
 
@@ -65,7 +72,7 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
       while (!opts.signal.aborted) {
         const { value, done } = await reader.read();
         if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
 
         let boundary = buffer.indexOf('\n\n');
         while (boundary !== -1) {
@@ -91,7 +98,8 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
           }
 
           if (dataLines.length === 0) continue;
-          if (id && id === lastSeenId) continue; // Deduplicate identical event IDs
+          // Always process authoritative snapshot frames on reconnect even if id === '1'.
+          if (event !== 'snapshot' && id && id === lastSeenId) continue;
           if (id) lastSeenId = id;
 
           const data = dataLines.join('\n');

@@ -93,6 +93,9 @@ export function DeliveryMap({
     map.on('style.load', () => {
       setStyleTick((v) => v + 1);
     });
+    map.on('dragstart', () => {
+      setFollow(false);
+    });
 
     mapRef.current = map;
     overlayRef.current = overlay;
@@ -425,6 +428,12 @@ export function DeliveryMap({
           has = true;
         }
       }
+      if (restaurants) {
+        for (const rest of restaurants) {
+          bounds.extend([rest.lng, rest.lat]);
+          has = true;
+        }
+      }
     } else {
       if (pickup) { bounds.extend([pickup.lng, pickup.lat]); has = true; }
       if (dropoff) { bounds.extend([dropoff.lng, dropoff.lat]); has = true; }
@@ -439,8 +448,11 @@ export function DeliveryMap({
 
       {hovered && (
         <div
-          className="pointer-events-none absolute z-20 rounded-md bg-white dark:bg-[#171A21] border border-[var(--border-color)] shadow-sm px-2 py-1 text-xs font-medium text-gray-900 dark:text-white"
-          style={{ left: hovered.x + 10, top: hovered.y - 28 }}
+          className="pointer-events-none absolute z-20 rounded-md bg-white dark:bg-[#171A21] border border-[var(--border-color)] shadow-sm px-2 py-1 text-xs font-medium text-gray-900 dark:text-white max-w-[220px] truncate"
+          style={{
+            left: Math.min(Math.max(8, hovered.x + 10), Math.max(8, (containerRef.current?.clientWidth ?? 400) - 200)),
+            top: Math.max(8, hovered.y - 32),
+          }}
         >
           {hovered.text}
         </div>

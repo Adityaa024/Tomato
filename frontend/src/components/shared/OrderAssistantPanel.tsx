@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -52,24 +52,42 @@ export function OrderAssistantPanel({
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const activeOrderId = selectedOrderId || orders[0]?.id || '';
+  const askAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    setResponse(null);
+    setError(null);
+    setShowAdvanced(false);
+    setLoading(false);
+    return () => {
+      askAbortRef.current?.abort();
+    };
+  }, [activeOrderId]);
 
   async function ask(text: string) {
     if (!activeOrderId || !text.trim()) return;
+    askAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    askAbortRef.current = ctrl;
     setLoading(true);
     setError(null);
     setShowAdvanced(false);
     try {
-      const res = await api.askSupport(activeOrderId, text.trim());
+      const res = await api.askSupport(activeOrderId, text.trim(), ctrl.signal);
+      if (ctrl.signal.aborted) return;
       setResponse(res);
       setQuestion('');
     } catch (err) {
+      if (ctrl.signal.aborted) return;
       setError(
         err instanceof ApiError
-          ? friendlyErrorMessage(err.code, err.message)
+          ? friendlyErrorMessage(err.code, err.message, err.details)
           : 'Could not reach the Order Assistant right now.',
       );
     } finally {
-      setLoading(false);
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }
 
@@ -131,6 +149,8 @@ export function OrderAssistantPanel({
       <form onSubmit={handleSubmit} className="flex items-center gap-2">
         <input
           type="text"
+          aria-label="Ask a question about your order"
+          maxLength={500}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask a question about your order…"

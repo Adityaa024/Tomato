@@ -60,18 +60,22 @@ class SseHub {
       // After a Pub/Sub disconnect/reconnect, re-subscribe active channels and trigger snapshot resync.
       const activeChannels = Array.from(this.channels.keys());
       if (activeChannels.length > 0) {
-        void sub.subscribe(...activeChannels).catch((err) => {
-          logger.warn({ err }, 'Failed to resubscribe SSE channels after reconnect');
-        });
-        for (const bucket of this.channels.values()) {
-          for (const resync of bucket.resyncListeners) {
-            try {
-              resync();
-            } catch {
-              // ignore individual client errors
+        void sub
+          .subscribe(...activeChannels)
+          .then(() => {
+            for (const bucket of this.channels.values()) {
+              for (const resync of bucket.resyncListeners) {
+                try {
+                  resync();
+                } catch {
+                  // ignore individual client errors
+                }
+              }
             }
-          }
-        }
+          })
+          .catch((err) => {
+            logger.warn({ err }, 'Failed to resubscribe SSE channels after reconnect');
+          });
       }
     });
 

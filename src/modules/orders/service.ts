@@ -178,6 +178,13 @@ export async function createOrder(params: {
     throw Errors.unauthorized('USER_NOT_FOUND', 'Authenticated user does not exist');
   }
 
+  if (input.delivery === undefined && (input.delivery_lat === undefined) !== (input.delivery_lng === undefined)) {
+    throw Errors.unprocessable(
+      'INVALID_DELIVERY_COORDS',
+      'Both delivery_lat and delivery_lng must be provided together',
+    );
+  }
+
   const deliveryLat =
     input.delivery?.lat ?? input.delivery_lat ?? customer.defaultLat ?? restaurant.lat;
   const deliveryLng =

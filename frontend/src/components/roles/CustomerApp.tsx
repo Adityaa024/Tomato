@@ -105,13 +105,13 @@ export function CustomerApp({
         setSelectedOrderId(ordRes.orders[0]!.id);
       }
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      if (err instanceof ApiError && err.status === 401) {
         onAuthExpired();
         return;
       }
       setNotice({
         tone: 'err',
-        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message) : 'Unable to load orders.',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Unable to load orders.',
       });
     } finally {
       setLoading(false);
@@ -234,6 +234,7 @@ export function CustomerApp({
   }
 
   async function handleCancel(orderId: string) {
+    if (!window.confirm(`Cancel ${friendlyOrderRef(orderId)}?`)) return;
     setBusy(`cancel-${orderId}`);
     setNotice(null);
     try {
@@ -262,13 +263,14 @@ export function CustomerApp({
     tab === 'orders' ? 'My Orders' : tab === 'track' ? 'Track Order' : tab === 'help' ? 'Help & Support' : 'Profile';
 
   const snap = tracking.snapshot;
-  const activeOrder = snap && selectedOrder?.id === snap.order_id
+  const currentSnap = snap && selectedOrder?.id === snap.order_id ? snap : null;
+  const activeOrder = currentSnap
     ? {
-        ...selectedOrder,
-        status: snap.status,
-        payment_status: snap.payment_status,
-        dispatch_status: snap.dispatch_status,
-        assigned_rider_id: snap.assigned_rider_id,
+        ...selectedOrder!,
+        status: currentSnap.status,
+        payment_status: currentSnap.payment_status,
+        dispatch_status: currentSnap.dispatch_status,
+        assigned_rider_id: currentSnap.assigned_rider_id,
       }
     : selectedOrder;
   const stepIndex = activeOrder ? ORDER_LIFECYCLE_STEPS.indexOf(activeOrder.status) : -1;
@@ -551,7 +553,7 @@ export function CustomerApp({
                         </Button>
                       )}
 
-                      {['PLACED', 'ACCEPTED', 'READY'].includes(order.status) && (
+                      {order.status === 'PLACED' && (
                         <Button
                           size="sm"
                           variant="danger"
@@ -617,7 +619,10 @@ export function CustomerApp({
                       onClick={() => void handleConfirmPayment(activeOrder.id)}
                       className="w-full"
                     >
-                      <CreditCard className="h-3.5 w-3.5" /> Confirm Payment ({friendlyCurrency(activeOrder.total, activeOrder.currency)})
+                      <CreditCard className="h-3.5 w-3.5" />{' '}
+                      {busy === `pay-${activeOrder.id}`
+                        ? 'Confirming…'
+                        : `Confirm Payment (${friendlyCurrency(activeOrder.total, activeOrder.currency)})`}
                     </Button>
                   </div>
                 )}
@@ -629,17 +634,23 @@ export function CustomerApp({
                       <Clock className="h-3 w-3" /> Estimated arrival
                     </p>
                     <p className="text-lg font-bold text-gray-900 dark:text-white font-tabular mt-0.5">
-                      {friendlyEtaText(snap?.eta.eta_seconds, activeOrder.status)}
+                      {friendlyEtaText(currentSnap?.eta.eta_seconds, activeOrder.status)}
                     </p>
                   </div>
                   <div className="rounded-xl bg-[var(--bg-muted)] p-3">
                     <p className="text-[11px] text-gray-500 dark:text-gray-400">Delivery partner</p>
                     <p className="text-sm font-semibold text-gray-900 dark:text-white mt-1 truncate">
-                      {snap?.assigned_rider_id ? friendlyPartnerRef(snap.assigned_rider_id) : 'Assigning soon'}
+                      {activeOrder.status === 'DELIVERED'
+                        ? 'Delivered'
+                        : activeOrder.status === 'CANCELLED'
+                          ? 'Cancelled'
+                          : activeOrder.assigned_rider_id
+                            ? friendlyPartnerRef(activeOrder.assigned_rider_id)
+                            : 'Assigning soon'}
                     </p>
                     <p className="text-[10px] text-gray-500 dark:text-gray-400">
-                      {snap?.rider_location
-                        ? snap.rider_location.is_online
+                      {currentSnap?.rider_location
+                        ? currentSnap.rider_location.is_online
                           ? 'Live location active'
                           : 'Signal paused (>1m)'
                         : friendlyDispatch(activeOrder.dispatch_status)}
@@ -690,8 +701,13 @@ export function CustomerApp({
                   <Button size="sm" variant="outline" className="flex-1" onClick={() => setTab('help')}>
                     <HelpCircle className="h-3.5 w-3.5" /> Need Help?
                   </Button>
-                  {['PLACED', 'ACCEPTED', 'READY'].includes(activeOrder.status) && (
-                    <Button size="sm" variant="danger" onClick={() => void handleCancel(activeOrder.id)}>
+                  {activeOrder.status === 'PLACED' && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy !== null}
+                      onClick={() => void handleCancel(activeOrder.id)}
+                    >
                       Cancel
                     </Button>
                   )}
@@ -706,15 +722,15 @@ export function CustomerApp({
                   pickup={activeOrder.pickup}
                   dropoff={{ lat: activeOrder.delivery.lat, lng: activeOrder.delivery.lng }}
                   riderLocation={
-                    snap?.rider_location
+                    currentSnap?.rider_location
                       ? {
-                          lat: snap.rider_location.lat,
-                          lng: snap.rider_location.lng,
-                          isOnline: snap.rider_location.is_online,
+                          lat: currentSnap.rider_location.lat,
+                          lng: currentSnap.rider_location.lng,
+                          isOnline: currentSnap.rider_location.is_online,
                         }
                       : null
                   }
-                  routeStops={snap?.route_stops}
+                  routeStops={currentSnap?.route_stops}
                   searching={activeOrder.status === 'READY' && !activeOrder.assigned_rider_id}
                   showFollowButton
                 />

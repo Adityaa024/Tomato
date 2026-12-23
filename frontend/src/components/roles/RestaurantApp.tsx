@@ -61,13 +61,13 @@ export function RestaurantApp({
       const res = await api.listMyOrders(80);
       setOrders(res.orders);
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      if (err instanceof ApiError && err.status === 401) {
         onAuthExpired();
         return;
       }
       setNotice({
         tone: 'err',
-        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message) : 'Failed to load orders.',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Failed to load orders.',
       });
     } finally {
       setLoading(false);
@@ -83,6 +83,7 @@ export function RestaurantApp({
   }, [loadOrders]);
 
   async function moveOrder(orderId: string, status: OrderStatus) {
+    if (status === 'CANCELLED' && !window.confirm(`Cancel ${friendlyOrderRef(orderId)}?`)) return;
     setBusyId(orderId);
     setNotice(null);
     try {

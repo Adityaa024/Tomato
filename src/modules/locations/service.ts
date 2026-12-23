@@ -89,6 +89,16 @@ export async function recordRiderLocation(params: {
     }
   } else if (claims.role !== 'admin') {
     throw Errors.forbidden('FORBIDDEN_ROLE', 'Only riders or admins can update rider locations');
+  } else {
+    const db = getDb();
+    const [exists] = await db
+      .select({ id: riders.id })
+      .from(riders)
+      .where(eq(riders.id, riderId))
+      .limit(1);
+    if (!exists) {
+      throw Errors.notFound('RIDER_NOT_FOUND', `Rider ${riderId} not found`);
+    }
   }
 
   const offlineMs = env.RIDER_OFFLINE_SECONDS * 1000;

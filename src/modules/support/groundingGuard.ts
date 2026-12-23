@@ -89,6 +89,14 @@ export function verifyGroundedAnswer(
   ) {
     return { grounded: false, reason: 'Model claimed order is accepted/preparing while payment is pending' };
   }
+  if (
+    (status === 'PLACED' || status === 'ACCEPTED') &&
+    /(?<!\bnot\s)(?<!\bnot\syet\s)(?<!\bisn't\s)(?<!\buntil\sit\sis\s)(?<!\bonce\sit\sis\s)(?<!\bwhen\sit\sis\s)\b(?:order is ready|food is ready|ready for pickup)\b/.test(
+      lower,
+    )
+  ) {
+    return { grounded: false, reason: `Model claimed order is READY while actual status is ${status}` };
+  }
 
   // 2. Payment status contradictions
   if (
@@ -112,7 +120,7 @@ export function verifyGroundedAnswer(
   }
 
   // 4. Invented ETA when unavailable
-  const etaMinuteMatch = /\b(?:eta|arriving in|arrive in|delivery in|about|around)\s+(\d{1,3})\s*(?:min|mins|minute|minutes)\b/.exec(
+  const etaMinuteMatch = /\b(?:eta|arriving in|arrive in|delivery in|about|around|in)\s+(\d{1,3})\s*(?:min|mins|minute|minutes)\b/.exec(
     lower,
   );
   if (etaMinuteMatch) {
@@ -130,6 +138,11 @@ export function verifyGroundedAnswer(
         reason: `Model claimed ETA ${claimedMinutes}m contradicts actual ETA ${actualMinutes}m`,
       };
     }
+  } else if (facts.eta.eta_seconds === null && /\b(half an hour|an hour)\b/.test(lower)) {
+    return {
+      grounded: false,
+      reason: `Model invented a qualitative ETA when actual ETA is unavailable (${facts.eta.eta_status})`,
+    };
   }
 
   // 5. Invented GPS coordinates when no rider location exists
@@ -139,7 +152,7 @@ export function verifyGroundedAnswer(
   }
 
   // 6. Secret/internal leakage sanity check
-  if (/whsec_[a-z0-9_]+|bearer\s+[a-z0-9._-]{20,}/i.test(text)) {
+  if (/whsec_[a-z0-9_]+|bearer\s+[a-z0-9._-]{20,}|AIza[0-9A-Za-z_-]{20,}|postgres(?:ql)?:\/\/\S+/i.test(text)) {
     return { grounded: false, reason: 'Model response contained sensitive credential pattern' };
   }
 

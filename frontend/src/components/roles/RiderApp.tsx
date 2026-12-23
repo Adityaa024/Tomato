@@ -72,7 +72,18 @@ export function RiderApp({
   );
   const demoPosRef = useRef(demoPos);
   demoPosRef.current = demoPos;
+  const locInFlightRef = useRef(false);
+  const locGenRef = useRef(0);
+  const mountedRef = useRef(true);
   const nowMs = useNowTicker(1000);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      locGenRef.current += 1;
+    };
+  }, []);
 
   const loadAll = useCallback(async () => {
     if (!riderId) return;
@@ -82,16 +93,24 @@ export function RiderApp({
         api.getRiderOffers(riderId),
         api.listMyOrders(50),
       ]);
+      if (!mountedRef.current) return;
       setSummary(sumRes);
       setOffers(offRes.offers);
       setOrders(ordRes.orders);
-      if (sumRes.location) {
+      // Do not snap simulated demo position backward while a newer local broadcast is active.
+      if (sumRes.location && !locInFlightRef.current) {
         setDemoPos({ lat: sumRes.location.lat, lng: sumRes.location.lng });
       }
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      if (!mountedRef.current) return;
+      if (err instanceof ApiError && err.status === 401) {
         onAuthExpired();
+        return;
       }
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not refresh delivery status.',
+      });
     }
   }, [riderId, onAuthExpired]);
 
@@ -104,24 +123,36 @@ export function RiderApp({
   }, [loadAll]);
 
   const sendLocation = useCallback(async () => {
-    if (!riderId) return;
+    if (!riderId || locInFlightRef.current) return;
+    const gen = ++locGenRef.current;
+    locInFlightRef.current = true;
     if (locationMode === 'gps' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
+          if (!mountedRef.current || gen !== locGenRef.current) {
+            locInFlightRef.current = false;
+            return;
+          }
           try {
             await api.updateRiderLocation(riderId, {
               lat: Number(pos.coords.latitude.toFixed(6)),
               lng: Number(pos.coords.longitude.toFixed(6)),
             });
-            void loadAll();
+            if (mountedRef.current && gen === locGenRef.current) void loadAll();
           } catch (err) {
-            setNotice({
-              tone: 'err',
-              text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message) : 'Location update failed.',
-            });
+            if (mountedRef.current && gen === locGenRef.current) {
+              setNotice({
+                tone: 'err',
+                text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Location update failed.',
+              });
+            }
+          } finally {
+            locInFlightRef.current = false;
           }
         },
         () => {
+          locInFlightRef.current = false;
+          if (!mountedRef.current || gen !== locGenRef.current) return;
           setNotice({
             tone: 'err',
             text: 'Location permission denied. Switch to Demo Location (Simulated) to continue testing.',
@@ -138,20 +169,30 @@ export function RiderApp({
     setDemoPos({ lat: nextLat, lng: nextLng });
     try {
       await api.updateRiderLocation(riderId, { lat: nextLat, lng: nextLng });
-      void loadAll();
+      if (mountedRef.current && gen === locGenRef.current) void loadAll();
     } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message) : 'Could not update location.',
-      });
+      if (mountedRef.current && gen === locGenRef.current) {
+        setNotice({
+          tone: 'err',
+          text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not update location.',
+        });
+      }
+    } finally {
+      locInFlightRef.current = false;
     }
   }, [riderId, locationMode, loadAll]);
 
   useEffect(() => {
+    locGenRef.current += 1;
+    locInFlightRef.current = false;
     if (!isBroadcasting) return;
     void sendLocation();
     const id = window.setInterval(() => void sendLocation(), 5000);
-    return () => window.clearInterval(id);
+    return () => {
+      locGenRef.current += 1;
+      locInFlightRef.current = false;
+      window.clearInterval(id);
+    };
   }, [isBroadcasting, sendLocation]);
 
   async function handleAccept(offerId: string) {
@@ -259,7 +300,13 @@ export function RiderApp({
             currentRole="rider"
             sandbox={evalSandbox}
             onSwitch={onSwitchEvalActor}
-            activeStepIndex={activeDeliveries.length > 0 && offers.length === 0 ? 5 : 3}
+            activeStepIndex={
+              activeDeliveries.length > 0 && offers.length === 0
+                ? 4
+                : offers.length > 0
+                  ? 3
+                  : 0
+            }
           />
         ) : undefined
       }
@@ -287,14 +334,24 @@ export function RiderApp({
             <section className="surface-card p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <Badge variant={summary?.is_online ? 'emerald' : isBroadcasting ? 'amber' : 'neutral'}>
+                  <Badge variant={isBroadcasting && summary?.is_online ? 'emerald' : isBroadcasting ? 'amber' : summary?.is_online ? 'amber' : 'neutral'}>
                     <span
                       className={cn(
                         'h-2 w-2 rounded-full',
-                        summary?.is_online ? 'bg-emerald-500' : isBroadcasting ? 'bg-amber-500' : 'bg-gray-400',
+                        isBroadcasting && summary?.is_online
+                          ? 'bg-emerald-500'
+                          : isBroadcasting || summary?.is_online
+                            ? 'bg-amber-500'
+                            : 'bg-gray-400',
                       )}
                     />
-                    {summary?.is_online ? 'Online & Ready' : isBroadcasting ? 'Going online…' : 'Offline'}
+                    {isBroadcasting && summary?.is_online
+                      ? 'Online & Ready'
+                      : isBroadcasting
+                        ? 'Going online…'
+                        : summary?.is_online
+                          ? 'Pausing (offline soon)'
+                          : 'Offline'}
                   </Badge>
                   <h2 className="text-lg font-bold text-gray-900 dark:text-white pt-1">
                     {summary?.is_online

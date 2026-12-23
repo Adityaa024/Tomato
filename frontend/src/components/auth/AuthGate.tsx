@@ -48,11 +48,26 @@ export function AuthGate({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    api
-      .ready(ctrl.signal)
-      .then((r) => setServiceReady(r.checks.postgres && r.checks.valkey ? 'online' : 'starting'))
-      .catch(() => setServiceReady('starting'));
-    return () => ctrl.abort();
+    let timer: number | undefined;
+    const check = () => {
+      api
+        .ready(ctrl.signal)
+        .then((r) => {
+          setServiceReady(r.checks.postgres && r.checks.valkey && r.checks.worker ? 'online' : 'starting');
+          if (!(r.checks.postgres && r.checks.valkey && r.checks.worker)) {
+            timer = window.setTimeout(check, 5000);
+          }
+        })
+        .catch(() => {
+          setServiceReady('starting');
+          if (!ctrl.signal.aborted) timer = window.setTimeout(check, 5000);
+        });
+    };
+    check();
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      ctrl.abort();
+    };
   }, []);
 
   async function handleSignIn(e: React.FormEvent) {
@@ -65,7 +80,7 @@ export function AuthGate({
     } catch (err) {
       setError(
         err instanceof ApiError
-          ? friendlyErrorMessage(err.code, err.message)
+          ? friendlyErrorMessage(err.code, err.message, err.details)
           : 'Could not reach Tomato right now. Please wait a moment and try again.',
       );
     } finally {

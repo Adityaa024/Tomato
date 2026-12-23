@@ -60,21 +60,27 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
 
   const syncInFlightRef = useRef(false);
   const debouncedSyncRef = useRef<number | null>(null);
+  const rateLimitedUntilRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
   const appendRiderTrails = useCallback((nextRiders: AdminRider[]) => {
     const now = Date.now();
+    const onlineIds = new Set(nextRiders.filter((r) => r.is_online && r.location).map((r) => r.id));
     setRiderTrails((prev) => {
-      const copy = { ...prev };
+      const copy: Record<string, RiderTrailSample[]> = {};
       for (const r of nextRiders) {
         if (!r.location || !r.is_online) continue;
-        const arr = copy[r.id] ? [...copy[r.id]!] : [];
+        const arr = prev[r.id] ? [...prev[r.id]!] : [];
         const last = arr[arr.length - 1];
         if (!last || last.lat !== r.location.lat || last.lng !== r.location.lng) {
           arr.push({ lng: r.location.lng, lat: r.location.lat, ts: now });
           if (arr.length > MAX_TRAIL_POINTS) arr.shift();
-          copy[r.id] = arr;
         }
+        copy[r.id] = arr;
+      }
+      // Keep only online riders so memory stays bounded.
+      for (const id of Object.keys(copy)) {
+        if (!onlineIds.has(id)) delete copy[id];
       }
       return copy;
     });
@@ -92,7 +98,7 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
 
   const refreshNow = useCallback(async () => {
     if (!enabled || syncInFlightRef.current) return;
-    if (rateLimitedUntil && Date.now() < rateLimitedUntil) return;
+    if (rateLimitedUntilRef.current && Date.now() < rateLimitedUntilRef.current) return;
 
     syncInFlightRef.current = true;
     try {
@@ -112,18 +118,26 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
       setRiders(ridRes.riders);
       appendRiderTrails(ridRes.riders);
       setLastSyncedAt(new Date().toISOString());
+      rateLimitedUntilRef.current = null;
+      setRateLimitedUntil(null);
       setError(null);
       setIsColdStart(false);
     } catch (err) {
       if (!mountedRef.current) return;
       if (err instanceof ApiError) {
-        if (err.status === 401 || err.status === 403) {
+        if (err.status === 401) {
           onAuthExpired();
+          return;
+        }
+        if (err.status === 403) {
+          setError('Access denied: administrator permissions are required.');
           return;
         }
         if (err.status === 429) {
           const waitSec = err.retryAfterSec ?? 10;
-          setRateLimitedUntil(Date.now() + waitSec * 1000);
+          const until = Date.now() + waitSec * 1000;
+          rateLimitedUntilRef.current = until;
+          setRateLimitedUntil(until);
           setError(`Rate limited (HTTP 429). Retrying automatically in ${waitSec}s.`);
           return;
         }
@@ -135,7 +149,7 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
       syncInFlightRef.current = false;
       if (mountedRef.current) setIsLoading(false);
     }
-  }, [enabled, rateLimitedUntil, appendRiderTrails, onAuthExpired]);
+  }, [enabled, appendRiderTrails, onAuthExpired]);
 
   const scheduleRefresh = useCallback(
     (delayMs = 800) => {
@@ -233,8 +247,17 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
       }
     }, FALLBACK_SYNC_MS);
 
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshNow();
+        void refreshSimStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       mountedRef.current = false;
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearTimeout(coldTimer);
       window.clearInterval(pollTimer);
       if (debouncedSyncRef.current !== null) {

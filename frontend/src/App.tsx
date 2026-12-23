@@ -1,11 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AuthGate } from '@/components/auth/AuthGate';
 import { AdminApp } from '@/components/roles/AdminApp';
 import { CustomerApp } from '@/components/roles/CustomerApp';
 import { RestaurantApp } from '@/components/roles/RestaurantApp';
 import { RiderApp } from '@/components/roles/RiderApp';
 import { useTheme } from '@/hooks/useTheme';
-import { api } from '@/lib/api';
+import { api, setAuthExpiredHandler } from '@/lib/api';
 import {
   clearEvalSandbox,
   clearSession,
@@ -31,13 +31,25 @@ export default function App() {
     return stored;
   });
   const [evalSandbox, setEvalSandbox] = useState<EvalSandboxSession | null>(() => getEvalSandbox());
-  const [expiredMessage, setExpiredMessage] = useState<string | null>(null);
+  const [expiredMessage, setExpiredMessage] = useState<string | null>(() => {
+    const token = getStoredToken();
+    if (token && isTokenExpiredClient(token)) {
+      clearSession();
+      return 'Your session expired. Please sign in again.';
+    }
+    return null;
+  });
 
   const handleAuthExpired = useCallback(() => {
     clearSession();
     setUser(null);
     setExpiredMessage('Your session expired. Please sign in again.');
   }, []);
+
+  useEffect(() => {
+    setAuthExpiredHandler(handleAuthExpired);
+    return () => setAuthExpiredHandler(null);
+  }, [handleAuthExpired]);
 
   const handleSignOut = useCallback(() => {
     clearSession();
@@ -92,6 +104,7 @@ export default function App() {
   if (user.role === 'customer') {
     return (
       <CustomerApp
+        key={user.id}
         user={user}
         dark={dark}
         onToggleTheme={toggleTheme}
@@ -106,6 +119,7 @@ export default function App() {
   if (user.role === 'restaurant') {
     return (
       <RestaurantApp
+        key={user.id}
         user={user}
         dark={dark}
         onToggleTheme={toggleTheme}
@@ -120,6 +134,7 @@ export default function App() {
   if (user.role === 'rider') {
     return (
       <RiderApp
+        key={user.id}
         user={user}
         dark={dark}
         onToggleTheme={toggleTheme}
@@ -133,6 +148,7 @@ export default function App() {
 
   return (
     <AdminApp
+      key={user.id}
       user={user}
       dark={dark}
       onToggleTheme={toggleTheme}

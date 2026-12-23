@@ -227,7 +227,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
       };
 
       const emitSnapshot = async () => {
-        const snap = await buildTrackingSnapshot(orderId);
+        const snap = await buildTrackingSnapshot(orderId, streamAuth.claims.role);
         if (!snap || closed) return;
 
         lastVersion = Math.max(lastVersion, snap.version);
@@ -313,7 +313,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
           if (evtVersion !== null && evtVersion < lastVersion) return;
 
           // Reconcile full authoritative state so assignment/rider/ETA stay 100% consistent.
-          const snap = await buildTrackingSnapshot(orderId);
+          const snap = await buildTrackingSnapshot(orderId, streamAuth.claims.role);
           if (!snap || closed) return;
           if (snap.version < lastVersion) return;
 

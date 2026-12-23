@@ -15,20 +15,37 @@ import type {
 } from '@/types/api';
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'https://tomato-live-ic3o.onrender.com'
+  import.meta.env.VITE_API_BASE_URL !== undefined && import.meta.env.VITE_API_BASE_URL !== ''
+    ? import.meta.env.VITE_API_BASE_URL
+    : import.meta.env.DEV
+      ? 'http://localhost:3000'
+      : ''
 ).replace(/\/$/, '');
+
+let globalAuthExpiredHandler: (() => void) | null = null;
+export function setAuthExpiredHandler(fn: (() => void) | null): void {
+  globalAuthExpiredHandler = fn;
+}
 
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code: string;
   public readonly retryAfterSec?: number;
+  public readonly details?: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string, retryAfterSec?: number) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryAfterSec?: number,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.retryAfterSec = retryAfterSec;
+    this.details = details;
   }
 }
 
@@ -60,6 +77,7 @@ async function apiRequest<T>(path: string, opts: RequestOptions & { headers?: Re
 
   if (res.status === 401 && opts.auth !== false) {
     clearSession();
+    globalAuthExpiredHandler?.();
   }
 
   const text = await res.text();
@@ -73,14 +91,19 @@ async function apiRequest<T>(path: string, opts: RequestOptions & { headers?: Re
   }
 
   if (!res.ok) {
-    const errObj = json?.error as { code?: string; message?: string } | undefined;
+    const errObj = json?.error as {
+      code?: string;
+      message?: string;
+      details?: Record<string, unknown>;
+    } | undefined;
     const retryHeader = res.headers.get('retry-after');
     const retryAfterSec = retryHeader ? Number(retryHeader) : undefined;
     throw new ApiError(
       res.status,
       errObj?.code ?? `HTTP_${res.status}`,
-      errObj?.message ?? res.statusText ?? 'Request failed',
+      errObj?.message || res.statusText || `Request failed (HTTP ${res.status})`,
       Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
+      errObj?.details,
     );
   }
 
@@ -150,7 +173,7 @@ export const api = {
       note?: string;
     },
   ) =>
-    apiRequest<ActorOrder>('/api/orders', {
+    apiRequest<Partial<ActorOrder> & { id: string; status: OrderStatus; total: number }>('/api/orders', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: payload,
@@ -191,13 +214,19 @@ export const api = {
     apiRequest<{ offers: RiderOfferItem[] }>(`/api/riders/${riderId}/offers`, { signal }),
 
   acceptRiderOffer: (riderId: string, offerId: string) =>
-    apiRequest<{ offer_id: string; order_id: string; assignment_id: string; status: string }>(
-      `/api/riders/${riderId}/offers/${offerId}/accept`,
-      { method: 'POST' },
-    ),
+    apiRequest<{
+      offer_id: string;
+      order_id: string;
+      assignment_id: string;
+      rider_id: string;
+      order_status: OrderStatus;
+      dispatch_status: string;
+      batch_id?: string | null;
+      accepted_at: string;
+    }>(`/api/riders/${riderId}/offers/${offerId}/accept`, { method: 'POST' }),
 
   declineRiderOffer: (riderId: string, offerId: string) =>
-    apiRequest<{ offer_id: string; order_id: string; state: string }>(
+    apiRequest<{ offer_id: string; order_id: string; rider_id: string; offer_state: string }>(
       `/api/riders/${riderId}/offers/${offerId}/decline`,
       { method: 'POST' },
     ),

@@ -188,7 +188,7 @@ export function AdminApp({
     const q = orderSearch.trim().toLowerCase();
     return ops.orders.filter((o) => {
       if (orderFilter === 'active' && ['DELIVERED', 'CANCELLED'].includes(o.status)) return false;
-      if (orderFilter === 'delayed' && (o.delay_reason.code === 'ON_TIME' || o.delay_reason.code === 'UNKNOWN')) return false;
+      if (orderFilter === 'delayed' && (o.delay_reason.code === 'ON_TIME' || o.delay_reason.code === 'UNKNOWN' || o.delay_reason.code === 'ORDER_CANCELLED')) return false;
       if (orderFilter === 'offers' && !o.pending_offer) return false;
       if (
         ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED'].includes(orderFilter) &&
@@ -201,6 +201,7 @@ export function AdminApp({
         o.id.toLowerCase().includes(q) ||
         friendlyOrderRef(o.id).toLowerCase().includes(q) ||
         o.restaurant_name.toLowerCase().includes(q) ||
+        friendlyDisplayName(o.restaurant_name).toLowerCase().includes(q) ||
         (o.assigned_rider_id ?? '').toLowerCase().includes(q)
       );
     });
@@ -820,7 +821,7 @@ export function AdminApp({
 
       {/* TAB 3: LIVE MAP (Full-bleed Fleet Map + Floating Selected Order Card) */}
       {tab === 'map' && (
-        <div className="relative h-[calc(100vh-3.5rem)] lg:h-[calc(100vh-4rem)] w-full p-2 sm:p-3">
+        <div className="relative h-[calc(100vh-8rem)] lg:h-[calc(100vh-4.5rem)] min-h-[420px] w-full p-2 sm:p-3">
           <DeliveryMap
             dark={dark}
             className="h-full w-full"
@@ -832,9 +833,14 @@ export function AdminApp({
             selectedOrderId={selectedOrderId}
           />
 
-          {/* Compact Selected Order Card */}
-          <div className="absolute top-5 right-5 z-10 w-[calc(100%-2.5rem)] max-w-xs space-y-2">
-            {selectedOrder ? (
+          {/* Compact Selected Order Card — positioned top-left clear of MapLibre top-right zoom controls */}
+          <div className="absolute top-14 left-5 z-10 w-[calc(100%-2.5rem)] max-w-xs space-y-2">
+            {selectedOrder ? (() => {
+              const mapSnap = tracking.snapshot?.order_id === selectedOrder.id ? tracking.snapshot : null;
+              const liveStatus = mapSnap?.status ?? selectedOrder.status;
+              const livePay = mapSnap?.payment_status ?? selectedOrder.payment_status;
+              const liveRider = mapSnap ? mapSnap.assigned_rider_id : selectedOrder.assigned_rider_id;
+              return (
               <div className="surface-card p-4 shadow-md space-y-3 bg-white/96 dark:bg-[#171A21]/96 backdrop-blur">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -854,11 +860,11 @@ export function AdminApp({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={statusBadgeVariant(tracking.snapshot?.status ?? selectedOrder.status)}>
-                    {friendlyStatus(tracking.snapshot?.status ?? selectedOrder.status)}
+                  <Badge variant={statusBadgeVariant(liveStatus)}>
+                    {friendlyStatus(liveStatus)}
                   </Badge>
-                  <Badge variant={selectedOrder.payment_status === 'SUCCEEDED' ? 'emerald' : 'amber'}>
-                    {friendlyPayment(selectedOrder.payment_status)}
+                  <Badge variant={livePay === 'SUCCEEDED' ? 'emerald' : 'amber'}>
+                    {friendlyPayment(livePay)}
                   </Badge>
                 </div>
 
@@ -866,18 +872,13 @@ export function AdminApp({
                   <div className="rounded-lg bg-[var(--bg-muted)] p-2">
                     <span className="text-[10px] text-gray-500 block">Estimated arrival</span>
                     <span className="font-semibold text-gray-900 dark:text-white font-tabular">
-                      {friendlyEtaText(
-                        tracking.snapshot?.eta.eta_seconds,
-                        tracking.snapshot?.status ?? selectedOrder.status,
-                      )}
+                      {friendlyEtaText(mapSnap?.eta.eta_seconds, liveStatus)}
                     </span>
                   </div>
                   <div className="rounded-lg bg-[var(--bg-muted)] p-2">
                     <span className="text-[10px] text-gray-500 block">Partner</span>
                     <span className="font-semibold text-gray-900 dark:text-white truncate block">
-                      {selectedOrder.assigned_rider_id
-                        ? friendlyPartnerRef(selectedOrder.assigned_rider_id)
-                        : 'Assigning…'}
+                      {liveRider ? friendlyPartnerRef(liveRider) : 'Assigning…'}
                     </span>
                   </div>
                 </div>
@@ -902,7 +903,8 @@ export function AdminApp({
                   )}
                 </div>
               </div>
-            ) : (
+              );
+            })() : (
               <div className="hidden sm:block surface-card p-3.5 shadow-sm bg-white/95 dark:bg-[#171A21]/95 backdrop-blur space-y-2">
                 <p className="text-xs font-semibold text-gray-900 dark:text-white">Fleet Snapshot</p>
                 <p className="text-[11px] text-gray-500">
@@ -1246,7 +1248,7 @@ export function AdminApp({
 
       {/* Slide-Over Order Assistant Drawer */}
       {assistantOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Order Assistant">
           <div
             className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
             onClick={() => setAssistantOpen(false)}

@@ -54,6 +54,13 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
 
+      if ((near_lat === undefined) !== (near_lng === undefined)) {
+        throw Errors.unprocessable(
+          'INVALID_GEO_FILTER',
+          'Both near_lat and near_lng must be provided together',
+        );
+      }
+
       const rows = await db
         .select({
           id: restaurants.id,
@@ -175,7 +182,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: authenticateRequest,
       config: {
-        rateLimit: { max: 120, timeWindow: '1 minute' },
+        rateLimit: { max: 300, timeWindow: '1 minute' },
       },
       schema: {
         tags: ['Orders'],

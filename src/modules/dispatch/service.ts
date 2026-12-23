@@ -219,13 +219,16 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
         };
       });
 
-    // B2 Surge tie-breaker: ONLY among riders within 150m of each other, prefer more free slots.
-    // Outside 150m, mandatory nearest-eligible-rider ordering always wins.
+    // B2 Surge tie-breaker: strict weak ordering by 150m proximity bucket.
+    // Within the same 150m bucket, prefer more free capacity slots; otherwise
+    // preserve ascending distance ordering. Bucketed comparison is strictly transitive.
     if (env.ENABLE_SURGE && orderedEligible.length > 1) {
+      const BUCKET_KM = 0.15;
       orderedEligible = [...orderedEligible].sort((a, b) => {
-        if (Math.abs(a.distanceKm - b.distanceKm) <= 0.15) {
-          if (b.freeSlots !== a.freeSlots) return b.freeSlots - a.freeSlots;
-        }
+        const ba = Math.floor(a.distanceKm / BUCKET_KM);
+        const bb = Math.floor(b.distanceKm / BUCKET_KM);
+        if (ba !== bb) return ba - bb;
+        if (b.freeSlots !== a.freeSlots) return b.freeSlots - a.freeSlots;
         return a.distanceKm - b.distanceKm;
       });
     }
@@ -645,7 +648,10 @@ export async function acceptOffer(params: {
       }
     } catch (err) {
       logger.warn({ err, riderId }, 'Could not verify rider heartbeat in Valkey during accept');
-      riderIsFresh = false;
+      throw Errors.serviceUnavailable(
+        'LOCATION_STORE_UNAVAILABLE',
+        'Location store is temporarily unavailable; please retry accepting this offer',
+      );
     }
   }
 

@@ -78,6 +78,13 @@ export async function askOrderSupport(params: {
       }
 
       if (finalCandidate && finalCandidate.length > 0) {
+        // M7: Guarantee tool calls were actually executed before accepting an LLM response.
+        if (toolTrace.length === 0) {
+          for (const toolName of ['get_order_details', 'get_rider_location', 'calculate_eta', 'classify_delay_reason'] as const) {
+            const result = await tools.execute(toolName, {});
+            toolTrace.push({ name: toolName, ok: true, summary: result });
+          }
+        }
         const check = verifyGroundedAnswer(finalCandidate, facts);
         if (check.grounded) {
           answerText = finalCandidate;

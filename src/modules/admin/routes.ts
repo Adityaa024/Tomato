@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod/v4';
@@ -40,8 +41,10 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const env = getEnv();
       if (env.METRICS_TOKEN && env.METRICS_TOKEN.trim().length > 0) {
-        const auth = req.headers.authorization;
-        if (auth !== `Bearer ${env.METRICS_TOKEN.trim()}`) {
+        const expected = Buffer.from(`Bearer ${env.METRICS_TOKEN.trim()}`);
+        const provided = Buffer.from(typeof req.headers.authorization === 'string' ? req.headers.authorization : '');
+        const match = expected.length === provided.length && timingSafeEqual(expected, provided);
+        if (!match) {
           throw Errors.unauthorized('INVALID_METRICS_TOKEN', 'Valid metrics bearer token required');
         }
       }
@@ -300,8 +303,22 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       let closed = false;
       let seq = 0;
 
+      const expEpochSec =
+        req.auth && 'exp' in req.auth && typeof (req.auth as { exp?: unknown }).exp === 'number'
+          ? (req.auth as { exp: number }).exp
+          : null;
+
       const write = (event: string, data: unknown) => {
         if (closed || rawRes.writableEnded || rawRes.destroyed) return;
+        if (expEpochSec !== null && Math.floor(Date.now() / 1000) >= expEpochSec) {
+          try {
+            rawRes.write(`event: auth_expired\ndata: ${JSON.stringify({ message: 'JWT expired' })}\n\n`);
+          } catch {
+            // ignore
+          }
+          cleanup();
+          return;
+        }
         seq += 1;
         try {
           rawRes.write(`id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -316,6 +333,10 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const keepalive = setInterval(() => {
         if (closed || rawRes.writableEnded) {
+          cleanup();
+          return;
+        }
+        if (expEpochSec !== null && Math.floor(Date.now() / 1000) >= expEpochSec) {
           cleanup();
           return;
         }
@@ -434,6 +455,34 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
                 .update(riders)
                 .set({ activeCount: sql`${riders.activeCount} - 1` })
                 .where(and(eq(riders.id, a.riderId), sql`${riders.activeCount} >= 1`));
+            }
+          }
+
+          if (order.batchId) {
+            await tx.execute(sql`SELECT id FROM batches WHERE id = ${order.batchId} FOR UPDATE`);
+            const [batch] = await tx
+              .select()
+              .from(batches)
+              .where(eq(batches.id, order.batchId))
+              .limit(1);
+            if (batch && batch.state === 'ACTIVE') {
+              const remainingStops = batch.routeStopsJson.filter((s) => s.order_id !== orderId);
+              const remainingActiveRes = await tx.execute<{ cnt: number }>(sql`
+                SELECT COUNT(*)::int AS cnt
+                FROM assignments
+                WHERE batch_id = ${order.batchId}
+                  AND state = 'ACTIVE'
+                  AND order_id <> ${orderId}
+              `);
+              const remainingActive = remainingActiveRes.rows[0]?.cnt ?? 0;
+              await tx
+                .update(batches)
+                .set({
+                  state: remainingActive === 0 ? 'COMPLETED' : 'ACTIVE',
+                  routeStopsJson: remainingActive === 0 ? [] : remainingStops,
+                  updatedAt: now,
+                })
+                .where(eq(batches.id, order.batchId));
             }
           }
 

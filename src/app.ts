@@ -144,9 +144,20 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
 
     if (statusCode === 429) {
+      const nested =
+        'error' in err && err.error && typeof err.error === 'object'
+          ? (err.error as { code?: string; message?: string; details?: Record<string, unknown> })
+          : undefined;
       return reply
         .status(429)
-        .send(formatErrorResponse('RATE_LIMIT_EXCEEDED', err.message || 'Too many requests', req.id));
+        .send(
+          formatErrorResponse(
+            nested?.code || 'RATE_LIMIT_EXCEEDED',
+            nested?.message || err.message || 'Too many requests',
+            req.id,
+            nested?.details,
+          ),
+        );
     }
 
     if (statusCode >= 500) {

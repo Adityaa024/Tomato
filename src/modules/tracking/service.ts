@@ -28,6 +28,7 @@ export interface TrackingSnapshot {
   assigned_rider_id: string | null;
   batch_id: string | null;
   route_stops: Array<{ type: string; order_id: string; lat: number; lng: number }> | null;
+  other_stops_ahead: number;
   restaurant: {
     id: string;
     name: string;
@@ -62,7 +63,10 @@ export async function authorizeTrackingOrder(claims: AuthClaims, orderId: string
  * ACTIVE assignment) and Valkey (fresh rider GPS + heartbeat). Never fabricates
  * an assigned rider, GPS coordinate, or ETA when offline or unassigned.
  */
-export async function buildTrackingSnapshot(orderId: string): Promise<TrackingSnapshot | null> {
+export async function buildTrackingSnapshot(
+  orderId: string,
+  viewerRole: AuthClaims['role'] = 'admin',
+): Promise<TrackingSnapshot | null> {
   const env = getEnv();
   const db = getDb();
 
@@ -152,21 +156,39 @@ export async function buildTrackingSnapshot(orderId: string): Promise<TrackingSn
     }
   }
 
-  const eta = calculateEta({
-    status: order.status,
-    restaurant: { lat: restaurant.lat, lng: restaurant.lng },
-    dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
-    riderLocation: etaRiderInput,
-  });
-
-  let routeStops: TrackingSnapshot['route_stops'] = null;
+  let fullRouteStops: Array<{ type: string; order_id: string; lat: number; lng: number }> | null = null;
   if (order.batchId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
     const [batch] = await db
       .select({ routeStopsJson: batches.routeStopsJson })
       .from(batches)
       .where(and(eq(batches.id, order.batchId), eq(batches.state, 'ACTIVE')))
       .limit(1);
-    if (batch) routeStops = batch.routeStopsJson;
+    if (batch) fullRouteStops = batch.routeStopsJson;
+  }
+
+  const eta = calculateEta({
+    status: order.status,
+    restaurant: { lat: restaurant.lat, lng: restaurant.lng },
+    dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
+    riderLocation: etaRiderInput,
+    batchStops: fullRouteStops,
+    targetOrderId: order.id,
+  });
+
+  // Security / Privacy (P1): Never expose another customer's order_id or home delivery GPS
+  // coordinates to customer/restaurant viewers of a batched order.
+  let routeStops: TrackingSnapshot['route_stops'] = fullRouteStops;
+  let otherStopsAhead = 0;
+  if (fullRouteStops && (viewerRole === 'customer' || viewerRole === 'restaurant')) {
+    const targetDropIdx = fullRouteStops.findIndex(
+      (s) => s.order_id === order.id && s.type.toUpperCase() === 'DROPOFF',
+    );
+    if (targetDropIdx > 0) {
+      otherStopsAhead = fullRouteStops
+        .slice(0, targetDropIdx)
+        .filter((s) => s.order_id !== order.id).length;
+    }
+    routeStops = fullRouteStops.filter((s) => s.order_id === order.id);
   }
 
   return {
@@ -178,6 +200,7 @@ export async function buildTrackingSnapshot(orderId: string): Promise<TrackingSn
     assigned_rider_id: activeRiderId,
     batch_id: order.batchId ?? null,
     route_stops: routeStops,
+    other_stops_ahead: otherStopsAhead,
     restaurant: {
       id: restaurant.id,
       name: restaurant.name,

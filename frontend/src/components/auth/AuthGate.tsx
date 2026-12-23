@@ -107,7 +107,7 @@ export function AuthGate({
     } catch (err) {
       setError(
         err instanceof ApiError
-          ? friendlyErrorMessage(err.code, err.message)
+          ? friendlyErrorMessage(err.code, err.message, err.details)
           : 'Could not create your account right now.',
       );
     } finally {

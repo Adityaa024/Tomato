@@ -705,15 +705,26 @@ export function RiderApp({
                     <span
                       className={cn(
                         'font-semibold',
-                        freshnessSec !== null && freshnessSec <= 60
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-gray-500',
+                        freshnessSec === null
+                          ? 'text-gray-500'
+                          : freshnessSec <= 15
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : freshnessSec <= 60
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-red-600 dark:text-red-400',
                       )}
                     >
                       {freshnessSec === null ? 'Waiting' : freshnessSec <= 15 ? 'Live' : freshnessSec <= 60 ? 'Aging' : 'Stale'}
                     </span>
                   </div>
                 </div>
+
+                {gpsError && (
+                  <div className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    <span>{gpsError}</span>
+                  </div>
+                )}
 
                 {/* Demo City Picker (prevents standalone silent Gurugram mismatch!) */}
                 {locationMode === 'demo' && !evalSandbox && (
@@ -778,12 +789,6 @@ export function RiderApp({
                   </div>
                 )}
 
-                {gpsError && (
-                  <div className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{gpsError}</span>
-                  </div>
-                )}
               </div>
 
               {/* Capacity Progress Bar */}
@@ -994,11 +999,13 @@ export function RiderApp({
                           >
                             {idx + 1}
                           </span>
-                          <span className="font-semibold text-gray-900 dark:text-white">
+                          <span className="font-semibold text-gray-900 dark:text-white whitespace-nowrap shrink-0">
                             {isPickup ? 'Pickup' : 'Drop-off'}
                           </span>
                           <span className="text-gray-500 truncate">
-                            {ord ? `${friendlyOrderRef(ord.id)} · ${friendlyDisplayName(ord.restaurant_name)}` : friendlyOrderRef(stop.order_id)}
+                            {ord
+                              ? `${friendlyOrderRef(ord.id)} · ${isPickup ? friendlyDisplayName(ord.restaurant_name) : ord.delivery.address || friendlyDisplayName(ord.restaurant_name)}`
+                              : friendlyOrderRef(stop.order_id)}
                           </span>
                         </div>
                         <a
@@ -1225,6 +1232,11 @@ export function RiderApp({
                         {item.duration_seconds !== null ? ` · ${formatDurationShort(item.duration_seconds)}` : ''}
                         {item.delivered_at ? ` · ${new Date(item.delivered_at).toLocaleString()}` : ''}
                       </p>
+                      {item.delivery_address && (
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                          Drop-off: {item.delivery_address}
+                        </p>
+                      )}
                     </div>
                     <span className="text-sm font-semibold text-gray-900 dark:text-white font-tabular shrink-0">
                       {friendlyCurrency(item.total, item.currency)}

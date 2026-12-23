@@ -2,8 +2,10 @@
 
 Race-safe food order dispatch, high-frequency rider location tracking, Server-Sent Events (SSE) live tracking with dynamic ETA, HMAC-SHA256 signed payment webhooks, and grounded AI customer support — built with TypeScript, Fastify 5, Zod 4, Drizzle ORM, PostgreSQL 17, Valkey 8, and `pg-boss`.
 
-> **Full-stack live deployment (Backend + Dispatch Control Tower):**  
-> Control Tower UI: **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** · Backend API: **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** · Interactive OpenAPI docs: **[`/docs`](https://tomato-live-ic3o.onrender.com/docs)** · Raw OpenAPI 3.1 spec: [`/openapi.json`](https://tomato-live-ic3o.onrender.com/openapi.json). For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
+> **Primary Production Deployment (Microsoft Azure — Central India, HTTPS + Separate API & Worker):**  
+> Live App & Frontend UI: **[https://tomato-live.centralindia.cloudapp.azure.com](https://tomato-live.centralindia.cloudapp.azure.com)** · Backend API: **[https://tomato-live.centralindia.cloudapp.azure.com](https://tomato-live.centralindia.cloudapp.azure.com)** · Interactive OpenAPI docs: **[`/docs`](https://tomato-live.centralindia.cloudapp.azure.com/docs)** · Raw OpenAPI 3.1 spec: [`/openapi.json`](https://tomato-live.centralindia.cloudapp.azure.com/openapi.json).  
+> Fallback Render deployment (Free Tier): UI [`https://tomato-live-ui.onrender.com`](https://tomato-live-ui.onrender.com) · API [`https://tomato-live-ic3o.onrender.com`](https://tomato-live-ic3o.onrender.com).  
+> For deep technical walkthrough answers mapped directly to source files, see [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ---
 
@@ -396,10 +398,58 @@ Source files:
 - [`reports/sim-eval-1797959666765.json`](reports/sim-eval-1797959666765.json) (Render Free Tier Run 2 after `cde8363`)
 - [`reports/sim-eval-1798024489079.json`](reports/sim-eval-1798024489079.json) (Render Free Tier pre-fix baseline `a2d6582` under 146+ historical waiting orders)
 - [`reports/sim-eval-1798027870045.json`](reports/sim-eval-1798027870045.json) (Render Free Tier post-fix `7652000` with priority dispatch & starvation-free reconciler)
+- [`reports/sim-eval-1798035381807.json`](reports/sim-eval-1798035381807.json) (Microsoft Azure `Standard_D2s_v5` Central India HTTPS production benchmark)
 
 ---
 
-## Deployment Status & Manifests
+## Primary Deployment — Microsoft Azure (`Central India`)
+
+Production stack running on **one Ubuntu 24.04 LTS VM** (`Standard_D2s_v5`, 2 vCPUs, 8 GiB RAM, 30 GiB Standard SSD, Static Standard IPv4) via [`docker-compose.azure.yml`](docker-compose.azure.yml) and [`deploy/azure/Caddyfile`](deploy/azure/Caddyfile):
+
+- **`caddy`** (`caddy:2-alpine`) — automatic Let's Encrypt HTTPS for `tomato-live.centralindia.cloudapp.azure.com`, HTTP `308` → HTTPS redirect, unbuffered SSE (`flush_interval -1`, unlimited stream timeouts), routes `/api/*`, `/health`, `/ready`, `/docs*`, `/openapi.json`, `/metrics` to `api:3000`, and serves the React SPA on `/*` with `Cache-Control: no-cache, must-revalidate` on `/index.html`.
+- **`api`** (`Dockerfile`, non-root `USER node`) — `RUN_WORKER_IN_API=false`, `CHECK_WORKER_HEALTH=true`, `PG_POOL_MAX=25`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `METRICS_TOKEN` enforced (`401` unauthenticated).
+- **`worker`** (`Dockerfile`, non-root `USER node`) — single dedicated `pg-boss` dispatch worker (`PG_POOL_MAX=25`, `WORKER_DISPATCH_CONCURRENCY=8`, `WORKER_EXPIRE_CONCURRENCY=4`, `WORKER_WAKE_CONCURRENCY=2`).
+- **`postgres`** (`postgres:17-alpine`) & **`valkey`** (`valkey/valkey:8-alpine`) — internal Docker network only (never exposed publicly), persistent `tomato_pgdata` volume.
+- **Firewall & hardening:** Azure NSG restricts TCP `22` to the deployer IP, allows TCP `80`/`443` publicly, and blocks all other inbound ports. UFW + fail2ban + key-only SSH + Docker log rotation (`10m × 3`).
+- **Billing protection:** Azure Free Account (`FreeTrial_2014-09-01`, **`spendingLimit: "On"`**), estimated ~`\$80.02/mo` (~`\$2.63/day`) covered by promotional credits (`\$200` initial credit; **note:** free credits expire automatically — check Azure Portal Cost Management before the end of your 30-day window).
+
+### Verified Azure vs Render Comparison (`100` riders / `300` orders / `120 s`, real HTTPS)
+
+| Metric | Render Free Tier (`0.1` vCPU, `7652000`) | Azure `Standard_D2s_v5` (`2` vCPU / `8` GiB, `7469b09`) | Improvement |
+| --- | ---: | ---: | --- |
+| Report file | [`sim-eval-1798027870045.json`](reports/sim-eval-1798027870045.json) | [`sim-eval-1798035381807.json`](reports/sim-eval-1798035381807.json) | — |
+| Orders created / delivered | `297` / `116` (`39.1%` in 240 s) | **`300` / `300` (`100.0%` in 131.18 s)** | **2.59× delivered, 0 pending, 0 failed** |
+| Total elapsed time | `240.05 s` | **`131.18 s`** *(11.58 s after 120 s submit)* | **1.83× faster drain** |
+| `locationPing` throughput | `17.55 / s` (`4,214` pings) | **`19.50 / s` (`2,558` pings)** | Exact 100r / 5s target |
+| `orderCreate` (p50 / p95) | `6,633 / 8,933 ms` | **`151 / 1,642 ms`** | **43.9× faster p50** |
+| `locationPing` (p50 / p95) | `472 / 2,703 ms` | **`131 / 1,312 ms`** | **3.6× faster p50** |
+| `paymentWebhook` (p50 / p95) | `4,236 / 6,183 ms` | **`137 / 1,107 ms`** | **30.9× faster p50** |
+| `readyHttp` (p50 / p95) | `4,134 / 5,933 ms` | **`141 / 927 ms`** | **29.3× faster p50** |
+| `offerAccept` (p50 / p95) | `2,832 / 8,430 ms` | **`141 / 805 ms`** | **20.1× faster p50** |
+| `dbReadyToFirstOffer` (DB SQL, 312 orders) | — | **`p50: 33.5 ms` / `p95: 128.3 ms` / `p99: 1,087.3 ms`** | Sub-50 ms median dispatch |
+| `riderObservedReadyToOffer` (p50 / p95) | `126,595 / 167,426 ms` | **`949 / 2,258 ms`** | **133.4× faster p50** |
+| `readyToAssignment` (p50 / p95) | `128,881 / 170,360 ms` | **`1,088 / 2,992 ms`** | **118.5× faster p50** |
+| SSE streams / events received | `9/10` / `78` events | **`10/10` / `124` events** | Full stream delivery |
+| HTTP errors | `10` | `12` *(2 batch-revalidation `409`s + transient client NAT64)* | `0` failed orders |
+| **All 5 SQL concurrency invariants** | Protected (`/metrics` `401`) | **`0 / 0 / 0 / 0 / 0`** *(psql + auth `/metrics`)* | Spotless |
+| Route-aware 2-order batches | — | **`124` formed** (`84 COMPLETED`, `40 ACTIVE`) | Live B3 proven |
+| Host RAM used across 5 containers | 512 MB cap | **`~390 MiB` containers (`1.1 / 7.7 GiB` host)** | 85% headroom |
+
+### Additional Verified Azure Checks
+- **Live M1–M7 & Bonus Suites:** **`79 / 79 PASSED`** (`60/60` Suite 1 incl. **5/5 live Gemini `gemini-3.5-flash-lite`**, `19/19` Suite 2 incl. 100/100 concurrent pings, 30 s offer expiry, 60 s offline exclusion + reconnect, `8×` accept race, dual-subscriber SSE with monotonic ETA `586 s → 235 s`, and live 2-order batching `detour_ratio: 0.513`).
+- **Live Browser QA (`https://tomato-live.centralindia.cloudapp.azure.com`):** All 4 workflows, Light/Dark modes (basemap + GPU layers re-syncing cleanly), 5 viewports (`320×568` exact fit), demo restaurant scoping (`1` option only), double-click guard (`My Orders 1`), Gurugram `~1.1 km` route, **`0` console / `0` page / `0` HTTP ≥400 errors** in `31 s`.
+- **Resilience & Reboot Persistence:** Controlled `worker` restart, `postgres` + `api` restart, and full **VM reboot** all recovered automatically (`{"status":"ready","checks":{"postgres":true,"valkey":true,"worker":true}}`), persisted TLS certs and all `324 → 326` orders, and dispatched a fresh post-reboot E2E order in **`319 ms`** (`DELIVERED`).
+
+### Azure Deployment Commands
+```bash
+# On the VM (/opt/tomato) — .env.azure holds deployment-only secrets (chmod 600, gitignored)
+docker compose -f docker-compose.azure.yml --env-file .env.azure up -d --build
+docker compose -f docker-compose.azure.yml --env-file .env.azure ps
+```
+
+---
+
+## Deployment Status & Manifests (Fallback — Render)
 
 Production deployment manifests are included for persistent multi-service hosting (API + always-on worker + PostgreSQL 17 + Valkey 8):
 

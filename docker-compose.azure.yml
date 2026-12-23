@@ -1,0 +1,164 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tomato-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tomato}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
+    volumes:
+      - tomato_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tomato} -d ${POSTGRES_DB:-tomato_live}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=150"
+      - "-c"
+      - "shared_buffers=1GB"
+      - "-c"
+      - "effective_cache_size=3GB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "maintenance_work_mem=256MB"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "wal_buffers=16MB"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "log_min_duration_statement=500"
+    restart: unless-stopped
+    networks:
+      - tomato_net
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: tomato-valkey
+    command:
+      - "valkey-server"
+      - "--save"
+      - ""
+      - "--appendonly"
+      - "no"
+      - "--maxmemory"
+      - "1gb"
+      - "--maxmemory-policy"
+      - "volatile-lru"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    networks:
+      - tomato_net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tomato-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      LOG_LEVEL: info
+      RUN_WORKER_IN_API: "false"
+      CHECK_WORKER_HEALTH: "true"
+      DATABASE_URL: postgres://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tomato_live}
+      DATABASE_DIRECT_URL: postgres://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tomato_live}
+      PG_POOL_MAX: "25"
+      REDIS_URL: redis://valkey:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      METRICS_TOKEN: ${METRICS_TOKEN:?METRICS_TOKEN is required}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      AI_TIMEOUT_MS: "12000"
+      ENABLE_RATE_LIMIT: "true"
+      ENABLE_SURGE: "true"
+      ENABLE_BATCHING: "true"
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://tomato-live.centralindia.cloudapp.azure.com,https://tomato-live-ui.onrender.com}
+    command: ["sh", "-c", "node dist/scripts/migrate.js && node dist/src/server.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - tomato_net
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tomato-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      RUN_WORKER_IN_API: "false"
+      DATABASE_URL: postgres://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tomato_live}
+      DATABASE_DIRECT_URL: postgres://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tomato_live}
+      PG_POOL_MAX: "25"
+      PG_BOSS_USE_LISTEN_NOTIFY: "true"
+      REDIS_URL: redis://valkey:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      WORKER_DISPATCH_CONCURRENCY: "8"
+      WORKER_EXPIRE_CONCURRENCY: "4"
+      WORKER_WAKE_CONCURRENCY: "2"
+      RECONCILER_INTERVAL_SECONDS: "15"
+      ENABLE_SURGE: "true"
+      ENABLE_BATCHING: "true"
+    command: ["node", "dist/src/worker.js"]
+    restart: unless-stopped
+    networks:
+      - tomato_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: tomato-caddy
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/azure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend-dist:/srv/frontend:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    networks:
+      - tomato_net
+
+volumes:
+  tomato_pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  tomato_net:
+    driver: bridge

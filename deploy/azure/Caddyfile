@@ -1,0 +1,52 @@
+tomato-live.centralindia.cloudapp.azure.com {
+	encode zstd gzip
+
+	# Unbuffered SSE endpoints (real-time order tracking & admin ops stream)
+	handle /api/orders/*/track {
+		reverse_proxy api:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+				dial_timeout 10s
+			}
+		}
+	}
+
+	handle /api/admin/ops/stream {
+		reverse_proxy api:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+				dial_timeout 10s
+			}
+		}
+	}
+
+	# Backend API, OpenAPI docs, health/readiness, and metrics
+	@backend {
+		path /api/* /health /ready /docs /docs/* /openapi.json /metrics
+	}
+	handle @backend {
+		reverse_proxy api:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 60s
+				write_timeout 60s
+				dial_timeout 10s
+			}
+		}
+	}
+
+	# Static React SPA served from the same HTTPS origin
+	handle {
+		root * /srv/frontend
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@html path / /index.html
+		header @html Cache-Control "no-cache, must-revalidate"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 .env
+.env.azure
 .env.local
 .env.*.local
 *.log

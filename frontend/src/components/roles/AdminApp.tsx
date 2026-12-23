@@ -472,9 +472,9 @@ export function AdminApp({
               { label: 'Delivered', value: deliveredCount, sub: 'Completed orders', Icon: CheckCircle2, tone: 'text-emerald-600' },
             ].map(({ label, value, sub, Icon, tone }) => (
               <div key={label} className="surface-card p-4 space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                  <span>{label}</span>
-                  <Icon className={cn('h-4 w-4', tone)} />
+                <div className="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  <span className="truncate">{label}</span>
+                  <Icon className={cn('h-4 w-4 shrink-0', tone)} />
                 </div>
                 <p className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white font-tabular">
                   {value}
@@ -932,7 +932,11 @@ export function AdminApp({
                   className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
                 />
               </div>
-              <span className="text-xs text-gray-500 font-tabular">{filteredRiders.length} partners</span>
+              <span className="text-xs text-gray-500 font-tabular">
+                {totalRidersCount > ops.riders.length && !riderSearch.trim() && riderFilter === 'all'
+                  ? `Showing ${filteredRiders.length} of ${totalRidersCount} partners`
+                  : `${filteredRiders.length} partners`}
+              </span>
             </div>
 
             <div className="flex flex-wrap gap-1.5">

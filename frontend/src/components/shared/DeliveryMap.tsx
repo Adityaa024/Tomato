@@ -30,6 +30,7 @@ interface DeliveryMapProps {
   activeBatches?: ActiveBatch[];
   selectedOrderId?: string | null;
   showFollowButton?: boolean;
+  defaultCenter?: GeoPoint | null;
 }
 
 export function DeliveryMap({
@@ -47,6 +48,7 @@ export function DeliveryMap({
   activeBatches,
   selectedOrderId,
   showFollowButton = false,
+  defaultCenter,
 }: DeliveryMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -69,7 +71,9 @@ export function DeliveryMap({
       ? [riderLocation.lng, riderLocation.lat]
       : pickup
         ? [pickup.lng, pickup.lat]
-        : DEFAULT_CENTER;
+        : defaultCenter
+          ? [defaultCenter.lng, defaultCenter.lat]
+          : DEFAULT_CENTER;
 
     const map = new maplibregl.Map({
       container: containerRef.current,

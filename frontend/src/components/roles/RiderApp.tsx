@@ -287,19 +287,21 @@ export function RiderApp({
             <section className="surface-card p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <Badge variant={summary?.is_online ? 'emerald' : 'neutral'}>
+                  <Badge variant={summary?.is_online ? 'emerald' : isBroadcasting ? 'amber' : 'neutral'}>
                     <span
                       className={cn(
                         'h-2 w-2 rounded-full',
-                        summary?.is_online ? 'bg-emerald-500' : 'bg-gray-400',
+                        summary?.is_online ? 'bg-emerald-500' : isBroadcasting ? 'bg-amber-500' : 'bg-gray-400',
                       )}
                     />
-                    {summary?.is_online ? 'Online & Ready' : 'Offline'}
+                    {summary?.is_online ? 'Online & Ready' : isBroadcasting ? 'Going online…' : 'Offline'}
                   </Badge>
                   <h2 className="text-lg font-bold text-gray-900 dark:text-white pt-1">
                     {summary?.is_online
                       ? 'You’re visible for nearby orders'
-                      : 'Go online to start receiving deliveries'}
+                      : isBroadcasting
+                        ? 'Connecting your location…'
+                        : 'Go online to start receiving deliveries'}
                   </h2>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     Your location shares every 5 seconds while online. Pausing for 60s sets you offline automatically.
@@ -385,6 +387,7 @@ export function RiderApp({
             <DeliveryMap
               dark={dark}
               className="h-72 w-full"
+              defaultCenter={evalSandbox?.near ?? demoPos}
               riderLocation={
                 summary?.location
                   ? { lat: summary.location.lat, lng: summary.location.lng, isOnline: summary.is_online }

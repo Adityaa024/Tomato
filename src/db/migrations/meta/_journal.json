@@ -15,6 +15,13 @@
       "when": 1798048000000,
       "tag": "0001_rider_accepting_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798055000000,
+      "tag": "0002_phase8_indexes",
+      "breakpoints": true
     }
   ]
 }

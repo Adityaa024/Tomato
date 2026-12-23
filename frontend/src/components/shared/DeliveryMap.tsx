@@ -7,7 +7,7 @@ import { Crosshair, RotateCcw } from 'lucide-react';
 import { getMapStyleUrl, friendlyPartnerRef } from '@/lib/labels';
 import { haversineKm } from '@/lib/utils';
 import type { RiderTrailSample } from '@/hooks/useOpsStream';
-import type { ActiveBatch, AdminOrder, AdminRider, GeoPoint, RestaurantInfo, RouteStop } from '@/types/api';
+import type { ActiveBatch, AdminOrder, AdminRider, DemandZoneSnapshot, GeoPoint, RestaurantInfo, RouteStop } from '@/types/api';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -28,6 +28,8 @@ interface DeliveryMapProps {
   orders?: AdminOrder[];
   restaurants?: RestaurantInfo[];
   activeBatches?: ActiveBatch[];
+  demandZones?: DemandZoneSnapshot[];
+  showHeatmap?: boolean;
   selectedOrderId?: string | null;
   showFollowButton?: boolean;
   defaultCenter?: GeoPoint | null;
@@ -46,6 +48,8 @@ export function DeliveryMap({
   orders,
   restaurants,
   activeBatches,
+  demandZones,
+  showHeatmap = false,
   selectedOrderId,
   showFollowButton = false,
   defaultCenter,
@@ -193,8 +197,50 @@ export function DeliveryMap({
 
       const riderPts = riders.filter((r) => r.location !== null);
 
+      const heatLayers =
+        showHeatmap && demandZones && demandZones.length > 0
+          ? [
+              new ScatterplotLayer<DemandZoneSnapshot>({
+                id: 'demand-heatmap',
+                data: demandZones,
+                getPosition: (z) => [z.center.lng, z.center.lat],
+                getRadius: (z) => Math.max(800, z.radius_km * 1000),
+                radiusUnits: 'meters',
+                getFillColor: (z) => {
+                  if (z.severity === 'CRITICAL') return [226, 55, 68, 92];
+                  if (z.severity === 'HIGH') return [249, 115, 22, 74];
+                  if (z.severity === 'MEDIUM') return [245, 158, 11, 52];
+                  return [16, 185, 129, 36];
+                },
+                getLineColor: (z) => {
+                  if (z.severity === 'CRITICAL') return [226, 55, 68, 200];
+                  if (z.severity === 'HIGH') return [249, 115, 22, 160];
+                  if (z.severity === 'MEDIUM') return [245, 158, 11, 130];
+                  return [16, 185, 129, 100];
+                },
+                stroked: true,
+                lineWidthUnits: 'pixels',
+                getLineWidth: 1.5,
+                pickable: true,
+                onHover: (info) => {
+                  if (info.object) {
+                    const z = info.object;
+                    setHovered({
+                      x: info.x,
+                      y: info.y,
+                      text: `${z.area_label} · ${z.severity} · ${z.waiting_orders} waiting / ${z.online_riders} online`,
+                    });
+                  } else {
+                    setHovered(null);
+                  }
+                },
+              }),
+            ]
+          : [];
+
       overlay.setProps({
         layers: [
+          ...heatLayers,
           new PathLayer({
             id: 'fleet-trails',
             data: trails,
@@ -376,6 +422,8 @@ export function DeliveryMap({
     orders,
     restaurants,
     activeBatches,
+    demandZones,
+    showHeatmap,
     selectedOrderId,
     pickup,
     dropoff,

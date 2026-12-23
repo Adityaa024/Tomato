@@ -403,6 +403,10 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
     .filter((c) => !excludedSet.has(c.riderId))
     .map((c) => c.riderId);
 
+  let skippedCapacityCount = 0;
+  let skippedPausedCount = 0;
+  let skippedBatchIncompatibleCount = 0;
+
   if (filteredIds.length > 0) {
     // Authoritative capacity pre-filter from PostgreSQL (re-checked under lock before commit).
     const capRows = await db
@@ -411,16 +415,20 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
         capacity: riders.capacity,
         activeCount: riders.activeCount,
         reservedCount: riders.reservedCount,
+        acceptingOffers: riders.acceptingOffers,
       })
       .from(riders)
-      .where(
-        and(
-          inArray(riders.id, filteredIds),
-          eq(riders.acceptingOffers, true),
-          sql`${riders.activeCount} + ${riders.reservedCount} < ${riders.capacity}`,
-        ),
-      );
-    const capMap = new Map(capRows.map((r) => [r.id, r]));
+      .where(inArray(riders.id, filteredIds));
+    const capMap = new Map<string, (typeof capRows)[number]>();
+    for (const r of capRows) {
+      if (!r.acceptingOffers) {
+        skippedPausedCount += 1;
+      } else if (r.activeCount + r.reservedCount >= r.capacity) {
+        skippedCapacityCount += 1;
+      } else {
+        capMap.set(r.id, r);
+      }
+    }
 
     let orderedEligible = nearby
       .filter((c) => capMap.has(c.riderId))
@@ -520,6 +528,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
 
         if (!evalRes.compatible) {
           // Skip incompatible rider rather than forcing a bad route detour!
+          skippedBatchIncompatibleCount += 1;
           continue;
         }
         batchCandidateOrderId = existingOrd.orderId;
@@ -640,6 +649,13 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
               round: currentRound,
               attempt: nextAttempt,
               surge_multiplier: currentSurgeMultiplier,
+              reason_code: batchCandidateOrderId
+                ? 'CLOSEST_BATCH_COMPATIBLE_RIDER'
+                : 'CLOSEST_ELIGIBLE_RIDER',
+              candidates_checked: filteredIds.length,
+              skipped_capacity: skippedCapacityCount,
+              skipped_paused: skippedPausedCount,
+              skipped_batch_incompatible: skippedBatchIncompatibleCount,
               ...(batchCandidateOrderId
                 ? { batch_candidate_order_id: batchCandidateOrderId, batch_detour_ratio: batchPreviewDetour }
                 : {}),
@@ -727,6 +743,15 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
   const nextRound = currentRound + 1;
   const cycleNumber = Math.floor((currentRound - 1) / radii.length);
 
+  const waitReasonCode =
+    skippedBatchIncompatibleCount > 0 && skippedCapacityCount === 0 && skippedPausedCount === 0
+      ? 'BATCH_ROUTE_INCOMPATIBLE'
+      : skippedCapacityCount > 0 && skippedPausedCount === 0
+        ? 'ALL_RIDERS_CAPACITY_EXHAUSTED'
+        : skippedPausedCount > 0 && skippedCapacityCount === 0
+          ? 'ALL_RIDERS_PAUSED'
+          : `NO_RIDER_IN_${radiusKm}KM`;
+
   if (!isEndOfCycle) {
     const nextRadiusKm = radii[radiusIndex + 1]!;
     await db.transaction(async (tx) => {
@@ -743,7 +768,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
         .update(orders)
         .set({
           dispatchRound: nextRound,
-          lastDispatchReason: `NO_RIDER_IN_${radiusKm}KM`,
+          lastDispatchReason: waitReasonCode,
           updatedAt: sql`clock_timestamp()`,
         })
         .where(eq(orders.id, orderId));
@@ -788,7 +813,8 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       .update(orders)
       .set({
         dispatchRound: nextRound,
-        lastDispatchReason: 'NO_AVAILABLE_RIDER',
+        lastDispatchReason:
+          waitReasonCode.startsWith('NO_RIDER_IN_') ? 'NO_AVAILABLE_RIDER' : waitReasonCode,
         updatedAt: sql`clock_timestamp()`,
       })
       .where(eq(orders.id, orderId));

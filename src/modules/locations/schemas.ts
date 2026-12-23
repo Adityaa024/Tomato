@@ -11,6 +11,8 @@ export const riderLocationBodySchema = z.object({
   speed_mps: z.number().finite().min(0).max(60).optional(),
   heading: z.number().finite().min(0).max(360).optional(),
   accuracy_m: z.number().finite().min(0).max(5000).optional(),
+  /** Optional client timestamp for diagnostics only; never authoritative over server TIME. */
+  client_timestamp_ms: z.number().int().positive().max(4_102_444_800_000).optional(),
 });
 
 export const riderLocationResponseSchema = z.object({

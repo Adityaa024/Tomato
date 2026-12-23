@@ -50,7 +50,13 @@ import {
 } from '@/lib/labels';
 import { cn, estimateOrderEtaSeconds, formatCountdown, formatEta } from '@/lib/utils';
 import type { EvalSandboxActor, EvalSandboxSession } from '@/lib/auth';
-import type { AdminOrder, AuthUser } from '@/types/api';
+import type {
+  AdminOrder,
+  AuthUser,
+  DemandHeatmapResponse,
+  OrderDispatchExplanation,
+  RecoveryEventItem,
+} from '@/types/api';
 
 type AdminTab = 'overview' | 'orders' | 'map' | 'riders' | 'operations';
 type OrderFilter = 'all' | 'active' | 'PLACED' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'delayed' | 'offers';
@@ -107,6 +113,12 @@ export function AdminApp({
   const [riderSearch, setRiderSearch] = useState('');
   const [riderFilter, setRiderFilter] = useState<RiderFilter>('all');
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useState(true);
+  const [heatmap, setHeatmap] = useState<DemandHeatmapResponse | null>(null);
+  const [recoveryEvents, setRecoveryEvents] = useState<RecoveryEventItem[]>([]);
+  const [explainOrderId, setExplainOrderId] = useState<string | null>(null);
+  const [explainData, setExplainData] = useState<OrderDispatchExplanation | null>(null);
+  const [explainLoading, setExplainLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -123,11 +135,52 @@ export function AdminApp({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAssistantOpen(false);
+      if (e.key === 'Escape') {
+        setAssistantOpen(false);
+        setExplainOrderId(null);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  const loadPhase8Ops = useCallback(async () => {
+    try {
+      const [hm, rec] = await Promise.all([
+        api.getDemandHeatmap(),
+        api.getRecoveryEvents(25),
+      ]);
+      setHeatmap(hm);
+      setRecoveryEvents(rec.events);
+    } catch {
+      // Keep previous cached view on transient failure
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPhase8Ops();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadPhase8Ops();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [loadPhase8Ops]);
+
+  async function openDispatchExplanation(orderId: string) {
+    setExplainOrderId(orderId);
+    setExplainLoading(true);
+    setExplainData(null);
+    try {
+      const data = await api.getOrderDispatchExplanation(orderId);
+      setExplainData(data);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not load dispatch explanation.',
+      });
+    } finally {
+      setExplainLoading(false);
+    }
+  }
 
   const ridersById = useMemo(() => new Map(ops.riders.map((r) => [r.id, r])), [ops.riders]);
 
@@ -784,6 +837,9 @@ export function AdminApp({
                             <Button size="xs" variant="outline" onClick={() => openMapForOrder(order.id)}>
                               Track
                             </Button>
+                            <Button size="xs" variant="ghost" onClick={() => void openDispatchExplanation(order.id)} title="Dispatch explanation">
+                              Why?
+                            </Button>
                             {order.payment_status === 'PENDING' && order.status !== 'CANCELLED' && (
                               <Button
                                 size="xs"
@@ -830,8 +886,31 @@ export function AdminApp({
             orders={ops.orders}
             restaurants={ops.restaurants}
             activeBatches={ops.activeBatches}
+            demandZones={heatmap?.zones}
+            showHeatmap={showHeatmap}
             selectedOrderId={selectedOrderId}
           />
+
+          {/* Demand Heatmap Toggle & Compact Legend */}
+          <div className="absolute top-5 right-14 z-10 flex flex-col items-end gap-1.5">
+            <Button
+              size="xs"
+              variant={showHeatmap ? 'default' : 'outline'}
+              className={showHeatmap ? '' : 'bg-white/95 dark:bg-[#171A21]/95'}
+              onClick={() => setShowHeatmap((v) => !v)}
+            >
+              <TrendingUp className="h-3.5 w-3.5" />
+              {showHeatmap ? 'Heatmap On' : 'Heatmap Off'}
+            </Button>
+            {showHeatmap && (
+              <div className="hidden sm:flex items-center gap-2 rounded-lg border border-[var(--border-color)] bg-white/95 dark:bg-[#171A21]/95 backdrop-blur px-2.5 py-1 text-[10px] text-gray-600 dark:text-gray-300 shadow-sm">
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500/70" /> Low</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500/80" /> Med</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-orange-500/85" /> High</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#E23744]" /> Shortage</span>
+              </div>
+            )}
+          </div>
 
           {/* Compact Selected Order Card — positioned top-left clear of MapLibre top-right zoom controls */}
           <div className="absolute top-14 left-5 z-10 w-[calc(100%-2.5rem)] max-w-xs space-y-2">
@@ -1091,13 +1170,49 @@ export function AdminApp({
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Busy Areas */}
+            {/* Live Zone Demand Overview & Rider Shortages */}
             <section className="surface-card p-5 space-y-3">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-[#E23744]" />
-                <h2 className="text-base font-semibold text-gray-900 dark:text-white">Busy Areas</h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-[#E23744]" />
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-white">Zone Demand Overview</h2>
+                </div>
+                {heatmap && (
+                  <span className="text-[11px] text-gray-500 font-tabular">
+                    Last {heatmap.window_minutes}m · {heatmap.summary.critical_zones} shortage
+                  </span>
+                )}
               </div>
-              {ops.surgeZones.length === 0 ? (
+              {heatmap && heatmap.zones.length > 0 ? (
+                <div className="divide-y divide-[var(--border-color)]">
+                  {heatmap.zones.slice(0, 8).map((zone) => (
+                    <div key={zone.zone_id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-900 dark:text-white">{zone.area_label}</p>
+                        <p className="text-xs text-gray-500 font-tabular">
+                          {zone.waiting_orders} waiting · {zone.active_deliveries} active · {zone.available_capacity} free slots ({zone.online_riders} online)
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <Badge
+                          variant={
+                            zone.severity === 'CRITICAL'
+                              ? 'red'
+                              : zone.severity === 'HIGH' || zone.severity === 'MEDIUM'
+                                ? 'amber'
+                                : 'emerald'
+                          }
+                        >
+                          {zone.severity === 'CRITICAL' ? 'Shortage' : zone.severity}
+                        </Badge>
+                        <span className="text-[10px] text-gray-400 font-tabular">
+                          ratio {zone.demand_supply_ratio.toFixed(2)} · {zone.surge_multiplier.toFixed(2)}×
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : ops.surgeZones.length === 0 ? (
                 <p className="text-xs text-gray-500 py-4">No active demand areas recorded yet.</p>
               ) : (
                 <div className="divide-y divide-[var(--border-color)]">
@@ -1119,6 +1234,65 @@ export function AdminApp({
               )}
             </section>
 
+            {/* Automated Recovery Activity */}
+            <section className="surface-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <RotateCcw className="h-4 w-4 text-amber-600" />
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-white">Recovery Activity</h2>
+                </div>
+                <span className="text-[11px] text-gray-500 font-tabular">{recoveryEvents.length} recent</span>
+              </div>
+              {recoveryEvents.length === 0 ? (
+                <p className="text-xs text-gray-500 py-4">
+                  No recent expirations, offline reassignments, or recovery alerts.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--border-color)] max-h-72 overflow-y-auto">
+                  {recoveryEvents.slice(0, 12).map((ev) => (
+                    <div key={ev.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge
+                            variant={
+                              ev.event_type === 'IN_TRANSIT_RIDER_OFFLINE_FLAGGED'
+                                ? 'red'
+                                : ev.event_type === 'OFFLINE_RIDER_REASSIGNED' || ev.event_type === 'OFFER_EXPIRED'
+                                  ? 'amber'
+                                  : ev.event_type === 'RIDER_RECONNECTED'
+                                    ? 'emerald'
+                                    : 'neutral'
+                            }
+                          >
+                            {ev.event_type.replaceAll('_', ' ')}
+                          </Badge>
+                          <button
+                            type="button"
+                            onClick={() => void openDispatchExplanation(ev.order_id)}
+                            className="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer"
+                          >
+                            {friendlyOrderRef(ev.order_id)}
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-gray-500 truncate">
+                          {typeof ev.metadata.explanation === 'string'
+                            ? ev.metadata.explanation
+                            : typeof ev.metadata.reason === 'string'
+                              ? ev.metadata.reason
+                              : `Recorded by ${ev.actor_role ?? 'system'}`}
+                        </p>
+                      </div>
+                      <span className="text-[10px] text-gray-400 font-tabular shrink-0">
+                        {friendlyRelativeTime(ev.created_at)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6">
             {/* Shared / Batched Routes */}
             <section className="surface-card p-5 space-y-3">
               <div className="flex items-center gap-2">
@@ -1243,6 +1417,156 @@ export function AdminApp({
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Slide-Over Order Dispatch Explanation Drawer (Admin-Only) */}
+      {explainOrderId && (
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Dispatch Explanation">
+          <div
+            className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
+            onClick={() => setExplainOrderId(null)}
+          />
+          <div className="relative z-10 w-full max-w-lg bg-[var(--bg-app)] border-l border-[var(--border-color)] shadow-xl h-full overflow-y-auto p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+                Dispatch Explanation · {friendlyOrderRef(explainOrderId)}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setExplainOrderId(null)}
+                className="h-8 w-8 rounded-lg hover:bg-[var(--bg-muted)] flex items-center justify-center text-gray-500 cursor-pointer"
+                aria-label="Close Dispatch Explanation"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {explainLoading ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-sm text-gray-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading decision history…
+              </div>
+            ) : !explainData ? (
+              <p className="text-xs text-gray-500">No explanation data available.</p>
+            ) : (
+              <div className="space-y-4 text-xs">
+                <div className="surface-card p-4 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={statusBadgeVariant(explainData.status as AdminOrder['status'])}>
+                      {friendlyStatus(explainData.status as AdminOrder['status'])}
+                    </Badge>
+                    <Badge variant="neutral">{friendlyDispatch(explainData.dispatch_status as AdminOrder['dispatch_status'])}</Badge>
+                    <span className="text-gray-500 font-tabular">
+                      Round {explainData.dispatch_round} · Attempt {explainData.dispatch_attempt}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    {explainData.summary}
+                  </p>
+                  {explainData.last_dispatch_reason && (
+                    <p className="font-mono text-[11px] text-gray-500">
+                      reason_code: {explainData.last_dispatch_reason}
+                    </p>
+                  )}
+                </div>
+
+                {explainData.assigned_rider_gps && (
+                  <div className="surface-card p-4 space-y-1.5">
+                    <p className="font-semibold text-gray-900 dark:text-white">Assigned Partner GPS Quality</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={
+                          explainData.assigned_rider_gps.gps_status === 'ONLINE'
+                            ? 'emerald'
+                            : explainData.assigned_rider_gps.gps_status === 'STALE'
+                              ? 'amber'
+                              : 'red'
+                        }
+                      >
+                        {explainData.assigned_rider_gps.gps_status}
+                      </Badge>
+                      <span className="text-gray-500">
+                        Quality: <strong>{explainData.assigned_rider_gps.gps_quality}</strong>
+                      </span>
+                      {explainData.assigned_rider_gps.accuracy_m !== null && (
+                        <span className="text-gray-500 font-tabular">
+                          ±{Math.round(explainData.assigned_rider_gps.accuracy_m)} m
+                        </span>
+                      )}
+                      {explainData.assigned_rider_gps.last_ping_age_seconds !== null && (
+                        <span className="text-gray-500 font-tabular">
+                          {explainData.assigned_rider_gps.last_ping_age_seconds}s ago
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="surface-card p-4 space-y-2">
+                  <p className="font-semibold text-gray-900 dark:text-white">
+                    Offer Attempts ({explainData.offers.length})
+                  </p>
+                  {explainData.offers.length === 0 ? (
+                    <p className="text-gray-500">No offers created yet.</p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--border-color)]">
+                      {explainData.offers.map((off) => (
+                        <li key={off.offer_id} className="py-2 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-medium text-gray-900 dark:text-white">
+                              #{off.attempt} · {friendlyPartnerRef(off.rider_id)}
+                            </span>
+                            <span className="text-gray-500 ml-2 font-tabular">
+                              {off.distance_km.toFixed(2)} km
+                            </span>
+                          </div>
+                          <Badge
+                            variant={
+                              off.state === 'ACCEPTED'
+                                ? 'emerald'
+                                : off.state === 'PENDING'
+                                  ? 'amber'
+                                  : 'neutral'
+                            }
+                          >
+                            {off.state}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="surface-card p-4 space-y-2">
+                  <p className="font-semibold text-gray-900 dark:text-white">Decision Timeline</p>
+                  <ul className="space-y-2">
+                    {explainData.timeline.map((t) => (
+                      <li key={t.id} className="rounded-lg bg-[var(--bg-muted)] px-3 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-gray-900 dark:text-white">
+                            {t.event_type.replaceAll('_', ' ')}
+                          </span>
+                          <span className="text-[10px] text-gray-400 font-tabular">
+                            {new Date(t.created_at).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        {typeof t.metadata.reason_code === 'string' && (
+                          <p className="font-mono text-[10px] text-gray-500">
+                            {t.metadata.reason_code}
+                          </p>
+                        )}
+                        {typeof t.metadata.explanation === 'string' && (
+                          <p className="text-[11px] text-gray-600 dark:text-gray-300">
+                            {t.metadata.explanation}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

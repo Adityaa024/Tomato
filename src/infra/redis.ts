@@ -76,6 +76,8 @@ export const RedisKeys = {
   riderActiveOrders: (riderId: string) => `riders:active_orders:${riderId}`,
   sseTicket: (ticket: string) => `sse:ticket:${ticket}`,
   surgeZone: (zoneId: string) => `surge:zone:${zoneId}`,
+  demandHeatmap: (windowMin: number) => `demand:heatmap:v1:${windowMin}`,
+  recoveryFlag: (orderId: string, riderId: string) => `recovery:in_transit_flag:${orderId}:${riderId}`,
   workerHeartbeat: 'worker:heartbeat',
 };
 

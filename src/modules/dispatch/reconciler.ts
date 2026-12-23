@@ -5,6 +5,7 @@ import { getDb } from '../../infra/db.js';
 import { logger } from '../../infra/logger.js';
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { sweepStaleRiders } from '../locations/service.js';
+import { recoverOfflineAssignedOrders } from './recovery.js';
 import { refreshAllZoneSurges } from './surge.js';
 import { checkDispatchInvariants, expireOffer } from './service.js';
 
@@ -12,6 +13,8 @@ export interface ReconcileSummary {
   expiredOffersProcessed: number;
   waitingOrdersRequeued: number;
   staleRidersEvicted: number;
+  offlineReassignedPrePickup: number;
+  inTransitOfflineFlagged: number;
 }
 
 /**
@@ -27,6 +30,8 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
   let expiredOffersProcessed = 0;
   let waitingOrdersRequeued = 0;
   let staleRidersEvicted = 0;
+  let offlineReassignedPrePickup = 0;
+  let inTransitOfflineFlagged = 0;
 
   // 1. Recover overdue PENDING offers missed by delayed jobs
   const overdueOffers = await db
@@ -96,6 +101,15 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     logger.warn({ err }, 'Reconciler stale rider sweep skipped due to Valkey error');
   }
 
+  // 3b. Recover offline assigned riders pre-pickup; flag (never reassign) in-transit offline riders.
+  try {
+    const rec = await recoverOfflineAssignedOrders();
+    offlineReassignedPrePickup = rec.reassignedPrePickup;
+    inTransitOfflineFlagged = rec.flaggedInTransit;
+  } catch (err) {
+    logger.warn({ err }, 'Reconciler offline assigned rider recovery failed');
+  }
+
   // 4. Refresh live zone surge metrics (B2)
   if (env.ENABLE_SURGE) {
     try {
@@ -121,5 +135,11 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     logger.warn({ err }, 'Reconciler invariant check failed');
   }
 
-  return { expiredOffersProcessed, waitingOrdersRequeued, staleRidersEvicted };
+  return {
+    expiredOffersProcessed,
+    waitingOrdersRequeued,
+    staleRidersEvicted,
+    offlineReassignedPrePickup,
+    inTransitOfflineFlagged,
+  };
 }

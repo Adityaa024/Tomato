@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Route,
   Search,
+  TrendingUp,
   UserCircle2,
   XCircle,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ import type {
   ActorOrder,
   AuthUser,
   RiderHistoryItem,
+  RiderHotspotItem,
   RiderOfferItem,
   RiderSummary,
 } from '@/types/api';
@@ -130,6 +132,9 @@ export function RiderApp({
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [historySearch, setHistorySearch] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [hotspots, setHotspots] = useState<RiderHotspotItem[]>([]);
+  const [hotspotsAvailable, setHotspotsAvailable] = useState(true);
+  const [hotspotsUpdatedAt, setHotspotsUpdatedAt] = useState<string | null>(null);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
@@ -255,6 +260,28 @@ export function RiderApp({
   useEffect(() => {
     if (tab === 'history') void loadHistory();
   }, [tab, loadHistory]);
+
+  const loadHotspots = useCallback(async () => {
+    if (!riderId) return;
+    try {
+      const res = await api.getRiderHotspots(riderId);
+      if (!mountedRef.current) return;
+      setHotspots(res.hotspots);
+      setHotspotsAvailable(res.location_available);
+      setHotspotsUpdatedAt(res.generated_at);
+    } catch {
+      // Non-fatal advisory section
+    }
+  }, [riderId]);
+
+  useEffect(() => {
+    if (tab !== 'online') return;
+    void loadHotspots();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadHotspots();
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [tab, loadHotspots]);
 
   const sendLocation = useCallback(async () => {
     if (!riderId || locInFlightRef.current) return;
@@ -834,6 +861,69 @@ export function RiderApp({
               }
               showFollowButton
             />
+
+            {/* Advisory-Only Busy Areas Recommendations */}
+            <section className="surface-card p-5 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">
+                    <TrendingUp className="h-4 w-4 text-[#E23744]" />
+                    Busy Areas
+                  </h3>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    Advisory only — does not move your GPS or guarantee future earnings.
+                  </p>
+                </div>
+                {hotspotsUpdatedAt && (
+                  <span className="text-[10px] text-gray-400 font-tabular shrink-0">
+                    Updated {new Date(hotspotsUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+              </div>
+
+              {!hotspotsAvailable ? (
+                <p className="text-xs text-gray-500">
+                  Send a location update or go online to see nearby busy areas.
+                </p>
+              ) : hotspots.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  No high-demand shortages nearby right now.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-color)]">
+                  {hotspots.map((spot) => (
+                    <li key={spot.zone_id} className="py-2.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-gray-900 dark:text-white">
+                            {spot.area_label}
+                          </span>
+                          <Badge
+                            variant={
+                              spot.demand_level === 'CRITICAL'
+                                ? 'red'
+                                : spot.demand_level === 'HIGH'
+                                  ? 'amber'
+                                  : 'neutral'
+                            }
+                          >
+                            {spot.demand_level === 'CRITICAL'
+                              ? 'Rider Shortage'
+                              : spot.demand_level === 'HIGH'
+                                ? 'High Demand'
+                                : 'Busy'}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{spot.explanation}</p>
+                      </div>
+                      <span className="text-xs font-semibold text-gray-700 dark:text-gray-200 font-tabular shrink-0">
+                        ~{spot.approx_distance_km.toFixed(1)} km
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
         )}
 

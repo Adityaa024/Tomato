@@ -18,6 +18,8 @@ import { collectLiveMetrics, formatPrometheusMetrics } from '../../infra/metrics
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import { requireRoles } from '../auth/guard.js';
+import { getDemandHeatmap } from '../dispatch/demand.js';
+import { getOrderDispatchExplanation, getRecentRecoveryEvents } from '../dispatch/recovery.js';
 import { refreshAllZoneSurges } from '../dispatch/surge.js';
 import {
   getRiderHeartbeatStatus,
@@ -200,12 +202,18 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       const list = await Promise.all(
         rows.map(async (r) => {
           let isOnline = false;
+          let gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE' = 'OFFLINE';
+          let gpsQuality: 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN' = 'UNKNOWN';
+          let accuracyM: number | null = null;
           let ageSeconds: number | null = null;
           let lat = r.lastLat;
           let lng = r.lastLng;
           try {
             const hb = await getRiderHeartbeatStatus(r.id, env.RIDER_OFFLINE_SECONDS);
             isOnline = hb.isOnline;
+            gpsStatus = hb.gpsStatus;
+            gpsQuality = hb.gpsQuality;
+            accuracyM = hb.accuracyM ?? null;
             ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
             if (hb.lat !== null && hb.lng !== null) {
               lat = hb.lat;
@@ -221,6 +229,10 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
             reserved_count: r.reservedCount,
             free_slots: Math.max(0, r.capacity - r.activeCount - r.reservedCount),
             is_online: isOnline,
+            gps_status: gpsStatus,
+            gps_quality: gpsQuality,
+            accuracy_m: accuracyM,
+            accepting_offers: r.acceptingOffers,
             last_ping_age_seconds: ageSeconds,
             location: lat !== null && lng !== null ? { lat, lng } : null,
           };
@@ -547,6 +559,58 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
         dispatch_status: result.dispatch_status,
         version: result.version,
       };
+    },
+  );
+
+  app.get(
+    '/api/admin/demand/heatmap',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Real-time aggregated zone demand heatmap (cached in Valkey)',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          refresh: z.enum(['true', 'false']).optional(),
+        }),
+      },
+    },
+    async (req) => {
+      return getDemandHeatmap({ bypassCache: req.query.refresh === 'true' });
+    },
+  );
+
+  app.get(
+    '/api/admin/recovery/events',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Recent automated dispatch recovery and reassignment audit events',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          limit: z.coerce.number().int().min(1).max(100).default(40),
+        }),
+      },
+    },
+    async (req) => {
+      return getRecentRecoveryEvents(req.query.limit);
+    },
+  );
+
+  app.get(
+    '/api/admin/orders/:id/dispatch-explanation',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Admin-only structured explanation of dispatch decisions and offer history for an order',
+        security: [{ bearerAuth: [] }],
+        params: orderIdParamSchema,
+      },
+    },
+    async (req) => {
+      return getOrderDispatchExplanation(req.params.id);
     },
   );
 };

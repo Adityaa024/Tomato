@@ -6,6 +6,9 @@ import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { authenticateRequest } from '../auth/guard.js';
 import { getRiderHeartbeatStatus } from '../locations/service.js';
+import { z } from 'zod/v4';
+import { REDIS_GEO_MAX_LAT, REDIS_GEO_MIN_LAT } from '../tracking/eta.js';
+import { getRiderHotspots } from './demand.js';
 import {
   acceptOfferResponseSchema,
   declineOfferResponseSchema,
@@ -49,6 +52,8 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       let isOnline = false;
+      let gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE' = 'OFFLINE';
+      let gpsQuality: 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN' = 'UNKNOWN';
       let ageSeconds: number | null = null;
       let accuracyM: number | null = null;
       let speedMps: number | null = null;
@@ -58,6 +63,8 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
       try {
         const hb = await getRiderHeartbeatStatus(rider.id, env.RIDER_OFFLINE_SECONDS);
         isOnline = hb.isOnline;
+        gpsStatus = hb.gpsStatus;
+        gpsQuality = hb.gpsQuality;
         ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
         accuracyM = hb.accuracyM ?? null;
         speedMps = hb.speedMps ?? null;
@@ -90,6 +97,8 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
         reserved_count: rider.reservedCount,
         free_slots: Math.max(0, rider.capacity - rider.activeCount - rider.reservedCount),
         is_online: isOnline,
+        gps_status: gpsStatus,
+        gps_quality: gpsQuality,
         accepting_offers: rider.acceptingOffers,
         last_ping_age_seconds: ageSeconds,
         accuracy_m: accuracyM,
@@ -126,6 +135,42 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
         claims: req.auth!,
         riderId: req.params.id,
         acceptingOffers: req.body.accepting_offers,
+      });
+    },
+  );
+
+  app.get(
+    '/api/riders/:id/hotspots',
+    {
+      preHandler: authenticateRequest,
+      schema: {
+        tags: ['Dispatch'],
+        summary: 'Advisory-only nearby Busy Areas recommendations (privacy-safe)',
+        security: [{ bearerAuth: [] }],
+        params: riderOffersParamSchema,
+        querystring: z.object({
+          lat: z.coerce.number().finite().min(REDIS_GEO_MIN_LAT).max(REDIS_GEO_MAX_LAT).optional(),
+          lng: z.coerce.number().finite().min(-180).max(180).optional(),
+          max_radius_km: z.coerce.number().finite().min(1).max(50).default(25),
+          limit: z.coerce.number().int().min(1).max(10).default(5),
+        }),
+      },
+    },
+    async (req) => {
+      const claims = req.auth!;
+      const riderId = req.params.id;
+      if (claims.role !== 'admin' && (claims.role !== 'rider' || claims.riderId !== riderId)) {
+        throw Errors.forbidden('FORBIDDEN_RIDER_ACCESS', 'Riders may only view their own hotspot recommendations');
+      }
+      if ((req.query.lat !== undefined) !== (req.query.lng !== undefined)) {
+        throw Errors.unprocessable('INVALID_COORDS', 'Both lat and lng query parameters must be supplied together');
+      }
+      return getRiderHotspots({
+        riderId,
+        overrideLat: req.query.lat,
+        overrideLng: req.query.lng,
+        maxRadiusKm: req.query.max_radius_km,
+        limit: req.query.limit,
       });
     },
   );

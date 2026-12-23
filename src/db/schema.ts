@@ -209,6 +209,10 @@ export const orders = pgTable(
     index('idx_orders_customer_placed').on(t.customerId, t.placedAt),
     index('idx_orders_restaurant_status').on(t.restaurantId, t.status),
     index('idx_orders_assigned_rider').on(t.assignedRiderId),
+    index('idx_orders_placed_at').on(t.placedAt),
+    index('idx_orders_active_assigned')
+      .on(t.status, t.dispatchStatus)
+      .where(sql`${t.status} IN ('READY','PICKED_UP')`),
   ],
 );
 
@@ -335,5 +339,12 @@ export const orderEvents = pgTable(
     metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index('idx_order_events_order_id').on(t.orderId, t.id)],
+  (t) => [
+    index('idx_order_events_order_id').on(t.orderId, t.id),
+    index('idx_order_events_recovery_created')
+      .on(t.createdAt)
+      .where(
+        sql`${t.eventType} IN ('OFFER_EXPIRED','OFFER_DECLINED','OFFER_CANCELLED','OFFLINE_RIDER_REASSIGNED','IN_TRANSIT_RIDER_OFFLINE_FLAGGED','ADMIN_REASSIGNED','RIDER_RECONNECTED')`,
+      ),
+  ],
 );

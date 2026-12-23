@@ -77,6 +77,10 @@ export interface AdminOrder {
   updated_at: string;
 }
 
+export type GpsStatus = 'ONLINE' | 'STALE' | 'OFFLINE';
+export type GpsQuality = 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN';
+export type DemandSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
 export interface AdminRider {
   id: string;
   capacity: number;
@@ -84,8 +88,119 @@ export interface AdminRider {
   reserved_count: number;
   free_slots: number;
   is_online: boolean;
+  gps_status?: GpsStatus;
+  gps_quality?: GpsQuality;
+  accuracy_m?: number | null;
+  accepting_offers?: boolean;
   last_ping_age_seconds: number | null;
   location: GeoPoint | null;
+}
+
+export interface DemandZoneSnapshot {
+  zone_id: string;
+  area_label: string;
+  center: GeoPoint;
+  radius_km: number;
+  waiting_orders: number;
+  recent_orders: number;
+  ready_orders: number;
+  active_deliveries: number;
+  online_riders: number;
+  available_capacity: number;
+  demand_supply_ratio: number;
+  surge_multiplier: number;
+  severity: DemandSeverity;
+  computed_at: string;
+  freshness_seconds: number;
+  is_stale: boolean;
+}
+
+export interface DemandHeatmapResponse {
+  enabled: boolean;
+  window_minutes: number;
+  zones: DemandZoneSnapshot[];
+  summary: {
+    total_zones: number;
+    critical_zones: number;
+    high_zones: number;
+    total_waiting_orders: number;
+    total_active_deliveries: number;
+    total_online_riders: number;
+    total_available_capacity: number;
+  };
+  generated_at: string;
+  cache_ttl_seconds: number;
+  cached: boolean;
+}
+
+export interface RiderHotspotItem {
+  zone_id: string;
+  area_label: string;
+  center: GeoPoint;
+  approx_distance_km: number;
+  demand_level: DemandSeverity;
+  surge_multiplier: number;
+  explanation: string;
+  updated_at: string;
+}
+
+export interface RiderHotspotsResponse {
+  advisory_only: true;
+  location_available: boolean;
+  rider_location: GeoPoint | null;
+  hotspots: RiderHotspotItem[];
+  generated_at: string;
+}
+
+export interface RecoveryEventItem {
+  id: number;
+  order_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  actor_role: string | null;
+  order_version: number;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface OrderDispatchExplanation {
+  order_id: string;
+  status: string;
+  dispatch_status: string;
+  surge_multiplier: number;
+  dispatch_round: number;
+  dispatch_attempt: number;
+  last_dispatch_reason: string | null;
+  summary: string;
+  assigned_rider_gps: {
+    rider_id: string;
+    gps_status: string;
+    gps_quality: string;
+    accuracy_m: number | null;
+    last_ping_age_seconds: number | null;
+  } | null;
+  offers: Array<{
+    offer_id: string;
+    rider_id: string;
+    state: string;
+    round: number;
+    attempt: number;
+    distance_km: number;
+    reason: string | null;
+    offered_at: string;
+    expires_at: string;
+    responded_at: string | null;
+  }>;
+  timeline: Array<{
+    id: number;
+    event_type: string;
+    actor_role: string | null;
+    from_status: string | null;
+    to_status: string | null;
+    metadata: Record<string, unknown>;
+    created_at: string;
+  }>;
 }
 
 export interface LiveMetricsSnapshot {
@@ -308,6 +423,8 @@ export interface RiderSummary {
   reserved_count: number;
   free_slots: number;
   is_online: boolean;
+  gps_status?: GpsStatus;
+  gps_quality?: GpsQuality;
   accepting_offers?: boolean;
   last_ping_age_seconds: number | null;
   accuracy_m?: number | null;

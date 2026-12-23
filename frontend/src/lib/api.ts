@@ -5,10 +5,14 @@ import type {
   AdminRider,
   AuthTokenResponse,
   AuthUser,
+  DemandHeatmapResponse,
   OpsSnapshot,
+  OrderDispatchExplanation,
   OrderStatus,
+  RecoveryEventItem,
   RestaurantInfo,
   RiderHistoryResponse,
+  RiderHotspotsResponse,
   RiderOfferItem,
   RiderSummary,
   SimStatus,
@@ -236,6 +240,9 @@ export const api = {
   getRiderOffers: (riderId: string, signal?: AbortSignal) =>
     apiRequest<{ offers: RiderOfferItem[] }>(`/api/riders/${riderId}/offers`, { signal }),
 
+  getRiderHotspots: (riderId: string, signal?: AbortSignal) =>
+    apiRequest<RiderHotspotsResponse>(`/api/riders/${riderId}/hotspots`, { signal }),
+
   acceptRiderOffer: (riderId: string, offerId: string) =>
     apiRequest<{
       offer_id: string;
@@ -267,6 +274,22 @@ export const api = {
 
   getOpsSnapshot: (signal?: AbortSignal) =>
     apiRequest<OpsSnapshot>('/api/admin/ops/snapshot', { signal }),
+
+  getDemandHeatmap: (refresh = false, signal?: AbortSignal) =>
+    apiRequest<DemandHeatmapResponse>(
+      `/api/admin/demand/heatmap${refresh ? '?refresh=true' : ''}`,
+      { signal },
+    ),
+
+  getRecoveryEvents: (limit = 30, signal?: AbortSignal) =>
+    apiRequest<{ events: RecoveryEventItem[] }>(`/api/admin/recovery/events?limit=${limit}`, {
+      signal,
+    }),
+
+  getOrderDispatchExplanation: (orderId: string, signal?: AbortSignal) =>
+    apiRequest<OrderDispatchExplanation>(`/api/admin/orders/${orderId}/dispatch-explanation`, {
+      signal,
+    }),
 
   reassignOrder: (orderId: string, reason = 'ADMIN_CONSOLE_REASSIGN') =>
     apiRequest<{ order_id: string; status: string; dispatch_status: string; version: number }>(

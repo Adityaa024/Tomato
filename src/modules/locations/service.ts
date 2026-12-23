@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
-import { assignments, riders } from '../../db/schema.js';
+import { assignments, orderEvents, orders, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { logger } from '../../infra/logger.js';
@@ -18,8 +18,28 @@ export interface NearbyRiderCandidate {
   ageMs: number;
 }
 
+export type GpsStatus = 'ONLINE' | 'STALE' | 'OFFLINE';
+export type GpsQuality = 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN';
+
+export function classifyGpsStatus(ageMs: number | null, staleSeconds: number, offlineSeconds: number): GpsStatus {
+  if (ageMs === null) return 'OFFLINE';
+  const ageSec = ageMs / 1000;
+  if (ageSec > offlineSeconds) return 'OFFLINE';
+  if (ageSec > staleSeconds) return 'STALE';
+  return 'ONLINE';
+}
+
+export function classifyGpsQuality(accuracyM: number | null | undefined): GpsQuality {
+  if (accuracyM === null || accuracyM === undefined || !Number.isFinite(accuracyM)) return 'UNKNOWN';
+  if (accuracyM <= 25) return 'HIGH';
+  if (accuracyM <= 100) return 'GOOD';
+  return 'POOR';
+}
+
 export interface RiderHeartbeatStatus {
   isOnline: boolean;
+  gpsStatus: GpsStatus;
+  gpsQuality: GpsQuality;
   ageMs: number | null;
   lat: number | null;
   lng: number | null;
@@ -167,6 +187,44 @@ export async function recordRiderLocation(params: {
       )
       .catch((err) => {
         logger.warn({ err, riderId }, 'Failed to enqueue wake-nearby job on rider reconnect');
+      });
+
+    // Clear any in-transit offline review flag and record audit event on active orders.
+    void getActiveOrderIdsForFanout(riderId)
+      .then(async (activeOrderIds) => {
+        if (activeOrderIds.length === 0) return;
+        const db = getDb();
+        for (const oid of activeOrderIds) {
+          await redis.del(RedisKeys.recoveryFlag(oid, riderId)).catch(() => {});
+          const [ord] = await db
+            .select({ status: orders.status, version: orders.version, lastDispatchReason: orders.lastDispatchReason })
+            .from(orders)
+            .where(eq(orders.id, oid))
+            .limit(1);
+          if (!ord) continue;
+          if (ord.lastDispatchReason === 'IN_TRANSIT_RIDER_OFFLINE') {
+            await db
+              .update(orders)
+              .set({ lastDispatchReason: 'RIDER_RECONNECTED', updatedAt: new Date(nowMs) })
+              .where(eq(orders.id, oid));
+          }
+          await db.insert(orderEvents).values({
+            orderId: oid,
+            eventType: 'RIDER_RECONNECTED',
+            fromStatus: ord.status,
+            toStatus: ord.status,
+            actorId: claims.actorId,
+            actorRole: claims.role,
+            orderVersion: ord.version,
+            metadataJson: {
+              rider_id: riderId,
+              reason: 'Rider resumed GPS heartbeats after offline window',
+            },
+          });
+        }
+      })
+      .catch((err) => {
+        logger.warn({ err, riderId }, 'Failed to record rider reconnect event on active order');
       });
   }
 
@@ -322,6 +380,8 @@ export async function getRiderHeartbeatStatus(
   if (scoreStr === null) {
     return {
       isOnline: false,
+      gpsStatus: 'OFFLINE',
+      gpsQuality: classifyGpsQuality(accuracyM),
       ageMs: null,
       lat,
       lng,
@@ -332,13 +392,17 @@ export async function getRiderHeartbeatStatus(
     };
   }
   const ageMs = Math.max(0, serverNowMs - Number(scoreStr));
+  const offlineSec = offlineSeconds ?? env.RIDER_OFFLINE_SECONDS;
+  const gpsStatus = classifyGpsStatus(ageMs, Math.min(env.GPS_STALE_SECONDS, offlineSec), offlineSec);
   return {
-    isOnline: ageMs <= offlineMs,
+    isOnline: gpsStatus !== 'OFFLINE',
+    gpsStatus,
+    gpsQuality: classifyGpsQuality(accuracyM),
     ageMs,
     lat,
     lng,
     serverNowMs,
-    stationarySeconds: ageMs <= offlineMs ? stationarySeconds : null,
+    stationarySeconds: gpsStatus !== 'OFFLINE' ? stationarySeconds : null,
     accuracyM,
     speedMps,
   };

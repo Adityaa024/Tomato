@@ -398,7 +398,8 @@ Source files:
 - [`reports/sim-eval-1797959666765.json`](reports/sim-eval-1797959666765.json) (Render Free Tier Run 2 after `cde8363`)
 - [`reports/sim-eval-1798024489079.json`](reports/sim-eval-1798024489079.json) (Render Free Tier pre-fix baseline `a2d6582` under 146+ historical waiting orders)
 - [`reports/sim-eval-1798027870045.json`](reports/sim-eval-1798027870045.json) (Render Free Tier post-fix `7652000` with priority dispatch & starvation-free reconciler)
-- [`reports/sim-eval-1798035381807.json`](reports/sim-eval-1798035381807.json) (Microsoft Azure `Standard_D2s_v5` Central India HTTPS production benchmark)
+- [`reports/sim-eval-1798035381807.json`](reports/sim-eval-1798035381807.json) (Microsoft Azure `Standard_D2s_v5` initial HTTPS benchmark, `7469b09`)
+- [`reports/sim-eval-1798038898116.json`](reports/sim-eval-1798038898116.json) (Microsoft Azure `Standard_D2s_v5` run-isolated HTTPS benchmark after batch-orphan fix, `f6999f9`; exact ID manifest [`reports/sim-run_1798038759704_cbb1d43d-ids.json`](reports/sim-run_1798038759704_cbb1d43d-ids.json))
 
 ---
 
@@ -415,24 +416,24 @@ Production stack running on **one Ubuntu 24.04 LTS VM** (`Standard_D2s_v5`, 2 vC
 
 ### Verified Azure vs Render Comparison (`100` riders / `300` orders / `120 s`, real HTTPS)
 
-| Metric | Render Free Tier (`0.1` vCPU, `7652000`) | Azure `Standard_D2s_v5` (`2` vCPU / `8` GiB, `7469b09`) | Improvement |
+| Metric | Render Free Tier (`0.1` vCPU, `7652000`) | Azure `Standard_D2s_v5` (`2` vCPU / `8` GiB, `f6999f9`) | Improvement |
 | --- | ---: | ---: | --- |
-| Report file | [`sim-eval-1798027870045.json`](reports/sim-eval-1798027870045.json) | [`sim-eval-1798035381807.json`](reports/sim-eval-1798035381807.json) | — |
-| Orders created / delivered | `297` / `116` (`39.1%` in 240 s) | **`300` / `300` (`100.0%` in 131.18 s)** | **2.59× delivered, 0 pending, 0 failed** |
-| Total elapsed time | `240.05 s` | **`131.18 s`** *(11.58 s after 120 s submit)* | **1.83× faster drain** |
-| `locationPing` throughput | `17.55 / s` (`4,214` pings) | **`19.50 / s` (`2,558` pings)** | Exact 100r / 5s target |
-| `orderCreate` (p50 / p95) | `6,633 / 8,933 ms` | **`151 / 1,642 ms`** | **43.9× faster p50** |
-| `locationPing` (p50 / p95) | `472 / 2,703 ms` | **`131 / 1,312 ms`** | **3.6× faster p50** |
-| `paymentWebhook` (p50 / p95) | `4,236 / 6,183 ms` | **`137 / 1,107 ms`** | **30.9× faster p50** |
-| `readyHttp` (p50 / p95) | `4,134 / 5,933 ms` | **`141 / 927 ms`** | **29.3× faster p50** |
-| `offerAccept` (p50 / p95) | `2,832 / 8,430 ms` | **`141 / 805 ms`** | **20.1× faster p50** |
-| `dbReadyToFirstOffer` (DB SQL, 312 orders) | — | **`p50: 33.5 ms` / `p95: 128.3 ms` / `p99: 1,087.3 ms`** | Sub-50 ms median dispatch |
-| `riderObservedReadyToOffer` (p50 / p95) | `126,595 / 167,426 ms` | **`949 / 2,258 ms`** | **133.4× faster p50** |
-| `readyToAssignment` (p50 / p95) | `128,881 / 170,360 ms` | **`1,088 / 2,992 ms`** | **118.5× faster p50** |
+| Report file | [`sim-eval-1798027870045.json`](reports/sim-eval-1798027870045.json) | [`sim-eval-1798038898116.json`](reports/sim-eval-1798038898116.json) | Run-isolated (`300` exact IDs) |
+| Orders created / delivered | `297` / `116` (`39.1%` in 240 s) | **`300` / `300` (`100.0%` in 129.19 s)** | **2.59× delivered, 0 pending, 0 failed** |
+| Total elapsed time | `240.05 s` | **`129.19 s`** *(9.58 s after 120 s submit)* | **1.86× faster drain** |
+| `locationPing` throughput | `17.55 / s` (`4,214` pings) | **`20.13 / s` (`2,601` pings)** | Exact 100r / 5s target |
+| `orderCreate` (p50 / p95 / p99) | `6,633 / 8,933 / 10,806 ms` | **`111 / 355 / 732 ms`** | **59.8× faster p50** |
+| `locationPing` (p50 / p95 / p99) | `472 / 2,703 / 3,989 ms` | **`114 / 368 / 754 ms`** | **4.1× faster p50** |
+| `paymentWebhook` (p50 / p95 / p99) | `4,236 / 6,183 / 7,369 ms` | **`101 / 257 / 594 ms`** | **41.9× faster p50** |
+| `readyHttp` (p50 / p95 / p99) | `4,134 / 5,933 / 7,290 ms` | **`104 / 238 / 493 ms`** | **39.8× faster p50** |
+| `offerAccept` (p50 / p95 / p99) | `2,832 / 8,430 / 9,694 ms` | **`109 / 324 / 565 ms`** | **26.0× faster p50** |
+| `dbReadyToFirstOffer` (exact 300 orders) | — | **`p50: 30.0 ms` / `p95: 55.0 ms` / `p99: 81.1 ms` / `max: 280.0 ms`** | Sub-35 ms median, sub-85 ms p99 |
+| `riderObservedReadyToOffer` (p50 / p95) | `126,595 / 167,426 ms` | **`853 / 1,300 ms`** *(monotonic)* | **148.4× faster p50** |
+| `readyToAssignment` (p50 / p95) | `128,881 / 170,360 ms` | **`997 / 1,602 ms`** *(monotonic)* | **129.3× faster p50** |
 | SSE streams / events received | `9/10` / `78` events | **`10/10` / `124` events** | Full stream delivery |
-| HTTP errors | `10` | `12` *(2 batch-revalidation `409`s + transient client NAT64)* | `0` failed orders |
-| **All 5 SQL concurrency invariants** | Protected (`/metrics` `401`) | **`0 / 0 / 0 / 0 / 0`** *(psql + auth `/metrics`)* | Spotless |
-| Route-aware 2-order batches | — | **`124` formed** (`84 COMPLETED`, `40 ACTIVE`) | Live B3 proven |
+| Unexpected / Server / Network errors | `10` | **`0` / `0` / `0`** *(+1 expected `409 BATCH_INCOMPATIBLE`, 3/3 safe retries ok)* | Zero app or transport failures |
+| **All 5 SQL concurrency invariants** | Protected (`/metrics` `401`) | **`0 / 0 / 0 / 0 / 0`** *(run-scoped & global)* | Spotless |
+| Run-scoped 2-order batches | — | **`121 COMPLETED`, `0 ACTIVE`** | Zero orphaned batches |
 | Host RAM used across 5 containers | 512 MB cap | **`~390 MiB` containers (`1.1 / 7.7 GiB` host)** | 85% headroom |
 
 ### Additional Verified Azure Checks

@@ -129,7 +129,7 @@ export function AppShell({
         <div className="p-3 border-t border-[var(--border-color)] space-y-2">
           <div className="flex items-center gap-2.5 px-2 py-1.5">
             <div className="h-8 w-8 rounded-full bg-[#FEF2F2] dark:bg-red-500/15 text-[#E23744] dark:text-red-300 flex items-center justify-center text-xs font-semibold shrink-0">
-              {(user.name || user.role).slice(0, 1).toUpperCase()}
+              {(friendlyDisplayName(user.name) || user.role).slice(0, 1).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{friendlyDisplayName(user.name)}</p>

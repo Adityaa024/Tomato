@@ -55,6 +55,13 @@ services:
     envVars:
       - key: VITE_API_BASE_URL
         value: https://tomato-live-ic3o.onrender.com
+    headers:
+      - path: /
+        name: Cache-Control
+        value: no-cache, must-revalidate
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache, must-revalidate
     routes:
       - type: rewrite
         source: /*

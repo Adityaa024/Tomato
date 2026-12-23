@@ -5,6 +5,7 @@ import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { ArcLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { Crosshair, RotateCcw } from 'lucide-react';
 import { getMapStyleUrl, friendlyPartnerRef } from '@/lib/labels';
+import { haversineKm } from '@/lib/utils';
 import type { RiderTrailSample } from '@/hooks/useOpsStream';
 import type { ActiveBatch, AdminOrder, AdminRider, GeoPoint, RestaurantInfo, RouteStop } from '@/types/api';
 
@@ -53,7 +54,9 @@ export function DeliveryMap({
   const searchElRef = useRef<HTMLDivElement | null>(null);
   const searchMarkerRef = useRef<maplibregl.Marker | null>(null);
   const autoFittedRef = useRef(false);
+  const lastFitKeyRef = useRef('');
   const [ready, setReady] = useState(false);
+  const [styleTick, setStyleTick] = useState(0);
   const [follow, setFollow] = useState(false);
   const [hovered, setHovered] = useState<{ x: number; y: number; text: string } | null>(null);
 
@@ -82,6 +85,9 @@ export function DeliveryMap({
     map.on('load', () => {
       map.addControl(overlay as unknown as maplibregl.IControl);
       setReady(true);
+    });
+    map.on('style.load', () => {
+      setStyleTick((v) => v + 1);
     });
 
     mapRef.current = map;
@@ -343,7 +349,8 @@ export function DeliveryMap({
       ],
     });
 
-    if (pts.length > 0 && !follow) {
+    const fitKey = `${pickup?.lat ?? ''},${pickup?.lng ?? ''}|${dropoff?.lat ?? ''},${dropoff?.lng ?? ''}|${selectedOrderId ?? ''}`;
+    if (pts.length > 0 && !follow && lastFitKeyRef.current !== fitKey) {
       const bounds = new maplibregl.LngLatBounds();
       for (const p of pts) bounds.extend(p.pos);
       map.fitBounds(bounds, {
@@ -351,9 +358,11 @@ export function DeliveryMap({
         maxZoom: 14.5,
         duration: 400,
       });
+      lastFitKeyRef.current = fitKey;
     }
   }, [
     ready,
+    styleTick,
     isFleetMode,
     riders,
     riderTrails,
@@ -490,7 +499,18 @@ export function DeliveryMap({
             </span>
           </>
         )}
-        <span className="text-[10px] text-gray-400">· Straight-line est.</span>
+        {(() => {
+          if (isFleetMode || !pickup || !dropoff) {
+            return <span className="text-[10px] text-gray-400">· Straight-line est.</span>;
+          }
+          const km = haversineKm(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
+          const text = km >= 10 ? `${Math.round(km).toLocaleString()} km` : `${km.toFixed(1)} km`;
+          return (
+            <span className={`text-[10px] ${km > 25 ? 'font-semibold text-red-600 dark:text-red-400' : 'text-gray-400'}`}>
+              · ~{text} straight-line{km > 25 ? ' (out of range)' : ''}
+            </span>
+          );
+        })()}
       </div>
     </div>
   );

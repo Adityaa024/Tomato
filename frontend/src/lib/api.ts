@@ -122,8 +122,18 @@ export const api = {
       body: payload,
     }),
 
-  getRestaurants: (signal?: AbortSignal) =>
-    apiRequest<{ restaurants: RestaurantInfo[] }>('/api/restaurants', { signal }),
+  getRestaurants: (
+    opts?: { ids?: string[]; nearLat?: number; nearLng?: number; radiusKm?: number },
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.ids && opts.ids.length > 0) params.set('ids', opts.ids.join(','));
+    if (opts?.nearLat !== undefined) params.set('near_lat', String(opts.nearLat));
+    if (opts?.nearLng !== undefined) params.set('near_lng', String(opts.nearLng));
+    if (opts?.radiusKm !== undefined) params.set('radius_km', String(opts.radiusKm));
+    const qs = params.toString();
+    return apiRequest<{ restaurants: RestaurantInfo[] }>(`/api/restaurants${qs ? `?${qs}` : ''}`, { signal });
+  },
 
   listMyOrders: (limit = 50, status?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(limit) });

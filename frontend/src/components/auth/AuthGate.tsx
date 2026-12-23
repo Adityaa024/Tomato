@@ -119,6 +119,7 @@ export function AuthGate({
 
       const sandbox: EvalSandboxSession = {
         createdAt: new Date().toISOString(),
+        near: { lat: 28.4595, lng: 77.0266 },
         actors: [
           { label: 'Customer', role: 'customer', id: c.id, token: c.token },
           { label: 'Restaurant', role: 'restaurant', id: rest.id, token: rest.token },

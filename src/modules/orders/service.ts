@@ -20,6 +20,7 @@ import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import { invalidateRiderActiveOrdersCache } from '../locations/service.js';
+import { haversineKm } from '../tracking/eta.js';
 import { majorToMinor, minorToMajor } from './money.js';
 import type { CreateOrderRequest, OrderResponse, UpdateOrderStatusRequest } from './schemas.js';
 import { assertValidTransition } from './stateMachine.js';
@@ -182,6 +183,23 @@ export async function createOrder(params: {
   const deliveryLng =
     input.delivery?.lng ?? input.delivery_lng ?? customer.defaultLng ?? restaurant.lng;
   const deliveryAddress = input.delivery?.address ?? input.delivery_address ?? null;
+
+  const deliveryDistanceKm = haversineKm(
+    restaurant.lat,
+    restaurant.lng,
+    deliveryLat,
+    deliveryLng,
+  );
+  if (deliveryDistanceKm > env.MAX_DELIVERY_DISTANCE_KM) {
+    throw Errors.unprocessable(
+      'DELIVERY_OUT_OF_RANGE',
+      `Delivery location is ${deliveryDistanceKm.toFixed(1)} km from the restaurant (maximum allowed is ${env.MAX_DELIVERY_DISTANCE_KM} km)`,
+      {
+        distance_km: Number(deliveryDistanceKm.toFixed(2)),
+        max_distance_km: env.MAX_DELIVERY_DISTANCE_KM,
+      },
+    );
+  }
 
   const requestHash = computeRequestHash({
     restaurant_id: input.restaurant_id,

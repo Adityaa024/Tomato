@@ -62,7 +62,14 @@ export function RiderApp({
 
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [locationMode, setLocationMode] = useState<'demo' | 'gps'>('demo');
-  const [demoPos, setDemoPos] = useState({ lat: 28.4598, lng: 77.0268 });
+  const [demoPos, setDemoPos] = useState(() =>
+    evalSandbox?.near
+      ? {
+          lat: Number((evalSandbox.near.lat + 0.0005).toFixed(6)),
+          lng: Number((evalSandbox.near.lng + 0.0004).toFixed(6)),
+        }
+      : { lat: 28.4598, lng: 77.0268 },
+  );
   const demoPosRef = useRef(demoPos);
   demoPosRef.current = demoPos;
   const nowMs = useNowTicker(1000);
@@ -248,7 +255,12 @@ export function RiderApp({
       }
       subHeader={
         evalSandbox ? (
-          <DemoGuideBar currentRole="rider" sandbox={evalSandbox} onSwitch={onSwitchEvalActor} />
+          <DemoGuideBar
+            currentRole="rider"
+            sandbox={evalSandbox}
+            onSwitch={onSwitchEvalActor}
+            activeStepIndex={activeDeliveries.length > 0 && offers.length === 0 ? 5 : 3}
+          />
         ) : undefined
       }
     >

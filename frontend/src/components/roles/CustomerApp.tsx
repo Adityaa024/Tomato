@@ -37,7 +37,7 @@ import {
   PRESET_ORDER_AMOUNTS,
   statusBadgeVariant,
 } from '@/lib/labels';
-import { cn, ORDER_LIFECYCLE_STEPS } from '@/lib/utils';
+import { cn, haversineKm, ORDER_LIFECYCLE_STEPS } from '@/lib/utils';
 import type { EvalSandboxActor, EvalSandboxSession } from '@/lib/auth';
 import type { ActorOrder, AuthUser, RestaurantInfo } from '@/types/api';
 
@@ -75,8 +75,8 @@ export function CustomerApp({
   const [amount, setAmount] = useState<number>(499);
   const [addressId, setAddressId] = useState(PRESET_ADDRESSES[0]!.id);
   const [showAdvancedOrder, setShowAdvancedOrder] = useState(false);
-  const [customLat, setCustomLat] = useState('28.6315');
-  const [customLng, setCustomLng] = useState('77.2167');
+  const [customLat, setCustomLat] = useState('28.4680');
+  const [customLng, setCustomLng] = useState('77.0331');
   const [customKey, setCustomKey] = useState('');
   // Synchronous double-click lock + stable Idempotency-Key per form draft (regenerated only after success or input edit).
   const submittingRef = useRef(false);
@@ -88,12 +88,17 @@ export function CustomerApp({
 
   const loadData = useCallback(async () => {
     try {
-      const [restRes, ordRes] = await Promise.all([api.getRestaurants(), api.listMyOrders(50)]);
+      const evalRestId = evalSandbox?.actors.find((a) => a.role === 'restaurant')?.id;
+      const [restRes, ordRes] = await Promise.all([
+        evalRestId ? api.getRestaurants({ ids: [evalRestId] }) : api.getRestaurants(),
+        api.listMyOrders(50),
+      ]);
       setRestaurants(restRes.restaurants);
       if (restRes.restaurants.length > 0 && !restaurantId) {
-        const evalRestId = evalSandbox?.actors.find((a) => a.role === 'restaurant')?.id;
         const match = restRes.restaurants.find((r) => r.id === evalRestId) ?? restRes.restaurants[0]!;
         setRestaurantId(match.id);
+        setCustomLat((match.lat + 0.0085).toFixed(4));
+        setCustomLng((match.lng + 0.0065).toFixed(4));
       }
       setOrders(ordRes.orders);
       if (ordRes.orders.length > 0 && !selectedOrderId) {
@@ -141,9 +146,15 @@ export function CustomerApp({
           : o,
       ),
     );
-  }, [tracking.snapshot?.status, tracking.snapshot?.payment_status, tracking.snapshot?.assigned_rider_id]);
+  }, [tracking.snapshot?.status, tracking.snapshot?.payment_status, tracking.snapshot?.dispatch_status, tracking.snapshot?.assigned_rider_id]);
 
   const activeRestaurant = restaurants.find((r) => r.id === restaurantId) ?? null;
+
+  useEffect(() => {
+    if (!activeRestaurant) return;
+    setCustomLat((activeRestaurant.lat + 0.0085).toFixed(4));
+    setCustomLng((activeRestaurant.lng + 0.0065).toFixed(4));
+  }, [activeRestaurant?.id]);
   const isNearCentralDelhi =
     activeRestaurant === null ||
     (Math.abs(activeRestaurant.lat - 28.6139) < 0.08 && Math.abs(activeRestaurant.lng - 77.209) < 0.08);
@@ -165,13 +176,23 @@ export function CustomerApp({
     const preset = addressOptions.find((a) => a.id === addressId) ?? addressOptions[0]!;
     const dropLat = showAdvancedOrder ? Number(customLat) : preset.lat;
     const dropLng = showAdvancedOrder ? Number(customLng) : preset.lng;
+    if (!Number.isFinite(dropLat) || !Number.isFinite(dropLng) || dropLat < -85 || dropLat > 85 || dropLng < -180 || dropLng > 180) {
+      submittingRef.current = false;
+      setBusy(null);
+      setNotice({ tone: 'err', text: 'Please enter valid delivery latitude and longitude coordinates.' });
+      return;
+    }
     const idemKey = showAdvancedOrder && customKey.trim() ? customKey.trim() : draftKeyRef.current;
 
     try {
       const created = await api.createOrder(idemKey, {
         restaurant_id: restaurantId,
         total: amount,
-        delivery: { lat: dropLat, lng: dropLng, address: preset.label },
+        delivery: {
+          lat: dropLat,
+          lng: dropLng,
+          address: showAdvancedOrder ? 'Custom delivery pin' : preset.label,
+        },
       });
       draftKeyRef.current = `order-${crypto.randomUUID()}`;
       setSelectedOrderId(created.id);
@@ -251,6 +272,27 @@ export function CustomerApp({
       }
     : selectedOrder;
   const stepIndex = activeOrder ? ORDER_LIFECYCLE_STEPS.indexOf(activeOrder.status) : -1;
+  const activeOrderDistanceKm = activeOrder
+    ? haversineKm(
+        activeOrder.pickup.lat,
+        activeOrder.pickup.lng,
+        activeOrder.delivery.lat,
+        activeOrder.delivery.lng,
+      )
+    : null;
+  const demoStepIndex = !activeOrder
+    ? 0
+    : activeOrder.status === 'DELIVERED'
+      ? 5
+      : activeOrder.status === 'PICKED_UP' || (activeOrder.status === 'READY' && activeOrder.assigned_rider_id)
+        ? 4
+        : activeOrder.status === 'READY'
+          ? 3
+          : activeOrder.status === 'ACCEPTED' || activeOrder.payment_status === 'SUCCEEDED'
+            ? 2
+            : 1;
+  const isTerminalOrder =
+    activeOrder !== null && (activeOrder.status === 'DELIVERED' || activeOrder.status === 'CANCELLED');
 
   return (
     <AppShell
@@ -260,7 +302,7 @@ export function CustomerApp({
       navItems={navItems}
       activeTab={tab}
       onSelectTab={(id) => setTab(id as CustomerTab)}
-      liveState={tab === 'track' && activeOrder ? tracking.connectionState : undefined}
+      liveState={tab === 'track' && activeOrder && !isTerminalOrder ? tracking.connectionState : undefined}
       dark={dark}
       onToggleTheme={onToggleTheme}
       evalSandbox={evalSandbox}
@@ -274,7 +316,12 @@ export function CustomerApp({
       }
       subHeader={
         evalSandbox ? (
-          <DemoGuideBar currentRole="customer" sandbox={evalSandbox} onSwitch={onSwitchEvalActor} />
+          <DemoGuideBar
+            currentRole="customer"
+            sandbox={evalSandbox}
+            onSwitch={onSwitchEvalActor}
+            activeStepIndex={demoStepIndex}
+          />
         ) : undefined
       }
     >
@@ -550,6 +597,13 @@ export function CustomerApp({
                   </Badge>
                 </div>
 
+                {/* Out-of-range warning for legacy orders placed across distant cities */}
+                {activeOrderDistanceKm !== null && activeOrderDistanceKm > 25 && (
+                  <div className="rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-3 text-xs text-red-800 dark:text-red-200">
+                    This order’s drop-off is <strong>{Math.round(activeOrderDistanceKm).toLocaleString()} km</strong> from the restaurant (outside normal city delivery range). Please cancel it and place a new local order.
+                  </div>
+                )}
+
                 {/* Next Action Highlight Box */}
                 {activeOrder.payment_status === 'PENDING' && activeOrder.status !== 'CANCELLED' && (
                   <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3.5 space-y-2.5">
@@ -686,7 +740,7 @@ export function CustomerApp({
         <div className="max-w-lg mx-auto surface-card p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="h-12 w-12 rounded-full bg-[#FEF2F2] text-[#E23744] flex items-center justify-center text-lg font-bold">
-              {user.name.slice(0, 1).toUpperCase()}
+              {friendlyDisplayName(user.name).slice(0, 1).toUpperCase()}
             </div>
             <div>
               <h2 className="text-base font-semibold text-gray-900 dark:text-white">{friendlyDisplayName(user.name)}</h2>

@@ -637,4 +637,57 @@ describe('Phase 1 Integration (real PostgreSQL + real Redis + pg-boss)', () => {
     expect(body.customers).toHaveLength(300);
     expect(elapsedMs).toBeLessThan(5000);
   });
+
+  it('rejects cross-city orders exceeding MAX_DELIVERY_DISTANCE_KM and supports GET /api/restaurants filters', async () => {
+    const kochiRes = await app.inject({
+      method: 'POST',
+      url: '/api/eval/actors',
+      payload: {
+        riders: 0,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 9.9312, lng: 76.2673 },
+        rider_capacity: 2,
+      },
+    });
+    expect(kochiRes.statusCode).toBe(200);
+    const kochi = kochiRes.json() as {
+      restaurants: Array<{ id: string }>;
+      customers: Array<{ token: string }>;
+    };
+
+    const farOrder = await app.inject({
+      method: 'POST',
+      url: '/api/orders',
+      headers: {
+        authorization: `Bearer ${kochi.customers[0]!.token}`,
+        'idempotency-key': `far-order-${Date.now()}`,
+      },
+      payload: {
+        restaurant_id: kochi.restaurants[0]!.id,
+        total: 249,
+        delivery: { lat: 28.6315, lng: 77.2167, address: 'Connaught Place' },
+      },
+    });
+    expect(farOrder.statusCode).toBe(422);
+    expect(farOrder.json().error.code).toBe('DELIVERY_OUT_OF_RANGE');
+
+    const byId = await app.inject({
+      method: 'GET',
+      url: `/api/restaurants?ids=${kochi.restaurants[0]!.id}`,
+      headers: { authorization: `Bearer ${kochi.customers[0]!.token}` },
+    });
+    expect(byId.statusCode).toBe(200);
+    expect(byId.json().restaurants).toHaveLength(1);
+    expect(byId.json().restaurants[0].id).toBe(kochi.restaurants[0]!.id);
+
+    const nearDelhi = await app.inject({
+      method: 'GET',
+      url: '/api/restaurants?near_lat=28.6139&near_lng=77.2090&radius_km=25',
+      headers: { authorization: `Bearer ${kochi.customers[0]!.token}` },
+    });
+    expect(nearDelhi.statusCode).toBe(200);
+    const nearIds = (nearDelhi.json().restaurants as Array<{ id: string }>).map((r) => r.id);
+    expect(nearIds).not.toContain(kochi.restaurants[0]!.id);
+  });
 });

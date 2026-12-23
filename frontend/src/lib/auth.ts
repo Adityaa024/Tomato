@@ -16,6 +16,7 @@ export interface EvalSandboxActor {
 
 export interface EvalSandboxSession {
   createdAt: string;
+  near?: { lat: number; lng: number };
   actors: EvalSandboxActor[];
 }
 

@@ -250,6 +250,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
           })
           .from(restaurants)
           .where(eq(restaurants.isActive, true))
+          .orderBy(desc(restaurants.createdAt))
           .limit(200),
       ]);
 

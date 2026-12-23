@@ -45,6 +45,7 @@ const envSchema = z.object({
   RIDER_OFFLINE_SECONDS: z.coerce.number().int().min(5).max(600).default(60),
   REQUIRE_FRESH_ON_ACCEPT: booleanString.default(true),
   DISPATCH_RADII_KM: csvNumbers([2, 4, 7, 10]),
+  MAX_DELIVERY_DISTANCE_KM: z.coerce.number().min(1).max(500).default(50),
   DISPATCH_BACKOFF_SECONDS: csvNumbers([5, 10, 20, 30]),
   RECONCILER_INTERVAL_SECONDS: z.coerce.number().int().min(2).max(300).default(15),
   WORKER_DISPATCH_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),

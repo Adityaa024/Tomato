@@ -108,6 +108,8 @@ export function friendlyErrorMessage(code: string, fallback: string): string {
     case 'FORBIDDEN_ORDER_ACCESS':
     case 'FORBIDDEN_RIDER_ACCESS':
       return 'You don’t have permission to access this item.';
+    case 'DELIVERY_OUT_OF_RANGE':
+      return 'That delivery address is too far from the restaurant. Please pick a nearby location within the city.';
     case 'LOCATION_STORE_UNAVAILABLE':
       return 'Live location updates are temporarily unavailable. Please retry.';
     default:

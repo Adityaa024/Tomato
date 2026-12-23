@@ -5,6 +5,7 @@ import { orders, restaurants } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { authenticateRequest } from '../auth/guard.js';
+import { haversineKm, REDIS_GEO_MAX_LAT, REDIS_GEO_MIN_LAT } from '../tracking/eta.js';
 import { minorToMajor } from './money.js';
 import {
   createOrderRequestSchema,
@@ -22,12 +23,38 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
       preHandler: authenticateRequest,
       schema: {
         tags: ['Orders'],
-        summary: 'List active restaurants for order creation',
+        summary: 'List active restaurants (newest first; supports ids and near filters)',
         security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          ids: z.string().max(4000).optional(),
+          near_lat: z.coerce.number().finite().min(REDIS_GEO_MIN_LAT).max(REDIS_GEO_MAX_LAT).optional(),
+          near_lng: z.coerce.number().finite().min(-180).max(180).optional(),
+          radius_km: z.coerce.number().finite().min(1).max(100).default(25),
+          limit: z.coerce.number().int().min(1).max(100).default(50),
+        }),
       },
     },
-    async () => {
-      const rows = await getDb()
+    async (req) => {
+      const { ids, near_lat, near_lng, radius_km, limit } = req.query;
+      const db = getDb();
+      const conditions = [eq(restaurants.isActive, true)];
+
+      if (ids && ids.trim().length > 0) {
+        const parsedIds = ids
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        for (const id of parsedIds) {
+          if (!z.uuid().safeParse(id).success) {
+            throw Errors.unprocessable('INVALID_RESTAURANT_ID', `Invalid restaurant UUID: ${id}`);
+          }
+        }
+        if (parsedIds.length > 0) {
+          conditions.push(inArray(restaurants.id, parsedIds.slice(0, 50)));
+        }
+      }
+
+      const rows = await db
         .select({
           id: restaurants.id,
           name: restaurants.name,
@@ -36,8 +63,22 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
           zone_id: restaurants.zoneId,
         })
         .from(restaurants)
-        .where(eq(restaurants.isActive, true))
-        .limit(100);
+        .where(and(...conditions))
+        .orderBy(desc(restaurants.createdAt))
+        .limit(near_lat !== undefined && near_lng !== undefined ? 500 : limit);
+
+      if (near_lat !== undefined && near_lng !== undefined) {
+        const filtered = rows
+          .map((r) => ({
+            ...r,
+            distance_km: Number(haversineKm(near_lat, near_lng, r.lat, r.lng).toFixed(2)),
+          }))
+          .filter((r) => r.distance_km <= radius_km)
+          .sort((a, b) => a.distance_km - b.distance_km)
+          .slice(0, limit);
+        return { restaurants: filtered };
+      }
+
       return { restaurants: rows };
     },
   );

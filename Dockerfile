@@ -18,8 +18,9 @@ RUN corepack enable && corepack prepare pnpm@11.24.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/src/db/migrations ./src/db/migrations
+COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --from=builder --chown=node:node /app/src/db/migrations ./src/db/migrations
 
+USER node
 EXPOSE 3000
 CMD ["sh", "-c", "node dist/scripts/migrate.js && node dist/src/server.js"]

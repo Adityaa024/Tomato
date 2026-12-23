@@ -12,7 +12,7 @@ import {
 import { getDb, getPool, withDeadlockRetry } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { logger } from '../../infra/logger.js';
-import { getDispatchQueue } from '../../infra/queue.js';
+import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { getRedis, publishJson, RedisChannels, RedisKeys } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import {
@@ -113,6 +113,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       dispatchStatus: orders.dispatchStatus,
       dispatchRound: orders.dispatchRound,
       dispatchAttempt: orders.dispatchAttempt,
+      readyAt: orders.readyAt,
       restaurantId: orders.restaurantId,
       deliveryLat: orders.deliveryLat,
       deliveryLng: orders.deliveryLng,
@@ -483,8 +484,27 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
     }
   }
 
-  // No eligible rider succeeded in this round -> expand radius or wait with capped backoff.
-  const isEndOfCycle = radiusIndex === radii.length - 1;
+  // No eligible rider succeeded in this round -> check max radius fast-path so stranded areas
+  // jump straight to backoff instead of burning 4 separate DB transactions per retry cycle.
+  const maxRadiusKm = radii[radii.length - 1]!;
+  let skipToBackoff = false;
+  if (radiusIndex < radii.length - 1 && nearby.length === 0) {
+    try {
+      const anyInMax = await searchFreshNearbyRiders({
+        lat: restaurant.lat,
+        lng: restaurant.lng,
+        radiusKm: maxRadiusKm,
+        offlineSeconds: env.RIDER_OFFLINE_SECONDS,
+      });
+      if (anyInMax.length === 0) {
+        skipToBackoff = true;
+      }
+    } catch {
+      skipToBackoff = false;
+    }
+  }
+
+  const isEndOfCycle = radiusIndex === radii.length - 1 || skipToBackoff;
   const nextRound = currentRound + 1;
   const cycleNumber = Math.floor((currentRound - 1) / radii.length);
 
@@ -511,14 +531,30 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
 
       await queue.enqueueDispatchOrder(
         { orderId, round: nextRound },
-        { tx, singletonKey: `dispatch:${orderId}:r${nextRound}` },
+        { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${orderId}:r${nextRound}` },
       );
     });
 
     return { outcome: 'EXPANDED_RADIUS', nextRound, nextRadiusKm };
   }
 
-  const delaySeconds = backoffs[Math.min(cycleNumber, backoffs.length - 1)]!;
+  // Stop infinite background retry loops for ancient unmatched orders (>30 min since READY).
+  // Order remains READY/WAITING honestly and can still be manually re-dispatched via admin /reassign.
+  if (initial.readyAt && Date.now() - initial.readyAt.getTime() > 30 * 60_000) {
+    await db
+      .update(orders)
+      .set({
+        lastDispatchReason: 'NO_AVAILABLE_RIDER',
+        updatedAt: sql`clock_timestamp()`,
+      })
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'READY'), eq(orders.dispatchStatus, 'WAITING')));
+    return { outcome: 'NOOP', reason: 'MAX_AUTO_WAIT_EXCEEDED' };
+  }
+
+  // Exponential backoff capped at 120s for repeated empty-supply cycles (instant wake-up still fires
+  // immediately when a rider reconnects or frees capacity in the same geographic area).
+  const baseDelay = backoffs[Math.min(cycleNumber, backoffs.length - 1)]!;
+  const delaySeconds = Math.min(120, cycleNumber >= backoffs.length ? Math.max(baseDelay * 2, 60) : baseDelay);
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`);
     const [ord] = await tx
@@ -540,7 +576,12 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
 
     await queue.enqueueDispatchOrder(
       { orderId, round: nextRound },
-      { tx, startAfterSeconds: delaySeconds, singletonKey: `dispatch:${orderId}:r${nextRound}` },
+      {
+        tx,
+        priority: DISPATCH_PRIORITY.RETRY,
+        startAfterSeconds: delaySeconds,
+        singletonKey: `dispatch:${orderId}:r${nextRound}`,
+      },
     );
   });
 
@@ -689,7 +730,7 @@ export async function acceptOffer(params: {
 
           await queue.enqueueDispatchOrder(
             { orderId: order.id, round: order.dispatchRound },
-            { tx, singletonKey: `dispatch:${order.id}:after:${offer.id}` },
+            { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${order.id}:after:${offer.id}` },
           );
           redispatched = true;
         }
@@ -763,7 +804,7 @@ export async function acceptOffer(params: {
 
         await queue.enqueueDispatchOrder(
           { orderId: order.id, round: order.dispatchRound },
-          { tx, singletonKey: `dispatch:${order.id}:offline:${offer.id}` },
+          { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${order.id}:offline:${offer.id}` },
         );
 
         await tx.insert(orderEvents).values({
@@ -1090,7 +1131,7 @@ export async function declineOffer(params: {
 
         await queue.enqueueDispatchOrder(
           { orderId: order.id, round: order.dispatchRound },
-          { tx, singletonKey: `dispatch:${order.id}:declined:${offer.id}` },
+          { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${order.id}:declined:${offer.id}` },
         );
       }
 
@@ -1192,7 +1233,7 @@ export async function expireOffer(offerId: string): Promise<ExpireOutcome> {
 
         await queue.enqueueDispatchOrder(
           { orderId: order.id, round: order.dispatchRound },
-          { tx, singletonKey: `dispatch:${order.id}:after:${offer.id}` },
+          { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${order.id}:after:${offer.id}` },
         );
         redispatched = true;
       }
@@ -1228,25 +1269,51 @@ export async function expireOffer(offerId: string): Promise<ExpireOutcome> {
 }
 
 /**
- * Wakes oldest waiting READY orders when a rider becomes free or reconnects.
+ * Wakes waiting READY orders geographically near the zone where a rider came online or freed a slot.
+ * Scoped to the rider's coordinate neighborhood (~12 km box), bounded to orders READY within 30 min,
+ * and deduplicated against active/queued pg-boss jobs so cross-city backlog can never storm the queue.
  */
-export async function wakeNearbyWaitingOrders(_zoneId: string, _riderId?: string): Promise<number> {
+export async function wakeNearbyWaitingOrders(zoneId: string, _riderId?: string): Promise<number> {
   const db = getDb();
   const queue = getDispatchQueue();
 
-  // B2 Surge: prioritize highest surge-multiplier zones first, then oldest READY order.
+  const match = /^z_(-?\d+(?:\.\d+)?)_(-?\d+(?:\.\d+)?)$/.exec(zoneId);
+  const geoFilter = match
+    ? and(
+        sql`${restaurants.lat} BETWEEN ${Number(match[1]) - 0.12} AND ${Number(match[1]) + 0.12}`,
+        sql`${restaurants.lng} BETWEEN ${Number(match[2]) - 0.12} AND ${Number(match[2]) + 0.12}`,
+      )
+    : eq(restaurants.zoneId, zoneId);
+
+  // B2 Surge: prioritize highest surge-multiplier zones first, then freshest READY orders.
   const waiting = await db
     .select({ id: orders.id, dispatchRound: orders.dispatchRound })
     .from(orders)
-    .where(and(eq(orders.status, 'READY'), eq(orders.dispatchStatus, 'WAITING')))
-    .orderBy(desc(orders.surgeMultiplier), asc(orders.readyAt))
-    .limit(25);
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(orders.status, 'READY'),
+        eq(orders.dispatchStatus, 'WAITING'),
+        geoFilter,
+        sql`${orders.readyAt} >= clock_timestamp() - interval '30 minutes'`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM pgboss.job j
+          WHERE j.name = 'dispatch.order'
+            AND j.state IN ('created', 'retry', 'active')
+            AND j.start_after <= clock_timestamp() + interval '1 second'
+            AND j.data->>'orderId' = ${orders.id}::text
+        )`,
+      ),
+    )
+    .orderBy(desc(orders.surgeMultiplier), desc(orders.readyAt))
+    .limit(20);
 
+  const bucket = Math.floor(Date.now() / 15_000);
   let enqueued = 0;
   for (const ord of waiting) {
     await queue.enqueueDispatchOrder(
       { orderId: ord.id, round: ord.dispatchRound },
-      { singletonKey: `dispatch:${ord.id}:wake:${Date.now()}` },
+      { priority: DISPATCH_PRIORITY.WAKE, singletonKey: `dispatch:${ord.id}:wake:${bucket}` },
     );
     enqueued += 1;
   }

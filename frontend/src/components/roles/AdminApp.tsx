@@ -38,6 +38,7 @@ import {
   friendlyCurrency,
   friendlyDelay,
   friendlyDispatch,
+  friendlyDisplayName,
   friendlyErrorMessage,
   friendlyEtaText,
   friendlyOrderRef,
@@ -626,7 +627,7 @@ export function AdminApp({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold text-gray-900 dark:text-white">
-                          {order.restaurant_name}
+                          {friendlyDisplayName(order.restaurant_name)}
                         </span>
                         <span className="text-xs text-gray-400">{friendlyOrderRef(order.id)}</span>
                         <Badge variant={statusBadgeVariant(order.status)}>{friendlyStatus(order.status)}</Badge>
@@ -736,7 +737,7 @@ export function AdminApp({
                     return (
                       <tr key={order.id} className="hover:bg-[var(--bg-muted)]/40 transition-colors">
                         <td className="px-4 py-3">
-                          <div className="font-semibold text-gray-900 dark:text-white">{order.restaurant_name}</div>
+                          <div className="font-semibold text-gray-900 dark:text-white">{friendlyDisplayName(order.restaurant_name)}</div>
                           <div className="text-xs text-gray-500">
                             {friendlyOrderRef(order.id)} · {friendlyCurrency(order.total, order.currency)}
                             {order.batch_id && (
@@ -838,7 +839,7 @@ export function AdminApp({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">
-                      {selectedOrder.restaurant_name}
+                      {friendlyDisplayName(selectedOrder.restaurant_name)}
                     </p>
                     <p className="text-xs text-gray-500">{friendlyOrderRef(selectedOrder.id)}</p>
                   </div>

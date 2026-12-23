@@ -2,6 +2,7 @@ import React from 'react';
 import { LogOut, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { TomatoLogo } from '@/components/shared/TomatoLogo';
 import { Button } from '@/components/ui/button';
+import { friendlyDisplayName } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import type { EvalSandboxActor, EvalSandboxSession } from '@/lib/auth';
 import type { AuthUser, StreamConnectionState } from '@/types/api';
@@ -76,7 +77,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   return (
-    <div className="min-h-screen flex bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 bg-[var(--bg-surface)] border-r border-[var(--border-color)] sticky top-0 h-screen">
         <div className="h-16 px-5 flex items-center border-b border-[var(--border-color)]">
@@ -131,7 +132,7 @@ export function AppShell({
               {(user.name || user.role).slice(0, 1).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{user.name}</p>
+              <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{friendlyDisplayName(user.name)}</p>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 capitalize truncate">{user.role}</p>
             </div>
           </div>
@@ -161,9 +162,9 @@ export function AppShell({
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 max-w-full flex flex-col min-h-screen overflow-x-hidden">
         {/* Top Header */}
-        <header className="h-14 lg:h-16 bg-[var(--bg-surface)] border-b border-[var(--border-color)] px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <header className="h-14 lg:h-16 w-full max-w-full bg-[var(--bg-surface)] border-b border-[var(--border-color)] px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <div className="lg:hidden">
               <TomatoLogo compact />
@@ -235,7 +236,7 @@ export function AppShell({
 
         {/* Mobile Demo Switcher */}
         {evalSandbox && (
-          <div className="md:hidden bg-[var(--bg-surface)] border-b border-[var(--border-color)] px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
+          <div className="md:hidden w-full max-w-full min-w-0 bg-[var(--bg-surface)] border-b border-[var(--border-color)] px-2.5 sm:px-3 py-2 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <span className="text-[11px] font-medium text-gray-500 shrink-0 mr-1">Demo role:</span>
             {evalSandbox.actors.map((actor) => {
               const isActive =

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -25,6 +25,7 @@ import { api, ApiError } from '@/lib/api';
 import {
   friendlyCurrency,
   friendlyDispatch,
+  friendlyDisplayName,
   friendlyErrorMessage,
   friendlyEtaText,
   friendlyOrderRef,
@@ -77,6 +78,13 @@ export function CustomerApp({
   const [customLat, setCustomLat] = useState('28.6315');
   const [customLng, setCustomLng] = useState('77.2167');
   const [customKey, setCustomKey] = useState('');
+  // Synchronous double-click lock + stable Idempotency-Key per form draft (regenerated only after success or input edit).
+  const submittingRef = useRef(false);
+  const draftKeyRef = useRef<string>(`order-${crypto.randomUUID()}`);
+
+  useEffect(() => {
+    draftKeyRef.current = `order-${crypto.randomUUID()}`;
+  }, [restaurantId, amount, addressId, customLat, customLng]);
 
   const loadData = useCallback(async () => {
     try {
@@ -135,15 +143,29 @@ export function CustomerApp({
     );
   }, [tracking.snapshot?.status, tracking.snapshot?.payment_status, tracking.snapshot?.assigned_rider_id]);
 
+  const activeRestaurant = restaurants.find((r) => r.id === restaurantId) ?? null;
+  const isNearCentralDelhi =
+    activeRestaurant === null ||
+    (Math.abs(activeRestaurant.lat - 28.6139) < 0.08 && Math.abs(activeRestaurant.lng - 77.209) < 0.08);
+  const addressOptions = isNearCentralDelhi
+    ? PRESET_ADDRESSES
+    : [
+        { id: 'cp', label: 'City Center Plaza', detail: 'Nearby · ~1.2 km', lat: Number((activeRestaurant.lat + 0.0085).toFixed(4)), lng: Number((activeRestaurant.lng + 0.0065).toFixed(4)) },
+        { id: 'kg', label: 'Park View Market', detail: 'Nearby · ~1.6 km', lat: Number((activeRestaurant.lat - 0.009).toFixed(4)), lng: Number((activeRestaurant.lng + 0.011).toFixed(4)) },
+        { id: 'mp', label: 'Metro Station Gate 2', detail: 'Nearby · ~1.4 km', lat: Number((activeRestaurant.lat + 0.006).toFixed(4)), lng: Number((activeRestaurant.lng - 0.0105).toFixed(4)) },
+        { id: 'ig', label: 'Greenway Residency', detail: 'Nearby · ~2.0 km', lat: Number((activeRestaurant.lat - 0.012).toFixed(4)), lng: Number((activeRestaurant.lng - 0.009).toFixed(4)) },
+      ];
+
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
-    if (!restaurantId) return;
+    if (!restaurantId || submittingRef.current) return;
+    submittingRef.current = true;
     setBusy('create');
     setNotice(null);
-    const preset = PRESET_ADDRESSES.find((a) => a.id === addressId) ?? PRESET_ADDRESSES[0]!;
+    const preset = addressOptions.find((a) => a.id === addressId) ?? addressOptions[0]!;
     const dropLat = showAdvancedOrder ? Number(customLat) : preset.lat;
     const dropLng = showAdvancedOrder ? Number(customLng) : preset.lng;
-    const idemKey = showAdvancedOrder && customKey.trim() ? customKey.trim() : `order-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const idemKey = showAdvancedOrder && customKey.trim() ? customKey.trim() : draftKeyRef.current;
 
     try {
       const created = await api.createOrder(idemKey, {
@@ -151,6 +173,7 @@ export function CustomerApp({
         total: amount,
         delivery: { lat: dropLat, lng: dropLng, address: preset.label },
       });
+      draftKeyRef.current = `order-${crypto.randomUUID()}`;
       setSelectedOrderId(created.id);
       setNotice({
         tone: 'ok',
@@ -164,6 +187,7 @@ export function CustomerApp({
         text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message) : 'Could not place your order.',
       });
     } finally {
+      submittingRef.current = false;
       setBusy(null);
     }
   }
@@ -300,7 +324,7 @@ export function CustomerApp({
                   {restaurants.length === 0 && <option value="">No restaurants available</option>}
                   {restaurants.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.name}
+                      {friendlyDisplayName(r.name)}
                     </option>
                   ))}
                 </select>
@@ -335,7 +359,7 @@ export function CustomerApp({
                   Deliver to
                 </label>
                 <div className="space-y-1.5">
-                  {PRESET_ADDRESSES.map((addr) => (
+                  {addressOptions.map((addr) => (
                     <button
                       key={addr.id}
                       type="button"
@@ -437,7 +461,7 @@ export function CustomerApp({
                         </div>
                         <div className="min-w-0">
                           <h3 className="text-sm font-semibold text-gray-900 dark:text-white truncate">
-                            {order.restaurant_name}
+                            {friendlyDisplayName(order.restaurant_name)}
                           </h3>
                           <p className="text-xs text-gray-500 dark:text-gray-400">
                             {friendlyOrderRef(order.id)} · {friendlyRelativeTime(order.placed_at)}
@@ -518,7 +542,7 @@ export function CustomerApp({
                       {friendlyStatus(activeOrder.status)}
                     </h2>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                      {activeOrder.restaurant_name} · {friendlyOrderRef(activeOrder.id)}
+                      {friendlyDisplayName(activeOrder.restaurant_name)} · {friendlyOrderRef(activeOrder.id)}
                     </p>
                   </div>
                   <Badge variant={activeOrder.payment_status === 'SUCCEEDED' ? 'emerald' : 'amber'}>
@@ -665,7 +689,7 @@ export function CustomerApp({
               {user.name.slice(0, 1).toUpperCase()}
             </div>
             <div>
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">{user.name}</h2>
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white">{friendlyDisplayName(user.name)}</h2>
               <p className="text-xs text-gray-500">{user.email ?? 'Demo Customer Account'}</p>
             </div>
           </div>

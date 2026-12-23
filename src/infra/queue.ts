@@ -25,9 +25,16 @@ export interface WakeNearbyPayload {
   riderId?: string;
 }
 
+export const DISPATCH_PRIORITY = {
+  FRESH: 10, // New READY, decline, expiry, offline-release, admin reassign
+  WAKE: 5,   // Nearby rider came online or completed delivery
+  RETRY: 1,  // Backoff retry & reconciler safety-net recovery
+} as const;
+
 export interface EnqueueOptions {
   tx?: DbTransaction;
   singletonKey?: string;
+  priority?: number;
   startAfterSeconds?: number;
   startAfter?: Date;
 }
@@ -122,6 +129,7 @@ export class PgBossQueueAdapter implements DispatchQueuePort {
     return {
       ...(options?.tx ? { db: fromDrizzle(options.tx, sql) } : {}),
       ...(options?.singletonKey ? { singletonKey: options.singletonKey } : {}),
+      ...(options?.priority !== undefined ? { priority: options.priority } : {}),
       ...(options?.startAfter
         ? { startAfter: options.startAfter }
         : options?.startAfterSeconds !== undefined

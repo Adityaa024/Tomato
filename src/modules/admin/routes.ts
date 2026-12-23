@@ -14,7 +14,7 @@ import {
 import { getDb, withDeadlockRetry } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { collectLiveMetrics, formatPrometheusMetrics } from '../../infra/metrics.js';
-import { getDispatchQueue } from '../../infra/queue.js';
+import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import { requireRoles } from '../auth/guard.js';
 import { refreshAllZoneSurges } from '../dispatch/surge.js';
@@ -462,7 +462,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
 
           await queue.enqueueDispatchOrder(
             { orderId, round: order.dispatchRound },
-            { tx, singletonKey: `dispatch:${orderId}:admin:${Date.now()}` },
+            { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${orderId}:admin:${Date.now()}` },
           );
 
           return {

@@ -675,6 +675,7 @@ describe('Phase 2 Integration — M3 Locations, M4 Dispatch & G1 Concurrency Rac
       riderCapacity: 2,
     });
     const r1 = actors.riders[0];
+    void r1;
 
     // No riders online -> order stays safely WAITING
     await getDb()
@@ -686,28 +687,65 @@ describe('Phase 2 Integration — M3 Locations, M4 Dispatch & G1 Concurrency Rac
       })
       .where(eq(orders.id, orderId));
 
-    // Reconciler sees stranded order and re-enqueues without crashing
+    // While a dispatch.order job already exists in pg-boss, reconciler must NOT spam duplicate jobs.
+    const dupGuardSummary = await runReconcilePass();
+    expect(dupGuardSummary.waitingOrdersRequeued).toBe(0);
+
+    // Simulate a genuinely stranded order whose pg-boss job was lost (create directly with no job
+    // so an in-flight worker retry for r1 cannot race between DELETE and runReconcilePass).
+    const [strandedOrd] = await getDb()
+      .insert(orders)
+      .values({
+        customerId: actors.customers[0].id,
+        restaurantId: rest.id,
+        status: 'READY',
+        paymentStatus: 'SUCCEEDED',
+        dispatchStatus: 'WAITING',
+        totalMinor: 25000n,
+        currency: 'INR',
+        deliveryLat: restRow.lat + 0.005,
+        deliveryLng: restRow.lng + 0.005,
+        readyAt: sql`clock_timestamp() - interval '25 seconds'`,
+        updatedAt: sql`clock_timestamp() - interval '25 seconds'`,
+      })
+      .returning({ id: orders.id });
+
+    // Reconciler detects the genuinely stranded order and recovers it cleanly.
     const summary = await runReconcilePass();
     expect(summary.waitingOrdersRequeued).toBeGreaterThanOrEqual(1);
 
-    // Rider comes online -> wake-nearby dispatches waiting order automatically!
+    // Cleanly cancel the synthetic stranded order so it does not consume r1's capacity below.
+    await getDb()
+      .update(orders)
+      .set({ status: 'CANCELLED', dispatchStatus: 'CANCELLED' })
+      .where(eq(orders.id, strandedOrd!.id));
+
+    // Also use an isolated zone for wake-nearby check (no leftover orders from prior tests).
+    const iso = await provisionAndReadyOrder({ riders: 1, riderCapacity: 2, lat: 21.1458, lng: 79.0882 });
     await app.inject({
       method: 'POST',
-      url: `/api/riders/${r1.id}/location`,
-      headers: { authorization: `Bearer ${r1.token}` },
-      payload: { lat: restRow.lat, lng: restRow.lng },
+      url: `/api/orders/${iso.orderId}/status`,
+      headers: { authorization: `Bearer ${iso.rest.token}` },
+      payload: { status: 'READY' },
+    });
+    const isoR1 = iso.actors.riders[0];
+    await app.inject({
+      method: 'POST',
+      url: `/api/riders/${isoR1.id}/location`,
+      headers: { authorization: `Bearer ${isoR1.token}` },
+      payload: { lat: iso.restRow.lat, lng: iso.restRow.lng },
     });
 
     const offerList = await waitFor<OffersBody>(async () => {
       const res = await app.inject({
         method: 'GET',
-        url: `/api/riders/${r1.id}/offers`,
-        headers: { authorization: `Bearer ${r1.token}` },
+        url: `/api/riders/${isoR1.id}/offers`,
+        headers: { authorization: `Bearer ${isoR1.token}` },
       });
       const json = res.json() as OffersBody;
-      return json.offers.some((o) => o.order_id === orderId) ? json : null;
+      return json.offers.some((o) => o.order_id === iso.orderId) ? json : null;
     });
-    expect(offerList.offers.some((o) => o.order_id === orderId)).toBe(true);
+    expect(offerList.offers.some((o) => o.order_id === iso.orderId)).toBe(true);
 
     // Check /ready returns 200 when worker heartbeat exists, 503 when deleted!
     const readyOk = await app.inject({ method: 'GET', url: '/ready' });

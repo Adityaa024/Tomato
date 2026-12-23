@@ -19,7 +19,7 @@ const STEPS: Array<{ label: string; targetRole: 'customer' | 'restaurant' | 'rid
 
 export function DemoGuideBar({ currentRole, sandbox, onSwitch }: DemoGuideBarProps) {
   return (
-    <div className="bg-amber-50/80 dark:bg-amber-500/10 border-b border-amber-200/80 dark:border-amber-500/20 px-4 lg:px-6 py-2 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="w-full max-w-full min-w-0 bg-amber-50/80 dark:bg-amber-500/10 border-b border-amber-200/80 dark:border-amber-500/20 px-2.5 sm:px-4 lg:px-6 py-2 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-300 shrink-0 mr-1">
         Guided Demo:
       </span>

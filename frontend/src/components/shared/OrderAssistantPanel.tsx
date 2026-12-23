@@ -11,6 +11,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import {
   friendlyDelay,
+  friendlyDisplayName,
   friendlyErrorMessage,
   friendlyEtaText,
   friendlyOrderRef,
@@ -105,7 +106,7 @@ export function OrderAssistantPanel({
           {orders.length === 0 && <option value="">No orders yet</option>}
           {orders.map((o) => (
             <option key={o.id} value={o.id}>
-              {friendlyOrderRef(o.id)} — {o.restaurant_name} ({friendlyStatus(o.status)})
+              {friendlyOrderRef(o.id)} — {friendlyDisplayName(o.restaurant_name)} ({friendlyStatus(o.status)})
             </option>
           ))}
         </select>

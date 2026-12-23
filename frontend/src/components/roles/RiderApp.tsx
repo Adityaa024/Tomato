@@ -21,6 +21,7 @@ import { useNowTicker } from '@/hooks/useNowTicker';
 import { api, ApiError } from '@/lib/api';
 import {
   friendlyCurrency,
+  friendlyDisplayName,
   friendlyErrorMessage,
   friendlyOrderRef,
   friendlyStatus,
@@ -61,7 +62,7 @@ export function RiderApp({
 
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [locationMode, setLocationMode] = useState<'demo' | 'gps'>('demo');
-  const [demoPos, setDemoPos] = useState({ lat: 28.6145, lng: 77.2095 });
+  const [demoPos, setDemoPos] = useState({ lat: 28.4598, lng: 77.0268 });
   const demoPosRef = useRef(demoPos);
   demoPosRef.current = demoPos;
   const nowMs = useNowTicker(1000);
@@ -357,7 +358,7 @@ export function RiderApp({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" onClick={() => void sendLocation()}>
                   <Navigation className="h-3.5 w-3.5" /> Update Location Now
                 </Button>
@@ -497,7 +498,7 @@ export function RiderApp({
                         <div>
                           <div className="flex items-center gap-2">
                             <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                              {ord.restaurant_name}
+                              {friendlyDisplayName(ord.restaurant_name)}
                             </h3>
                             <Badge variant={statusBadgeVariant(ord.status)}>
                               {friendlyStatus(ord.status)}
@@ -547,7 +548,7 @@ export function RiderApp({
                   {completed.slice(0, 10).map((ord) => (
                     <div key={ord.id} className="py-2 flex items-center justify-between text-xs">
                       <span className="font-medium text-gray-800 dark:text-gray-200">
-                        {friendlyOrderRef(ord.id)} · {ord.restaurant_name}
+                        {friendlyOrderRef(ord.id)} · {friendlyDisplayName(ord.restaurant_name)}
                       </span>
                       <Badge variant="emerald">Delivered</Badge>
                     </div>
@@ -566,7 +567,7 @@ export function RiderApp({
                 <Bike className="h-6 w-6" />
               </div>
               <div>
-                <h2 className="text-base font-semibold text-gray-900 dark:text-white">{user.name}</h2>
+                <h2 className="text-base font-semibold text-gray-900 dark:text-white">{friendlyDisplayName(user.name)}</h2>
                 <p className="text-xs text-gray-500">Delivery partner · Capacity {cap} orders</p>
               </div>
             </div>

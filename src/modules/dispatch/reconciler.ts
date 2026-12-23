@@ -1,9 +1,9 @@
-import { and, asc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
 import { dispatchOffers, orders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { logger } from '../../infra/logger.js';
-import { getDispatchQueue } from '../../infra/queue.js';
+import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { sweepStaleRiders } from '../locations/service.js';
 import { refreshAllZoneSurges } from './surge.js';
 import { checkDispatchInvariants, expireOffer } from './service.js';
@@ -50,7 +50,10 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     }
   }
 
-  // 2. Recover stranded READY + WAITING orders
+  // 2. Recover genuinely stranded READY + WAITING orders WITHOUT flooding the queue:
+  //    - Exclude orders that already have a created/retry/active dispatch.order job in pg-boss.
+  //    - Exclude stale historical orders (> 30 min since READY) so old leftovers never starve fresh orders.
+  //    - Prioritize most recently READY orders and enqueue at RETRY priority.
   const strandedOrders = await db
     .select({ id: orders.id, dispatchRound: orders.dispatchRound })
     .from(orders)
@@ -58,17 +61,27 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
       and(
         eq(orders.status, 'READY'),
         eq(orders.dispatchStatus, 'WAITING'),
-        lte(orders.updatedAt, sql`clock_timestamp() - interval '10 seconds'`),
+        lte(orders.updatedAt, sql`clock_timestamp() - interval '15 seconds'`),
+        sql`${orders.readyAt} >= clock_timestamp() - interval '30 minutes'`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM pgboss.job j
+          WHERE j.name = 'dispatch.order'
+            AND j.state IN ('created', 'retry', 'active')
+            AND j.data->>'orderId' = ${orders.id}::text
+        )`,
       ),
     )
-    .orderBy(asc(orders.readyAt))
-    .limit(100);
+    .orderBy(desc(orders.readyAt))
+    .limit(20);
 
   for (const row of strandedOrders) {
     try {
       await queue.enqueueDispatchOrder(
         { orderId: row.id, round: row.dispatchRound },
-        { singletonKey: `dispatch:${row.id}:reconcile:${Math.floor(Date.now() / 10_000)}` },
+        {
+          priority: DISPATCH_PRIORITY.RETRY,
+          singletonKey: `dispatch:${row.id}:reconcile:${Math.floor(Date.now() / 30_000)}`,
+        },
       );
       waitingOrdersRequeued += 1;
     } catch (err) {

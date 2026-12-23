@@ -16,7 +16,7 @@ import {
 } from '../../db/schema.js';
 import { getDb, getSqlState, withDeadlockRetry, type DbTransaction } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
-import { getDispatchQueue } from '../../infra/queue.js';
+import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import { invalidateRiderActiveOrdersCache } from '../locations/service.js';
@@ -428,7 +428,7 @@ export async function updateOrderStatus(params: {
         // Transactional dispatch enqueue — committed atomically with READY transition (Phase 2 worker consumes).
         await queue.enqueueDispatchOrder(
           { orderId: order.id, round: order.dispatchRound },
-          { tx, singletonKey: `dispatch:${order.id}:r${order.dispatchRound}` },
+          { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${order.id}:r${order.dispatchRound}` },
         );
         eventMetadata.dispatch_enqueued = true;
       }

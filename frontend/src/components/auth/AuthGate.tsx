@@ -108,7 +108,8 @@ export function AuthGate({
         riders: 2,
         restaurants: 1,
         customers: 1,
-        near: { lat: 28.6139, lng: 77.209 },
+        // Dedicated Gurugram demo zone (26 km from Central Delhi) so guided demos never collide with stress-test traffic.
+        near: { lat: 28.4595, lng: 77.0266 },
         rider_capacity: 2,
       });
       const c = actors.customers[0]!;

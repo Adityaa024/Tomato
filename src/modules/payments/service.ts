@@ -33,6 +33,14 @@ function handleExistingEvent(
     );
   }
 
+  if (existing.status === 'REJECTED_AMOUNT') {
+    throw Errors.unprocessable(
+      'PAYMENT_AMOUNT_MISMATCH',
+      `Webhook event '${existing.providerEventId}' was previously rejected for payment amount mismatch`,
+      { duplicate: true, event_id: existing.providerEventId },
+    );
+  }
+
   return {
     received: true,
     event_id: existing.providerEventId,

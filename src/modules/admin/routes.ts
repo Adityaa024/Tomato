@@ -34,7 +34,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     '/metrics',
     {
       schema: {
-        tags: ['Observability'],
+        tags: ['System'],
         summary: 'Live Prometheus metrics including real SQL-audited invariants',
       },
     },

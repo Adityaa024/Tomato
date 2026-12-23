@@ -24,6 +24,7 @@ export interface RiderHeartbeatStatus {
   lat: number | null;
   lng: number | null;
   serverNowMs: number;
+  stationarySeconds?: number | null;
 }
 
 export async function invalidateRiderActiveOrdersCache(riderId: string): Promise<void> {
@@ -306,9 +307,14 @@ export async function getRiderHeartbeatStatus(
 
   const lat = meta.lat !== undefined ? Number(meta.lat) : null;
   const lng = meta.lng !== undefined ? Number(meta.lng) : null;
+  const lastMoveMs = meta.last_move_ms !== undefined ? Number(meta.last_move_ms) : null;
+  const stationarySeconds =
+    lastMoveMs !== null && Number.isFinite(lastMoveMs)
+      ? Math.max(0, Math.round((serverNowMs - lastMoveMs) / 1000))
+      : null;
 
   if (scoreStr === null) {
-    return { isOnline: false, ageMs: null, lat, lng, serverNowMs };
+    return { isOnline: false, ageMs: null, lat, lng, serverNowMs, stationarySeconds: null };
   }
   const ageMs = Math.max(0, serverNowMs - Number(scoreStr));
   return {
@@ -317,6 +323,7 @@ export async function getRiderHeartbeatStatus(
     lat,
     lng,
     serverNowMs,
+    stationarySeconds: ageMs <= offlineMs ? stationarySeconds : null,
   };
 }
 

@@ -535,6 +535,14 @@ export function RiderApp({
         {/* TAB 3: MY DELIVERIES */}
         {tab === 'deliveries' && (
           <div className="space-y-4">
+            {summary && (
+              <div className="surface-card px-4 py-3 flex items-center justify-between text-xs">
+                <span className="text-gray-500 dark:text-gray-400">Current load</span>
+                <span className="font-semibold text-gray-900 dark:text-white font-tabular">
+                  {summary.active_count + summary.reserved_count} of {summary.capacity} orders
+                </span>
+              </div>
+            )}
             {summary?.active_batch && (
               <div className="rounded-xl bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 px-4 py-3 text-xs text-blue-800 dark:text-blue-200">
                 <strong>Shared route active:</strong> You’re carrying 2 compatible orders together ({summary.active_batch.route_stops.length} stops).

@@ -30,6 +30,16 @@ if prevScore and (nowMs - tonumber(prevScore)) <= offlineMs then
   wasOnline = 1
 end
 
+local prevLat = tonumber(redis.call('HGET', metaKey, 'lat'))
+local prevLng = tonumber(redis.call('HGET', metaKey, 'lng'))
+local prevMoveMs = tonumber(redis.call('HGET', metaKey, 'last_move_ms'))
+local nextLat = tonumber(lat)
+local nextLng = tonumber(lng)
+local lastMoveMs = nowMs
+if prevLat and prevLng and prevMoveMs and math.abs(nextLat - prevLat) < 0.00015 and math.abs(nextLng - prevLng) < 0.00015 then
+  lastMoveMs = prevMoveMs
+end
+
 -- Longitude FIRST per Redis/Valkey GEOADD contract.
 redis.call('GEOADD', geoKey, lng, lat, riderId)
 redis.call('ZADD', hbKey, nowMs, riderId)
@@ -38,6 +48,7 @@ redis.call('HSET', metaKey,
   'lat', lat,
   'lng', lng,
   'ts_ms', tostring(nowMs),
+  'last_move_ms', tostring(lastMoveMs),
   'speed_mps', speedMps,
   'heading', heading,
   'accuracy_m', accuracyM

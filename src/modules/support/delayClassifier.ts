@@ -34,13 +34,14 @@ export interface DelayClassifierInput {
   lastDispatchReason: string | null;
   expiredOfferCount: number;
   hasActiveAssignment: boolean;
-  riderHeartbeat: { isOnline: boolean; ageSeconds: number | null } | null;
+  riderHeartbeat: { isOnline: boolean; ageSeconds: number | null; stationarySeconds?: number | null } | null;
   restaurantCoords: { lat: number; lng: number };
   dropoffCoords: { lat: number; lng: number };
   now?: Date;
 }
 
 const DELIVERY_SLA_SLACK_SECONDS = 300; // 5-minute buffer over static baseline travel time
+const STATIONARY_RIDER_SECONDS = 180; // 3 minutes without ~16m movement while online & PICKED_UP
 
 /**
  * Static baseline travel estimate from restaurant -> dropoff.
@@ -185,6 +186,19 @@ export function classifyDelayReason(input: DelayClassifierInput): DelayClassific
         evidence: 'Order is PICKED_UP but picked_up_at timestamp is missing.',
         elapsed_seconds: null,
         threshold_seconds: deliveryThresholdSec,
+      };
+    }
+    if (
+      input.riderHeartbeat?.isOnline &&
+      typeof input.riderHeartbeat.stationarySeconds === 'number' &&
+      input.riderHeartbeat.stationarySeconds >= STATIONARY_RIDER_SECONDS
+    ) {
+      return {
+        code: 'DELIVERY_DELAY',
+        severity: input.riderHeartbeat.stationarySeconds >= STATIONARY_RIDER_SECONDS * 2 ? 'high' : 'medium',
+        evidence: `Assigned rider is online but has not moved (~16m) for ${input.riderHeartbeat.stationarySeconds}s (stationary threshold: ${STATIONARY_RIDER_SECONDS}s).`,
+        elapsed_seconds: input.riderHeartbeat.stationarySeconds,
+        threshold_seconds: STATIONARY_RIDER_SECONDS,
       };
     }
     const elapsed = secSince(input.pickedUpAt);

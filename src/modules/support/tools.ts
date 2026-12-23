@@ -158,7 +158,7 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
 
     let riderLocation: AuthoritativeSupportFacts['rider_location'] = null;
     let etaRiderInput: { lat: number; lng: number; isOnline: boolean } | null = null;
-    let hbForClassifier: { isOnline: boolean; ageSeconds: number | null } | null = null;
+    let hbForClassifier: { isOnline: boolean; ageSeconds: number | null; stationarySeconds?: number | null } | null = null;
 
     if (activeRiderId) {
       let hb: Awaited<ReturnType<typeof getRiderHeartbeatStatus>> | null = null;
@@ -179,7 +179,11 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
           source: 'valkey_live',
         };
         etaRiderInput = { lat: hb.lat, lng: hb.lng, isOnline: hb.isOnline };
-        hbForClassifier = { isOnline: hb.isOnline, ageSeconds: ageSec };
+        hbForClassifier = {
+          isOnline: hb.isOnline,
+          ageSeconds: ageSec,
+          stationarySeconds: hb.stationarySeconds ?? null,
+        };
       } else {
         const [dbRider] = await db
           .select({ lastLat: riders.lastLat, lastLng: riders.lastLng, lastSeenAt: riders.lastSeenAt })

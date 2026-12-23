@@ -167,6 +167,14 @@ describe('Phase 3 Integration — M6 Signed Payment Webhooks', () => {
     expect(underRes.statusCode).toBe(422);
     expect(underRes.json().error.code).toBe('PAYMENT_AMOUNT_MISMATCH');
 
+    // Replaying an already-rejected REJECTED_AMOUNT event must stay 422 (never misleading 200).
+    const underReplayRes = await sendRawWebhook(
+      underpay,
+      signWebhookPayload(WEBHOOK_SECRET, underpay).header,
+    );
+    expect(underReplayRes.statusCode).toBe(422);
+    expect(underReplayRes.json().error.code).toBe('PAYMENT_AMOUNT_MISMATCH');
+
     const overpay = JSON.stringify({
       id: 'evt_over',
       type: 'payment.succeeded',

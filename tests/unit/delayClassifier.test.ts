@@ -97,6 +97,18 @@ describe('delay reason classifier', () => {
       }).code,
     ).toBe('RIDER_OFFLINE');
 
+    const stationary = classifyDelayReason({
+      ...baseInput,
+      status: 'PICKED_UP',
+      paymentStatus: 'SUCCEEDED',
+      dispatchStatus: 'ASSIGNED',
+      pickedUpAt: new Date('2026-12-21T11:55:00Z'),
+      hasActiveAssignment: true,
+      riderHeartbeat: { isOnline: true, ageSeconds: 4, stationarySeconds: 240 },
+    });
+    expect(stationary.code).toBe('DELIVERY_DELAY');
+    expect(stationary.evidence).toMatch(/has not moved/i);
+
     const baseline = computeBaselineDeliverySeconds(restaurantCoords, dropoffCoords);
     expect(baseline).toBeGreaterThan(300);
 

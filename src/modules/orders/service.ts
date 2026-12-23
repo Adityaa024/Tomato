@@ -515,6 +515,7 @@ export async function updateOrderStatus(params: {
 
         // B3: Prune delivered order's stops from batch and complete batch if no active assignments remain.
         if (order.batchId) {
+          await tx.execute(sql`SELECT id FROM batches WHERE id = ${order.batchId} FOR UPDATE`);
           const [batch] = await tx
             .select()
             .from(batches)
@@ -633,6 +634,7 @@ export async function updateOrderStatus(params: {
 
         // B3: Prune cancelled order's stops from batch and complete batch when no active assignments remain.
         if (order.batchId) {
+          await tx.execute(sql`SELECT id FROM batches WHERE id = ${order.batchId} FOR UPDATE`);
           const [batch] = await tx
             .select()
             .from(batches)

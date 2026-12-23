@@ -855,7 +855,7 @@ export async function acceptOffer(params: {
       let createdBatchId: string | null = null;
       if (batchPartnerOrderId) {
         const [partnerAssign] = await tx
-          .select({ id: assignments.id, orderId: assignments.orderId })
+          .select({ id: assignments.id, orderId: assignments.orderId, batchId: assignments.batchId })
           .from(assignments)
           .where(
             and(
@@ -933,6 +933,8 @@ export async function acceptOffer(params: {
             };
           }
 
+          const previousBatchId = partnerAssign.batchId ?? partnerOrder?.batchId ?? null;
+
           const [createdBatch] = await tx
             .insert(batches)
             .values({
@@ -952,6 +954,34 @@ export async function acceptOffer(params: {
             .update(orders)
             .set({ batchId: createdBatchId, updatedAt: now })
             .where(eq(orders.id, partnerAssign.orderId));
+
+          // Complete/prune the superseded previous batch when a surviving order is re-batched onto a new pair.
+          if (previousBatchId && previousBatchId !== createdBatchId) {
+            await tx.execute(sql`SELECT id FROM batches WHERE id = ${previousBatchId} FOR UPDATE`);
+            const [prevBatch] = await tx
+              .select()
+              .from(batches)
+              .where(eq(batches.id, previousBatchId))
+              .limit(1);
+            if (prevBatch) {
+              const remainingStops = prevBatch.routeStopsJson.filter(
+                (s) => s.order_id !== partnerAssign.orderId,
+              );
+              const remainingActive = await tx
+                .select({ id: assignments.id })
+                .from(assignments)
+                .where(and(eq(assignments.batchId, previousBatchId), eq(assignments.state, 'ACTIVE')))
+                .limit(1);
+              await tx
+                .update(batches)
+                .set({
+                  routeStopsJson: remainingStops,
+                  state: remainingActive.length === 0 ? 'COMPLETED' : 'ACTIVE',
+                  updatedAt: now,
+                })
+                .where(eq(batches.id, previousBatchId));
+            }
+          }
         }
         // If partner order already finished/cancelled, seamlessly accept candidate as a solo assignment!
       }

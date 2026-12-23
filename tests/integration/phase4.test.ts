@@ -5,6 +5,7 @@ import { buildApp } from '../../src/app.js';
 import { loadEnv, resetEnvCacheForTests } from '../../src/config/env.js';
 import { batches, orders, restaurants } from '../../src/db/schema.js';
 import { closeDb, getDb, getPool } from '../../src/infra/db.js';
+import { getDispatchQueue } from '../../src/infra/queue.js';
 import { closeRedis, getRedis, RedisKeys } from '../../src/infra/redis.js';
 import { signAccessToken } from '../../src/modules/auth/jwt.js';
 import { dispatchOrder } from '../../src/modules/dispatch/service.js';
@@ -483,6 +484,139 @@ describe('Phase 4 Integration — M7 AI Support, B1 Rate Limit, B2 Surge, B3 Bat
     const [doneBatch] = await getDb().select().from(batches).where(eq(batches.id, batchId!));
     expect(doneBatch?.state).toBe('COMPLETED');
     expect(doneBatch?.routeStopsJson).toHaveLength(0);
+  });
+
+  it('B3 regression: re-batching a surviving order completes the superseded previous batch atomically (no orphaned ACTIVE batches)', async () => {
+    const actors = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/eval/actors',
+        payload: { riders: 1, restaurants: 1, customers: 3, near: { lat: 28.6139, lng: 77.209 }, rider_capacity: 2 },
+      })
+    ).json();
+    const rider = actors.riders[0];
+    const rest = actors.restaurants[0];
+    const [restRow] = await getDb().select().from(restaurants).where(eq(restaurants.id, rest.id));
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/riders/${rider.id}/location`,
+      headers: { authorization: `Bearer ${rider.token}` },
+      payload: { lat: restRow!.lat, lng: restRow!.lng },
+    });
+
+    const makeReady = async (idx: number): Promise<string> => {
+      const cust = actors.customers[idx];
+      const ordId: string = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/orders',
+          headers: { authorization: `Bearer ${cust.token}`, 'idempotency-key': `rebatch-${idx}-${Date.now()}` },
+          payload: {
+            restaurant_id: rest.id,
+            total: 320,
+            delivery: { lat: restRow!.lat + 0.015 + idx * 0.001, lng: restRow!.lng + 0.002 },
+          },
+        })
+      ).json().id;
+      await getDb()
+        .update(orders)
+        .set({ status: 'READY', paymentStatus: 'SUCCEEDED', dispatchStatus: 'WAITING', readyAt: new Date() })
+        .where(eq(orders.id, ordId));
+      await getDispatchQueue().enqueueDispatchOrder({ orderId: ordId, round: 1 });
+      return ordId;
+    };
+
+    const waitAndAccept = async (orderId: string) => {
+      const offer = await waitFor(async () => {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/api/riders/${rider.id}/offers`,
+          headers: { authorization: `Bearer ${rider.token}` },
+        });
+        return (res.json().offers as Array<{ offer_id: string; order_id: string }>).find((o) => o.order_id === orderId) ?? null;
+      });
+      const acc = await app.inject({
+        method: 'POST',
+        url: `/api/riders/${rider.id}/offers/${offer.offer_id}/accept`,
+        headers: { authorization: `Bearer ${rider.token}` },
+      });
+      expect(acc.statusCode).toBe(200);
+    };
+
+    // 1. Batch A + B -> Batch 1 ACTIVE
+    const oA = await makeReady(0);
+    await waitAndAccept(oA);
+    const oB = await makeReady(1);
+    await waitAndAccept(oB);
+    const [oBAfterB1] = await getDb().select().from(orders).where(eq(orders.id, oB));
+    const batch1Id = oBAfterB1?.batchId;
+    expect(batch1Id).toBeTruthy();
+
+    // 2. Deliver A -> Batch 1 stays ACTIVE with surviving order B
+    for (const st of ['PICKED_UP', 'DELIVERED']) {
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/orders/${oA}/status`,
+            headers: { authorization: `Bearer ${rider.token}` },
+            payload: { status: st },
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+    const [b1Mid] = await getDb().select().from(batches).where(eq(batches.id, batch1Id!));
+    expect(b1Mid?.state).toBe('ACTIVE');
+
+    // 3. Batch surviving order B with new order C -> Batch 2 ACTIVE AND Batch 1 MUST become COMPLETED!
+    const oC = await makeReady(2);
+    await waitAndAccept(oC);
+    const [oBAfterB2] = await getDb().select().from(orders).where(eq(orders.id, oB));
+    const batch2Id = oBAfterB2?.batchId;
+    expect(batch2Id).toBeTruthy();
+    expect(batch2Id).not.toBe(batch1Id);
+
+    const [b1After] = await getDb().select().from(batches).where(eq(batches.id, batch1Id!));
+    expect(b1After?.state).toBe('COMPLETED');
+    expect(b1After?.routeStopsJson).toHaveLength(0);
+
+    // 4. Deliver B and C concurrently -> Batch 2 COMPLETED & rider slots = 0
+    for (const id of [oB, oC]) {
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/orders/${id}/status`,
+            headers: { authorization: `Bearer ${rider.token}` },
+            payload: { status: 'PICKED_UP' },
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+    const [delB, delC] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: `/api/orders/${oB}/status`,
+        headers: { authorization: `Bearer ${rider.token}` },
+        payload: { status: 'DELIVERED' },
+      }),
+      app.inject({
+        method: 'POST',
+        url: `/api/orders/${oC}/status`,
+        headers: { authorization: `Bearer ${rider.token}` },
+        payload: { status: 'DELIVERED' },
+      }),
+    ]);
+    expect(delB.statusCode).toBe(200);
+    expect(delC.statusCode).toBe(200);
+
+    const [b2After] = await getDb().select().from(batches).where(eq(batches.id, batch2Id!));
+    expect(b2After?.state).toBe('COMPLETED');
+    expect(b2After?.routeStopsJson).toHaveLength(0);
+
+    const activeBatches = await getDb().select().from(batches).where(eq(batches.state, 'ACTIVE'));
+    expect(activeBatches).toHaveLength(0);
   });
 
   it('Admin APIs & /metrics enforce admin RBAC, block public admin registration, expose live SQL invariants, and safely reassign', async () => {

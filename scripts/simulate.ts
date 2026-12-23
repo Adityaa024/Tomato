@@ -1,7 +1,12 @@
 import 'dotenv/config';
+import { randomBytes } from 'node:crypto';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { buildApp } from '../src/app.js';
+
+dns.setDefaultResultOrder('ipv4first');
 import { loadEnv, resetEnvCacheForTests } from '../src/config/env.js';
 import { closeDb, getPool } from '../src/infra/db.js';
 import { closeRedis, getRedis, RedisKeys } from '../src/infra/redis.js';
@@ -111,6 +116,49 @@ interface OrderState {
   status: 'CREATED' | 'PAID' | 'ACCEPTED' | 'READY' | 'ASSIGNED' | 'PICKED_UP' | 'DELIVERED' | 'FAILED';
 }
 
+interface SimErrorEvent {
+  timestamp: string;
+  reqId: string;
+  serverRequestId: string | null;
+  method: string;
+  path: string;
+  statusCode: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  causeCode: string | null;
+  causeMessage: string | null;
+  classification:
+    | 'EXPECTED_CONFLICT'
+    | 'UNEXPECTED_CLIENT_ERROR'
+    | 'SERVER_ERROR'
+    | 'NETWORK_ERROR'
+    | 'UNCLASSIFIED';
+  attempts: number;
+  retried: boolean;
+  eventuallySucceeded: boolean;
+}
+
+const EXPECTED_CONFLICT_CODES = new Set([
+  'BATCH_INCOMPATIBLE',
+  'OFFER_EXPIRED',
+  'OFFER_ALREADY_HANDLED',
+  'ORDER_ALREADY_ASSIGNED',
+]);
+
+function extractCause(err: unknown): { code: string | null; message: string | null } {
+  if (!err || typeof err !== 'object') return { code: null, message: String(err) };
+  const e = err as { code?: unknown; message?: unknown; cause?: { code?: unknown; message?: unknown } };
+  return {
+    code: typeof e.cause?.code === 'string' ? e.cause.code : typeof e.code === 'string' ? e.code : null,
+    message:
+      typeof e.cause?.message === 'string'
+        ? e.cause.message
+        : typeof e.message === 'string'
+          ? e.message
+          : null,
+  };
+}
+
 /**
  * Production-grade Tomato Live simulator (G2 & Official Eval Stress Scenarios).
  * Communicates EXCLUSIVELY over real HTTP APIs (never injects orders/payments/assignments into DB).
@@ -119,6 +167,7 @@ async function main() {
   const args = parseArgs();
   const rng = createRng(args.seed);
   const isLocal = !args.baseUrl;
+  const runId = `run_${Date.now()}_${randomBytes(4).toString('hex')}`;
 
   let localApp: Awaited<ReturnType<typeof buildApp>> | null = null;
   let localWorker: RunningWorker | null = null;
@@ -155,7 +204,7 @@ async function main() {
     `[sim] scenario=${args.scenario} riders=${args.riders} orders=${args.orders} cap=${args.capacity} submitWindow=${args.submitWindowSec}s baseUrl=${baseUrl}`,
   );
 
-  // Metrics buckets
+  // Metrics buckets (monotonic performance.now() durations for client-observed latencies)
   const latOrderCreate: number[] = [];
   const latPing: number[] = [];
   const latWebhook: number[] = [];
@@ -164,23 +213,118 @@ async function main() {
   const latReadyToOffer: number[] = [];
   const latReadyToAssign: number[] = [];
   const latFullDelivery: number[] = [];
-  let httpErrors = 0;
+  const errorEvents: SimErrorEvent[] = [];
+  let reqSeq = 0;
+  let totalRetries = 0;
+  let retriesSucceeded = 0;
   let pingCount = 0;
   let sseEventsReceived = 0;
   let sseConnectedCount = 0;
 
-  async function timedFetch(url: string, init: RequestInit, bucket?: number[]): Promise<Response | null> {
-    const t0 = Date.now();
-    try {
-      const res = await fetch(url, init);
-      const elapsed = Date.now() - t0;
-      if (bucket) bucket.push(elapsed);
-      if (!res.ok) httpErrors += 1;
-      return res;
-    } catch {
-      httpErrors += 1;
-      return null;
+  async function timedFetch(
+    url: string,
+    init: RequestInit,
+    bucket?: number[],
+    opts?: { idempotent?: boolean; maxRetries?: number },
+  ): Promise<Response | null> {
+    const idempotent = opts?.idempotent ?? false;
+    const maxRetries = idempotent ? (opts?.maxRetries ?? 2) : 0;
+    const method = (init.method ?? 'GET').toUpperCase();
+    const urlPath = url.replace(baseUrl, '');
+    const reqId = `sim-${runId}-${++reqSeq}`;
+    let attempt = 0;
+
+    while (attempt <= maxRetries) {
+      attempt += 1;
+      const t0 = performance.now();
+      const headers = new Headers(init.headers ?? {});
+      headers.set('x-request-id', reqId);
+
+      try {
+        const res = await fetch(url, { ...init, headers });
+        const elapsed = performance.now() - t0;
+
+        if (res.ok) {
+          if (bucket) bucket.push(elapsed);
+          if (attempt > 1) retriesSucceeded += 1;
+          return res;
+        }
+
+        // Non-2xx response: inspect error envelope for exact classification
+        const cloneText = await res.clone().text().catch(() => '');
+        let errorCode: string | null = null;
+        let errorMessage: string | null = null;
+        try {
+          const parsed = JSON.parse(cloneText) as { error?: { code?: string; message?: string } };
+          errorCode = parsed?.error?.code ?? null;
+          errorMessage = parsed?.error?.message ?? null;
+        } catch {
+          errorMessage = cloneText ? cloneText.slice(0, 200) : res.statusText || null;
+        }
+
+        const isExpectedConflict =
+          res.status === 409 && errorCode !== null && EXPECTED_CONFLICT_CODES.has(errorCode);
+        const isTransientServer = res.status === 502 || res.status === 503 || res.status === 504;
+
+        if (isTransientServer && attempt <= maxRetries) {
+          totalRetries += 1;
+          const backoffMs = Math.round(150 * 2 ** (attempt - 1) + rng() * 120);
+          await sleep(backoffMs);
+          continue;
+        }
+
+        if (bucket && isExpectedConflict) bucket.push(elapsed);
+        errorEvents.push({
+          timestamp: new Date().toISOString(),
+          reqId,
+          serverRequestId: res.headers.get('x-request-id'),
+          method,
+          path: urlPath,
+          statusCode: res.status,
+          errorCode,
+          errorMessage,
+          causeCode: null,
+          causeMessage: null,
+          classification: isExpectedConflict
+            ? 'EXPECTED_CONFLICT'
+            : res.status >= 500
+              ? 'SERVER_ERROR'
+              : res.status >= 400
+                ? 'UNEXPECTED_CLIENT_ERROR'
+                : 'UNCLASSIFIED',
+          attempts: attempt,
+          retried: attempt > 1,
+          eventuallySucceeded: false,
+        });
+        return res;
+      } catch (err) {
+        const cause = extractCause(err);
+        if (attempt <= maxRetries) {
+          totalRetries += 1;
+          const backoffMs = Math.round(150 * 2 ** (attempt - 1) + rng() * 120);
+          await sleep(backoffMs);
+          continue;
+        }
+        errorEvents.push({
+          timestamp: new Date().toISOString(),
+          reqId,
+          serverRequestId: null,
+          method,
+          path: urlPath,
+          statusCode: null,
+          errorCode: null,
+          errorMessage: err instanceof Error ? err.message : String(err),
+          causeCode: cause.code,
+          causeMessage: cause.message,
+          classification: 'NETWORK_ERROR',
+          attempts: attempt,
+          retried: attempt > 1,
+          eventuallySucceeded: false,
+        });
+        return null;
+      }
     }
+    return null;
   }
 
   // 1. Provision actors via official evaluator hook
@@ -237,6 +381,7 @@ async function main() {
         body: JSON.stringify({ lat: Number(r.lat.toFixed(6)), lng: Number(r.lng.toFixed(6)) }),
       },
       latPing,
+      { idempotent: true, maxRetries: 2 },
     );
     if (res?.ok) pingCount += 1;
   }
@@ -295,7 +440,7 @@ async function main() {
             if (dRes?.ok) {
               const st = orderStates.get(active.orderId);
               if (st) {
-                st.deliveredAt = Date.now();
+                st.deliveredAt = performance.now();
                 st.status = 'DELIVERED';
                 latFullDelivery.push(st.deliveredAt - st.readyAt);
               }
@@ -305,9 +450,14 @@ async function main() {
         }
 
         if (r.activeOrders.length < r.capacity) {
-          const offersRes = await timedFetch(`${baseUrl}/api/riders/${r.id}/offers`, {
-            headers: { authorization: `Bearer ${r.token}` },
-          });
+          const offersRes = await timedFetch(
+            `${baseUrl}/api/riders/${r.id}/offers`,
+            {
+              headers: { authorization: `Bearer ${r.token}` },
+            },
+            undefined,
+            { idempotent: true, maxRetries: 2 },
+          );
           if (offersRes?.ok) {
             const body = (await offersRes.json()) as {
               offers: Array<{ offer_id: string; order_id: string }>;
@@ -315,12 +465,13 @@ async function main() {
 
             for (const offer of body.offers) {
               const st = orderStates.get(offer.order_id);
-              const nowOffer = Date.now();
+              const nowOfferMono = performance.now();
               if (st && !st.offeredAt) {
-                st.offeredAt = nowOffer;
-                latReadyToOffer.push(nowOffer - st.readyAt);
+                st.offeredAt = nowOfferMono;
+                latReadyToOffer.push(nowOfferMono - st.readyAt);
               }
 
+              // Never blindly retry accept — 409 conflicts are handled atomically server-side
               const accRes = await timedFetch(
                 `${baseUrl}/api/riders/${r.id}/offers/${offer.offer_id}/accept`,
                 {
@@ -330,11 +481,12 @@ async function main() {
                 latOfferAccept,
               );
               if (accRes?.ok) {
-                const assignedAt = Date.now();
+                const assignedMono = performance.now();
+                const assignedWall = Date.now();
                 if (st) {
-                  st.assignedAt = assignedAt;
+                  st.assignedAt = assignedMono;
                   st.status = 'ASSIGNED';
-                  latReadyToAssign.push(assignedAt - st.readyAt);
+                  latReadyToAssign.push(assignedMono - st.readyAt);
                 }
                 r.targetLat = center.lat + (rng() - 0.5) * 0.02;
                 r.targetLng = center.lng + (rng() - 0.5) * 0.02;
@@ -343,10 +495,10 @@ async function main() {
                 r.activeOrders.push({
                   orderId: offer.order_id,
                   pickedUp: false,
-                  pickupAt: assignedAt + pickupDelayMs,
-                  deliverAt: assignedAt + deliverDelayMs,
-                  assignedAt,
-                  readyAt: st?.readyAt ?? assignedAt,
+                  pickupAt: assignedWall + pickupDelayMs,
+                  deliverAt: assignedWall + deliverDelayMs,
+                  assignedAt: assignedWall,
+                  readyAt: st?.readyAt ?? assignedMono,
                 });
               }
             }
@@ -382,7 +534,7 @@ async function main() {
           headers: {
             'content-type': 'application/json',
             authorization: `Bearer ${cust.token}`,
-            'idempotency-key': `sim-${args.scenario}-${args.seed}-${i}`,
+            'idempotency-key': `sim-${runId}-${i}`,
           },
           body: JSON.stringify({
             restaurant_id: rest.id,
@@ -394,6 +546,7 @@ async function main() {
           }),
         },
         latOrderCreate,
+        { idempotent: true, maxRetries: 2 },
       );
       if (!createRes?.ok) return;
       const ord = (await createRes.json()) as { id: string; total: number };
@@ -423,9 +576,9 @@ async function main() {
           .catch(() => {});
       }
 
-      // Signed mock payment webhook
+      // Signed mock payment webhook (idempotent via unique event id)
       const whRaw = JSON.stringify({
-        id: `evt_sim_${args.scenario}_${args.seed}_${i}`,
+        id: `evt_sim_${runId}_${i}`,
         type: 'payment.succeeded',
         data: { order_id: ord.id, amount: ord.total },
       });
@@ -438,6 +591,7 @@ async function main() {
           body: whRaw,
         },
         latWebhook,
+        { idempotent: true, maxRetries: 2 },
       );
       if (!whRes?.ok) {
         st.status = 'FAILED';
@@ -457,8 +611,8 @@ async function main() {
       }
       st.status = 'ACCEPTED';
 
-      // Restaurant marks READY
-      st.readyAt = Date.now();
+      // Restaurant marks READY (monotonic clock for client-observed READY->offer / assign / delivery)
+      st.readyAt = performance.now();
       const readyRes = await timedFetch(
         `${baseUrl}/api/orders/${ord.id}/status`,
         {
@@ -504,19 +658,55 @@ async function main() {
 
   const invariants = isLocal ? await checkDispatchInvariants() : null;
 
+  const expectedBusinessConflicts = errorEvents.filter((e) => e.classification === 'EXPECTED_CONFLICT').length;
+  const unexpectedClientErrors = errorEvents.filter((e) => e.classification === 'UNEXPECTED_CLIENT_ERROR').length;
+  const serverErrors = errorEvents.filter((e) => e.classification === 'SERVER_ERROR').length;
+  const networkErrors = errorEvents.filter((e) => e.classification === 'NETWORK_ERROR').length;
+  const unclassifiedErrors = errorEvents.filter((e) => e.classification === 'UNCLASSIFIED').length;
+  const orderIds = Array.from(orderStates.keys());
+
   let dbReadyToOffer: ReturnType<typeof stats> | null = null;
-  if (isLocal) {
-    const res = await getPool().query<{ ms: number }>(`
-      SELECT GREATEST(0, EXTRACT(EPOCH FROM (d.offered_at - o.ready_at)) * 1000)::float AS ms
-      FROM dispatch_offers d
-      JOIN orders o ON o.id = d.order_id
-      WHERE o.ready_at IS NOT NULL
-    `);
+  if (isLocal && orderIds.length > 0) {
+    const res = await getPool().query<{ ms: number }>(
+      `
+      SELECT GREATEST(0, EXTRACT(EPOCH FROM (MIN(d.offered_at) - o.ready_at)) * 1000)::float AS ms
+      FROM orders o
+      JOIN dispatch_offers d ON d.order_id = o.id
+      WHERE o.ready_at IS NOT NULL AND o.id = ANY($1::uuid[])
+      GROUP BY o.id, o.ready_at
+      `,
+      [orderIds],
+    );
     dbReadyToOffer = stats(res.rows.map((r) => Number(r.ms)));
   }
 
+  const reportsDir = path.resolve(process.cwd(), 'reports');
+  fs.mkdirSync(reportsDir, { recursive: true });
+  const idsFileName = `sim-${runId}-ids.json`;
+  fs.writeFileSync(
+    path.join(reportsDir, idsFileName),
+    JSON.stringify(
+      {
+        runId,
+        riderIds: provisioned.riders.map((r) => r.id),
+        restaurantIds: provisioned.restaurants.map((r) => r.id),
+        customerIds: provisioned.customers.map((c) => c.id),
+        orderIds,
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
   const report = {
+    runId,
+    idsManifest: `reports/${idsFileName}`,
     scenario: args.scenario,
+    clockSource: {
+      clientLatencies: 'performance.now() (monotonic)',
+      dbLatencies: 'PostgreSQL offered_at - ready_at scoped to run orderIds',
+    },
     config: {
       riders: args.riders,
       orders: args.orders,
@@ -540,7 +730,14 @@ async function main() {
       ordersDelivered: delivered,
       ordersPendingOrInProgress: pendingOrInProgress,
       ordersFailed: failed,
-      httpErrors,
+      httpErrors: errorEvents.length,
+      expectedBusinessConflicts,
+      unexpectedClientErrors,
+      serverErrors,
+      networkErrors,
+      unclassifiedErrors,
+      totalRetries,
+      retriesSucceeded,
       sseSampleStreamsConnected: sseConnectedCount,
       sseEventsReceived,
     },
@@ -555,17 +752,17 @@ async function main() {
       readyToAssignment: stats(latReadyToAssign),
       fullDeliveryFromReady: stats(latFullDelivery),
     },
+    errors: errorEvents,
     invariants,
     timestamp: new Date().toISOString(),
   };
 
-  const reportsDir = path.resolve(process.cwd(), 'reports');
-  fs.mkdirSync(reportsDir, { recursive: true });
   const filePath = path.join(reportsDir, `sim-${args.scenario}-${Date.now()}.json`);
   fs.writeFileSync(filePath, JSON.stringify(report, null, 2), 'utf8');
 
   console.log(JSON.stringify(report, null, 2));
   console.log(`[sim] Report saved to reports/${path.basename(filePath)}`);
+  console.log(`[sim] Exact IDs manifest saved to reports/${idsFileName}`);
 
   if (localWorker) await localWorker.stop();
   if (localApp) await localApp.close();

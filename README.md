@@ -394,6 +394,8 @@ Source files:
 - [`reports/sim-eval-1797959820834.json`](reports/sim-eval-1797959820834.json) (local after `cde8363`)
 - [`reports/sim-eval-1797958524365.json`](reports/sim-eval-1797958524365.json) (Render Free Tier Run 1)
 - [`reports/sim-eval-1797959666765.json`](reports/sim-eval-1797959666765.json) (Render Free Tier Run 2 after `cde8363`)
+- [`reports/sim-eval-1798024489079.json`](reports/sim-eval-1798024489079.json) (Render Free Tier pre-fix baseline `a2d6582` under 146+ historical waiting orders)
+- [`reports/sim-eval-1798027870045.json`](reports/sim-eval-1798027870045.json) (Render Free Tier post-fix `7652000` with priority dispatch & starvation-free reconciler)
 
 ---
 
@@ -401,31 +403,35 @@ Source files:
 
 Production deployment manifests are included for persistent multi-service hosting (API + always-on worker + PostgreSQL 17 + Valkey 8):
 
-- `Dockerfile` — multi-stage Node 22 Alpine image shared by API and worker.
-- `render.yaml` — Render **Free Tier (\$0)** Blueprint defining one combined web service (`tomato-live`, `plan: free`, `RUN_WORKER_IN_API=true`, `NODE_OPTIONS=--max-old-space-size=384`, `PG_POOL_MAX=10`, `CHECK_WORKER_HEALTH=true`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `GEMINI_MODEL=gemini-3.5-flash-lite`), `tomato-postgres` (`plan: free`, PG 17), and `tomato-valkey` (`type: keyvalue`, `plan: free`). Verified locally in a 512 MB single-container smoke check (`59.14 MiB / 512 MiB`, `/ready`: `{"postgres":true,"valkey":true,"worker":true}`).
+- `Dockerfile` — multi-stage Node 22 Alpine image running as non-root `USER node`, shared by API and worker.
+- `render.yaml` — Render **Free Tier (\$0)** Blueprint defining one combined web service (`tomato-live`, `plan: free`, `RUN_WORKER_IN_API=true`, `NODE_OPTIONS=--max-old-space-size=384`, `PG_POOL_MAX=10`, `CHECK_WORKER_HEALTH=true`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `GEMINI_MODEL=gemini-3.5-flash-lite`, auto-generated `JWT_SECRET` and `METRICS_TOKEN`), `tomato-postgres` (`plan: free`, PG 17), and `tomato-valkey` (`type: keyvalue`, `plan: free`). Verified locally in a 512 MB single-container smoke check (`59.14 MiB / 512 MiB`, `/ready`: `{"postgres":true,"valkey":true,"worker":true}`).
+- `LICENSE` — MIT License (`license: MIT` on GitHub).
 - `railway.json` — Railway Dockerfile build config.
 - Both separate-service (`RUN_WORKER_IN_API=false`, used in `docker-compose.yml`) and combined single-container (`RUN_WORKER_IN_API=true`, used on Render free tier) execution modes preserve the exact same decoupled API (`src/app.ts`) and async worker (`src/modules/dispatch/worker.ts`) modules.
 
 **Current public deployment status:** **LIVE** on Render Free Tier (\$0) — **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** (Swagger UI: [`/docs`](https://tomato-live-ic3o.onrender.com/docs)).
 
-### Verified Live Production Results (`https://tomato-live-ic3o.onrender.com`)
+### Verified Live Production Results (`https://tomato-live-ic3o.onrender.com` — commit `7652000`)
 
 | Check | Result |
 | --- | --- |
 | `GET /health` & `GET /ready` | `200` — `{"status":"ready","checks":{"postgres":true,"valkey":true,"worker":true}}` |
+| `GET /metrics` (unauthenticated) | `401` — protected by `METRICS_TOKEN` |
 | `GET /docs` & `GET /openapi.json` | `200` — OpenAPI `3.1.0`, **30 paths** |
-| `POST /api/eval/actors` | `200` — exact keys `["riders","restaurants","customers"]`, `capacity: 2` |
-| `POST /api/orders` (`Idempotency-Key`) | `201` — `id`, `status: "PLACED"`, `total: 499`, replay returned identical `id` |
-| Unpaid `ACCEPTED` transition | `409` rejected |
-| `POST /api/payments/webhook` | Forged `401` rejected; valid HMAC-SHA256 `200`; duplicate replay `200` (`duplicate: true`) |
-| Async `pg-boss` dispatch (uncontended) | **`263 ms`** DB `READY`-to-offer |
-| Live SSE (`GET /api/orders/:id/track`) | `200` unbuffered `text/event-stream; charset=utf-8`, `no-cache, no-transform`; streamed `snapshot → dispatch → location → eta → status → status → done` |
-| Live Gemini AI (`POST /api/support/ask`) | `200`, `provider: "gemini"`, `grounded: true`, 4 real tool calls (`get_order_details`, `get_rider_location`, `calculate_eta`, `classify_delay_reason`), prompt injection blocked (`7,989 ms`) |
-| 100r / 300o Eval Simulator — Run 1 (`eecde56`) | 300 created / 0 failed, **223 delivered**, `locationPing p50: 2,169 ms` (`10.85/s`), 6 batches, 1 HTTP err, **`0` invariants** ([report](reports/sim-eval-1797958524365.json)) |
-| 100r / 300o Eval Simulator — Run 2 (`cde8363`²) | 295 created / 6 failed, **188 delivered during window** (`412` cumulative incl. 57 leftover Run 1 orders!), **`locationPing p50: 831 ms` (`15.36/s`, 2.6× faster)**, **13 batches**, **`0` invariants** ([report](reports/sim-eval-1797959666765.json)) |
-| Post-run 30s expiry & 60s offline check | `offers_expired_total` `108 → 268`, `pending_offers` & `reserved_capacity` `89 → 0` (exact 1:1), `riders_online` `100 → 0` (`206` offline), all 5 SQL invariants **`0`** |
+| **M1** Auth, RBAC, IDOR & eval actors | **23 / 23 passed** (`alg:none` blocked, admin signup `422`, exact `POST /api/eval/actors`, `413` body cap) |
+| **M2** Order state machine & idempotency | **15 / 15 passed** (full live `PLACED→ACCEPTED→READY→PICKED_UP→DELIVERED`, unpaid `409 PAYMENT_REQUIRED`, `10×` concurrent idempotency → 1 order) |
+| **M3** Rider locations & 60s offline | **All passed** (100/100 concurrent pings in `3.1 s`, invalid GEO `422`, full-cap skip, real 60s offline exclusion + fresh ping reconnect) |
+| **M4** Concurrent dispatch & 30s expiry | **All race scenarios passed live** (`8×` accept → `1 × 200 / 7 × 409`, cap-2 burst never exceeded, real 30s `OFFER_EXPIRED`, cancel-vs-accept, waiting wake-on-online, nearest eligible rider, capacity release) |
+| **M5** Cross-origin SSE & live ETA | **All passed** (`ACAO: https://tomato-live-ui.onrender.com`, dual subscribers received `snapshot→dispatch→location→eta→status→done`, monotonic ETA `586 s → 235 s`) |
+| **M6** Signed payment webhook | **13 / 13 passed** (forged/whitespace/expired/future `401`, amount mismatch `422`, `5×` concurrent dupes → `1× false / 4× true`, conflict `409`, cancel+pay → `REFUND_PENDING`) |
+| **M7** Grounded Gemini AI (`gemini-3.5-flash-lite`) | **8 / 8 passed** (**5/5 live Gemini calls**, `1,711–4,861 ms`, zero fallback, prompt injection blocked, IDOR `403`, fake ID `404`) |
+| **B1** Rate limiting & **B3** Batching | **Live passed** (`11 × 429` + `Retry-After` isolated from other actors; 2-order batch formed live, `detour_ratio: 0.513`, `PICKUP→PICKUP→DROPOFF→DROPOFF`) |
+| Dispatch queue starvation fix (`a2d6582 → 7652000`) | Added `pg-boss` priority lanes (`FRESH=10, WAKE=5, RETRY=1`), `NOT EXISTS` reconciler dedup, `30m` auto-wait cutoff, and geo-scoped `wakeNearbyWaitingOrders()` (`±0.12°` box) |
+| 100r / 300o Eval Stress — Before (`a2d6582`) | `300/300` created, **`0/300` new delivered** (starved behind 146 old Delhi orders), `locationPing p50: 787 ms` (`3,263` pings, `15.56/s`), `39` SSE events, `1` HTTP err, `0` SQL invariants ([report](reports/sim-eval-1798024489079.json)) |
+| 100r / 300o Eval Stress — After (`7652000`²) | `297/300` created (`3` failed), **`116/297` new delivered** (`131` assigned), **`locationPing p50: 472 ms` (`4,214` pings, `17.55/s`, `1.67×` faster)**, `offerAccept p50: 2,832 ms` (`1.43×` faster), **`78` SSE events (`2×`)**, `10` HTTP errs ([report](reports/sim-eval-1798027870045.json)) |
+| Post-run Render health | Container stayed live without restart (`uptime_seconds: 944`), `/ready` `200` (`postgres`, `valkey`, `worker` all `true`) |
 
-² Run 2 ran non-destructively against the same database containing `57` leftover `READY+WAITING` orders from Run 1 (`357` total competing orders) and pushed `+42%` more GPS pings (`3,686` vs `2,600`), proving Render Free Tier's **0.1 shared vCPU** is the unavoidable burst bottleneck (~100 ms CPU/s cannot keep up with 100+ HTTPS req/s). Smallest sufficient upgrade for sub-second production burst dispatch: **Render Web Service Starter (`0.5` dedicated vCPU, ~\$7/mo)** keeping `RUN_WORKER_IN_API=true` (no separate paid worker required).
+² On Render Free Tier's **0.1 shared vCPU** (~100 ms CPU/s), 100 concurrent riders polling `/offers` every 1 s + pinging `/location` every 5 s (~120 req/s total) saturate CPU alongside 295+ queued `READY` orders, pushing `riderObservedReadyToOffer p50` to `126.6 s` (compared to **`21 ms` p50 / `300/300` delivered / `0` errors** on localhost with identical code). Smallest sufficient upgrade for sub-second production burst dispatch: **Render Web Service Starter (`0.5` dedicated vCPU, ~\$7/mo)** keeping `RUN_WORKER_IN_API=true`. Note: `/metrics` is now token-gated (`METRICS_TOKEN`), so unauthenticated stress runs do not scrape SQL invariant gauges over HTTP; invariants are verified in local runs and authenticated admin snapshots.
 
 ---
 

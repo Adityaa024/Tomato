@@ -161,6 +161,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
             lng: row.deliveryLng,
             address: row.deliveryAddress ?? null,
           },
+          note: row.note ?? null,
           version: row.version,
           dispatch_round: row.dispatchRound,
           dispatch_attempt: row.dispatchAttempt,

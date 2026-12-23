@@ -25,6 +25,8 @@ export interface RiderHeartbeatStatus {
   lng: number | null;
   serverNowMs: number;
   stationarySeconds?: number | null;
+  accuracyM?: number | null;
+  speedMps?: number | null;
 }
 
 export async function invalidateRiderActiveOrdersCache(riderId: string): Promise<void> {
@@ -307,6 +309,10 @@ export async function getRiderHeartbeatStatus(
 
   const lat = meta.lat !== undefined ? Number(meta.lat) : null;
   const lng = meta.lng !== undefined ? Number(meta.lng) : null;
+  const accuracyRaw = meta.accuracy_m !== undefined && meta.accuracy_m !== '' ? Number(meta.accuracy_m) : null;
+  const speedRaw = meta.speed_mps !== undefined && meta.speed_mps !== '' ? Number(meta.speed_mps) : null;
+  const accuracyM = accuracyRaw !== null && Number.isFinite(accuracyRaw) ? accuracyRaw : null;
+  const speedMps = speedRaw !== null && Number.isFinite(speedRaw) ? speedRaw : null;
   const lastMoveMs = meta.last_move_ms !== undefined ? Number(meta.last_move_ms) : null;
   const stationarySeconds =
     lastMoveMs !== null && Number.isFinite(lastMoveMs)
@@ -314,7 +320,16 @@ export async function getRiderHeartbeatStatus(
       : null;
 
   if (scoreStr === null) {
-    return { isOnline: false, ageMs: null, lat, lng, serverNowMs, stationarySeconds: null };
+    return {
+      isOnline: false,
+      ageMs: null,
+      lat,
+      lng,
+      serverNowMs,
+      stationarySeconds: null,
+      accuracyM,
+      speedMps,
+    };
   }
   const ageMs = Math.max(0, serverNowMs - Number(scoreStr));
   return {
@@ -324,6 +339,8 @@ export async function getRiderHeartbeatStatus(
     lng,
     serverNowMs,
     stationarySeconds: ageMs <= offlineMs ? stationarySeconds : null,
+    accuracyM,
+    speedMps,
   };
 }
 

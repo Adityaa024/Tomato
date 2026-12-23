@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { getEnv } from '../../config/env.js';
-import { batches, riders } from '../../db/schema.js';
+import { assignments, batches, orders, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { authenticateRequest } from '../auth/guard.js';
@@ -9,11 +9,19 @@ import { getRiderHeartbeatStatus } from '../locations/service.js';
 import {
   acceptOfferResponseSchema,
   declineOfferResponseSchema,
+  riderAvailabilityBodySchema,
+  riderHistoryQuerySchema,
   riderOfferActionParamSchema,
   riderOffersParamSchema,
   riderOffersResponseSchema,
 } from './schemas.js';
-import { acceptOffer, declineOffer, listPendingOffersForRider } from './service.js';
+import {
+  acceptOffer,
+  declineOffer,
+  getRiderHistory,
+  listPendingOffersForRider,
+  setRiderAvailability,
+} from './service.js';
 
 export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -42,12 +50,18 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
 
       let isOnline = false;
       let ageSeconds: number | null = null;
+      let accuracyM: number | null = null;
+      let speedMps: number | null = null;
+      let stationarySeconds: number | null = null;
       let lat = rider.lastLat;
       let lng = rider.lastLng;
       try {
         const hb = await getRiderHeartbeatStatus(rider.id, env.RIDER_OFFLINE_SECONDS);
         isOnline = hb.isOnline;
         ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
+        accuracyM = hb.accuracyM ?? null;
+        speedMps = hb.speedMps ?? null;
+        stationarySeconds = hb.stationarySeconds ?? null;
         if (hb.lat !== null && hb.lng !== null) {
           lat = hb.lat;
           lng = hb.lng;
@@ -56,11 +70,18 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
         // Fallback to throttled DB snapshot
       }
 
-      const [activeBatch] = await db
-        .select()
-        .from(batches)
-        .where(and(eq(batches.riderId, rider.id), eq(batches.state, 'ACTIVE')))
-        .limit(1);
+      const [[activeBatch], [completedRow]] = await Promise.all([
+        db
+          .select()
+          .from(batches)
+          .where(and(eq(batches.riderId, rider.id), eq(batches.state, 'ACTIVE')))
+          .limit(1),
+        db
+          .select({ cnt: sql<number>`COUNT(*)::int` })
+          .from(assignments)
+          .innerJoin(orders, eq(assignments.orderId, orders.id))
+          .where(and(eq(assignments.riderId, rider.id), eq(orders.status, 'DELIVERED'))),
+      ]);
 
       return {
         id: rider.id,
@@ -69,7 +90,13 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
         reserved_count: rider.reservedCount,
         free_slots: Math.max(0, rider.capacity - rider.activeCount - rider.reservedCount),
         is_online: isOnline,
+        accepting_offers: rider.acceptingOffers,
         last_ping_age_seconds: ageSeconds,
+        accuracy_m: accuracyM,
+        speed_mps: speedMps,
+        stationary_seconds: stationarySeconds,
+        last_seen_at: rider.lastSeenAt?.toISOString() ?? null,
+        completed_deliveries_count: completedRow?.cnt ?? 0,
         location: lat !== null && lng !== null ? { lat, lng } : null,
         active_batch: activeBatch
           ? {
@@ -79,6 +106,50 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
             }
           : null,
       };
+    },
+  );
+
+  app.post(
+    '/api/riders/:id/availability',
+    {
+      preHandler: authenticateRequest,
+      schema: {
+        tags: ['Dispatch'],
+        summary: 'Pause or resume receiving new delivery offers (break mode)',
+        security: [{ bearerAuth: [] }],
+        params: riderOffersParamSchema,
+        body: riderAvailabilityBodySchema,
+      },
+    },
+    async (req) => {
+      return setRiderAvailability({
+        claims: req.auth!,
+        riderId: req.params.id,
+        acceptingOffers: req.body.accepting_offers,
+      });
+    },
+  );
+
+  app.get(
+    '/api/riders/:id/history',
+    {
+      preHandler: authenticateRequest,
+      schema: {
+        tags: ['Dispatch'],
+        summary: 'Fetch completed/cancelled delivery history and stats for authenticated rider',
+        security: [{ bearerAuth: [] }],
+        params: riderOffersParamSchema,
+        querystring: riderHistoryQuerySchema,
+      },
+    },
+    async (req) => {
+      return getRiderHistory({
+        claims: req.auth!,
+        riderId: req.params.id,
+        filter: req.query.filter,
+        search: req.query.search,
+        limit: req.query.limit,
+      });
     },
   );
 

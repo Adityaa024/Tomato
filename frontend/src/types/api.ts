@@ -265,6 +265,7 @@ export interface ActorOrder {
     lng: number;
     address: string | null;
   };
+  note?: string | null;
   version: number;
   dispatch_round: number;
   dispatch_attempt: number;
@@ -285,6 +286,19 @@ export interface RiderOfferItem {
   distance_km?: number;
   round?: number;
   attempt?: number;
+  restaurant_name?: string;
+  pickup?: GeoPoint;
+  dropoff?: {
+    lat: number;
+    lng: number;
+    address: string | null;
+  };
+  delivery_distance_km?: number;
+  estimated_duration_seconds?: number;
+  is_batched?: boolean;
+  order_total?: number;
+  currency?: string;
+  note?: string | null;
 }
 
 export interface RiderSummary {
@@ -294,13 +308,45 @@ export interface RiderSummary {
   reserved_count: number;
   free_slots: number;
   is_online: boolean;
+  accepting_offers?: boolean;
   last_ping_age_seconds: number | null;
+  accuracy_m?: number | null;
+  speed_mps?: number | null;
+  stationary_seconds?: number | null;
+  last_seen_at?: string | null;
+  completed_deliveries_count?: number;
   location: GeoPoint | null;
   active_batch: {
     id: string;
     detour_ratio: number;
     route_stops: RouteStop[];
   } | null;
+}
+
+export interface RiderHistoryItem {
+  id: string;
+  status: OrderStatus;
+  restaurant_name: string;
+  total: number;
+  currency: string;
+  batch_id: string | null;
+  is_batched: boolean;
+  distance_km: number;
+  delivery_address: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+  duration_seconds: number | null;
+}
+
+export interface RiderHistoryResponse {
+  items: RiderHistoryItem[];
+  stats: {
+    completed_count: number;
+    batched_count: number;
+    cancelled_count: number;
+    avg_delivery_seconds: number | null;
+  };
 }
 
 export type StreamConnectionState = 'connecting' | 'live' | 'reconnecting' | 'disconnected';

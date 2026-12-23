@@ -119,6 +119,7 @@ export const riders = pgTable(
     lastLng: doublePrecision('last_lng'),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     isOnlineHint: boolean('is_online_hint').notNull().default(false),
+    acceptingOffers: boolean('accepting_offers').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [

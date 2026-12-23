@@ -8,6 +8,13 @@
       "when": 1797865005033,
       "tag": "0000_messy_quasimodo",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798048000000,
+      "tag": "0001_rider_accepting_offers",
+      "breakpoints": true
     }
   ]
 }

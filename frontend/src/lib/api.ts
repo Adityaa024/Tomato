@@ -8,6 +8,7 @@ import type {
   OpsSnapshot,
   OrderStatus,
   RestaurantInfo,
+  RiderHistoryResponse,
   RiderOfferItem,
   RiderSummary,
   SimStatus,
@@ -200,7 +201,7 @@ export const api = {
 
   updateRiderLocation: (
     riderId: string,
-    coords: { lat: number; lng: number; speed_mps?: number; heading?: number },
+    coords: { lat: number; lng: number; speed_mps?: number; heading?: number; accuracy_m?: number },
   ) =>
     apiRequest<{
       ok: boolean;
@@ -209,6 +210,28 @@ export const api = {
       is_online: boolean;
       reconnected: boolean;
     }>(`/api/riders/${riderId}/location`, { method: 'POST', body: coords }),
+
+  setRiderAvailability: (riderId: string, acceptingOffers: boolean) =>
+    apiRequest<{ rider_id: string; accepting_offers: boolean; woken_orders: number }>(
+      `/api/riders/${riderId}/availability`,
+      { method: 'POST', body: { accepting_offers: acceptingOffers } },
+    ),
+
+  getRiderHistory: (
+    riderId: string,
+    opts?: { filter?: 'all' | 'delivered' | 'batched' | 'cancelled'; search?: string; limit?: number },
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.filter) params.set('filter', opts.filter);
+    if (opts?.search) params.set('search', opts.search);
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return apiRequest<RiderHistoryResponse>(
+      `/api/riders/${riderId}/history${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+  },
 
   getRiderOffers: (riderId: string, signal?: AbortSignal) =>
     apiRequest<{ offers: RiderOfferItem[] }>(`/api/riders/${riderId}/offers`, { signal }),

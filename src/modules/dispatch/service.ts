@@ -21,6 +21,8 @@ import {
   searchFreshNearbyRiders,
 } from '../locations/service.js';
 import { evaluateTwoOrderBatch } from './batching.js';
+import { minorToMajor } from '../orders/money.js';
+import { haversineKm } from '../tracking/eta.js';
 import type { RiderOffersResponse } from './schemas.js';
 
 export type DispatchOutcome =
@@ -61,6 +63,7 @@ export async function listPendingOffersForRider(
 ): Promise<RiderOffersResponse> {
   assertRiderOwnership(claims, riderId);
   const db = getDb();
+  const env = getEnv();
 
   const rows = await db
     .select({
@@ -70,8 +73,20 @@ export async function listPendingOffersForRider(
       distanceKm: dispatchOffers.distanceKm,
       round: dispatchOffers.round,
       attempt: dispatchOffers.attempt,
+      reason: dispatchOffers.reason,
+      restaurantName: restaurants.name,
+      restLat: restaurants.lat,
+      restLng: restaurants.lng,
+      deliveryLat: orders.deliveryLat,
+      deliveryLng: orders.deliveryLng,
+      deliveryAddress: orders.deliveryAddress,
+      totalMinor: orders.totalMinor,
+      currency: orders.currency,
+      note: orders.note,
     })
     .from(dispatchOffers)
+    .innerJoin(orders, eq(dispatchOffers.orderId, orders.id))
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
     .where(
       and(
         eq(dispatchOffers.riderId, riderId),
@@ -82,14 +97,214 @@ export async function listPendingOffersForRider(
     .orderBy(asc(dispatchOffers.expiresAt));
 
   return {
-    offers: rows.map((r) => ({
-      offer_id: r.offerId,
-      order_id: r.orderId,
-      expires_at: r.expiresAt.toISOString(),
-      distance_km: Number(r.distanceKm.toFixed(3)),
-      round: r.round,
-      attempt: r.attempt,
-    })),
+    offers: rows.map((r) => {
+      const deliveryStraightKm = haversineKm(r.restLat, r.restLng, r.deliveryLat, r.deliveryLng);
+      const deliveryRoadKm = Number((deliveryStraightKm * env.ETA_ROAD_FACTOR).toFixed(2));
+      const pickupRoadKm = r.distanceKm * env.ETA_ROAD_FACTOR;
+      const estimatedDurationSec = Math.max(
+        60,
+        Math.round(
+          ((pickupRoadKm + deliveryRoadKm) / env.ETA_SPEED_KMH) * 3600 +
+            env.ETA_PICKUP_BUFFER_SECONDS +
+            env.ETA_DROPOFF_BUFFER_SECONDS,
+        ),
+      );
+      return {
+        offer_id: r.offerId,
+        order_id: r.orderId,
+        expires_at: r.expiresAt.toISOString(),
+        distance_km: Number(r.distanceKm.toFixed(3)),
+        round: r.round,
+        attempt: r.attempt,
+        restaurant_name: r.restaurantName,
+        pickup: { lat: r.restLat, lng: r.restLng },
+        dropoff: {
+          lat: r.deliveryLat,
+          lng: r.deliveryLng,
+          address: r.deliveryAddress ?? null,
+        },
+        delivery_distance_km: deliveryRoadKm,
+        estimated_duration_seconds: estimatedDurationSec,
+        is_batched: Boolean(r.reason?.startsWith('BATCH_CANDIDATE:')),
+        order_total: minorToMajor(r.totalMinor),
+        currency: r.currency,
+        note: r.note ?? null,
+      };
+    }),
+  };
+}
+
+/**
+ * Pause or resume new offer dispatch for a rider (break mode).
+ * Does NOT interrupt live GPS pings, SSE tracking, or existing active deliveries.
+ */
+export async function setRiderAvailability(params: {
+  claims: AuthClaims;
+  riderId: string;
+  acceptingOffers: boolean;
+}) {
+  assertRiderOwnership(params.claims, params.riderId);
+  const db = getDb();
+  const env = getEnv();
+
+  const [updated] = await db
+    .update(riders)
+    .set({ acceptingOffers: params.acceptingOffers })
+    .where(eq(riders.id, params.riderId))
+    .returning({
+      id: riders.id,
+      acceptingOffers: riders.acceptingOffers,
+      capacity: riders.capacity,
+      activeCount: riders.activeCount,
+      reservedCount: riders.reservedCount,
+    });
+
+  if (!updated) {
+    throw Errors.notFound('RIDER_NOT_FOUND', `Rider ${params.riderId} not found`);
+  }
+
+  let wokenOrders = 0;
+  if (
+    params.acceptingOffers &&
+    updated.activeCount + updated.reservedCount < updated.capacity
+  ) {
+    try {
+      const hb = await getRiderHeartbeatStatus(params.riderId, env.RIDER_OFFLINE_SECONDS);
+      if (hb.isOnline && hb.lat !== null && hb.lng !== null) {
+        const zoneLat = (Math.round(hb.lat * 100) / 100).toFixed(2);
+        const zoneLng = (Math.round(hb.lng * 100) / 100).toFixed(2);
+        wokenOrders = await wakeNearbyWaitingOrders(`z_${zoneLat}_${zoneLng}`, params.riderId);
+      }
+    } catch {
+      // Non-fatal: reconciler will pick up waiting orders automatically.
+    }
+  }
+
+  return {
+    rider_id: updated.id,
+    accepting_offers: updated.acceptingOffers,
+    woken_orders: wokenOrders,
+  };
+}
+
+/**
+ * Completed/cancelled delivery history strictly scoped to the authenticated rider (or admin).
+ */
+export async function getRiderHistory(params: {
+  claims: AuthClaims;
+  riderId: string;
+  filter: 'all' | 'delivered' | 'batched' | 'cancelled';
+  search?: string;
+  limit: number;
+}) {
+  assertRiderOwnership(params.claims, params.riderId);
+  const db = getDb();
+  const env = getEnv();
+
+  const [exists] = await db
+    .select({ id: riders.id })
+    .from(riders)
+    .where(eq(riders.id, params.riderId))
+    .limit(1);
+  if (!exists) {
+    throw Errors.notFound('RIDER_NOT_FOUND', `Rider ${params.riderId} not found`);
+  }
+
+  const rows = await db
+    .select({
+      orderId: orders.id,
+      status: orders.status,
+      totalMinor: orders.totalMinor,
+      currency: orders.currency,
+      batchId: orders.batchId,
+      restaurantName: restaurants.name,
+      restLat: restaurants.lat,
+      restLng: restaurants.lng,
+      deliveryLat: orders.deliveryLat,
+      deliveryLng: orders.deliveryLng,
+      deliveryAddress: orders.deliveryAddress,
+      pickedUpAt: orders.pickedUpAt,
+      deliveredAt: orders.deliveredAt,
+      cancelledAt: orders.cancelledAt,
+      placedAt: orders.placedAt,
+    })
+    .from(assignments)
+    .innerJoin(orders, eq(assignments.orderId, orders.id))
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(assignments.riderId, params.riderId),
+        inArray(orders.status, ['DELIVERED', 'CANCELLED']),
+      ),
+    )
+    .orderBy(desc(orders.updatedAt))
+    .limit(200);
+
+  let completedCount = 0;
+  let batchedCount = 0;
+  let cancelledCount = 0;
+  const tripDurations: number[] = [];
+
+  const allItems = rows.map((r) => {
+    const durationSec =
+      r.pickedUpAt && r.deliveredAt
+        ? Math.max(0, Math.round((r.deliveredAt.getTime() - r.pickedUpAt.getTime()) / 1000))
+        : null;
+    if (r.status === 'DELIVERED') {
+      completedCount += 1;
+      if (durationSec !== null) tripDurations.push(durationSec);
+    } else if (r.status === 'CANCELLED') {
+      cancelledCount += 1;
+    }
+    if (r.batchId) batchedCount += 1;
+    const distanceKm = Number(
+      (haversineKm(r.restLat, r.restLng, r.deliveryLat, r.deliveryLng) * env.ETA_ROAD_FACTOR).toFixed(2),
+    );
+    return {
+      id: r.orderId,
+      status: r.status,
+      restaurant_name: r.restaurantName,
+      total: minorToMajor(r.totalMinor),
+      currency: r.currency,
+      batch_id: r.batchId ?? null,
+      is_batched: Boolean(r.batchId),
+      distance_km: distanceKm,
+      delivery_address: r.deliveryAddress ?? null,
+      picked_up_at: r.pickedUpAt?.toISOString() ?? null,
+      delivered_at: r.deliveredAt?.toISOString() ?? null,
+      cancelled_at: r.cancelledAt?.toISOString() ?? null,
+      duration_seconds: durationSec,
+    };
+  });
+
+  const q = params.search?.trim().toLowerCase() ?? '';
+  const filtered = allItems
+    .filter((item) => {
+      if (params.filter === 'delivered' && item.status !== 'DELIVERED') return false;
+      if (params.filter === 'cancelled' && item.status !== 'CANCELLED') return false;
+      if (params.filter === 'batched' && !item.is_batched) return false;
+      if (!q) return true;
+      return (
+        item.id.toLowerCase().includes(q) ||
+        item.restaurant_name.toLowerCase().includes(q) ||
+        (item.delivery_address ?? '').toLowerCase().includes(q)
+      );
+    })
+    .slice(0, params.limit);
+
+  const avgTripSec =
+    tripDurations.length > 0
+      ? Math.round(tripDurations.reduce((a, b) => a + b, 0) / tripDurations.length)
+      : null;
+
+  return {
+    items: filtered,
+    stats: {
+      completed_count: completedCount,
+      batched_count: batchedCount,
+      cancelled_count: cancelledCount,
+      avg_delivery_seconds: avgTripSec,
+    },
   };
 }
 
@@ -201,6 +416,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       .where(
         and(
           inArray(riders.id, filteredIds),
+          eq(riders.acceptingOffers, true),
           sql`${riders.activeCount} + ${riders.reservedCount} < ${riders.capacity}`,
         ),
       );

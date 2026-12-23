@@ -121,11 +121,15 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const items = await Promise.all(
         rows.map(async ({ order, restaurantName, restLat, restLng, zoneId }) => {
-          let hb: { isOnline: boolean; ageSeconds: number | null } | null = null;
+          let hb: { isOnline: boolean; ageSeconds: number | null; stationarySeconds?: number | null } | null = null;
           if (order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
             try {
               const s = await getRiderHeartbeatStatus(order.assignedRiderId, env.RIDER_OFFLINE_SECONDS);
-              hb = { isOnline: s.isOnline, ageSeconds: s.ageMs !== null ? Math.round(s.ageMs / 1000) : null };
+              hb = {
+                isOnline: s.isOnline,
+                ageSeconds: s.ageMs !== null ? Math.round(s.ageMs / 1000) : null,
+                stationarySeconds: s.stationarySeconds ?? null,
+              };
             } catch {
               hb = null;
             }

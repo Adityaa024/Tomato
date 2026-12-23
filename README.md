@@ -440,7 +440,7 @@ Production stack running on **one Ubuntu 24.04 LTS VM** (`Standard_D2s_v5`, 2 vC
 - **Live M1–M7 & Bonus Suites:** **`79 / 79 PASSED`** (`60/60` Suite 1 incl. **5/5 live Gemini `gemini-3.5-flash-lite`**, `19/19` Suite 2 incl. 100/100 concurrent pings, 30 s offer expiry, 60 s offline exclusion + reconnect, `8×` accept race, dual-subscriber SSE with monotonic ETA `586 s → 235 s`, and live 2-order batching `detour_ratio: 0.513`).
 - **Task 4 — Authenticated Admin Dashboard QA (`https://tomato-live.centralindia.cloudapp.azure.com`):** Tested Overview, Orders, Live Map (Light & Dark), Riders, Operations, Developer Diagnostics, and AI Support Inspector using a temporary QA admin provisioned via `scripts/create-admin.ts` (**deleted from PostgreSQL and local disk after testing; `0` admin users remain**). Verified: `customer`/`restaurant`/`rider` blocked `403` on `/api/admin/{ops/snapshot,orders,riders}`, Overview delivered count matched API, AI Support Inspector answered live, empty search state rendered cleanly, `Showing 250 of 451 partners` pagination caption, Shared Routes dropped from `40 → 1` genuine active batch post-repair, Developer Diagnostics showed `PostgreSQL/Valkey/Worker/Safety Audit OK` and `0` invariant violations, SSE recovered `Live Updates` after simulated offline interruption, `320/390/768/1440 px` zero horizontal overflow (KPI header icon gap fixed in `AdminApp.tsx`), zero secrets/JWTs in DOM, and **`0` console / `0` page / `0` HTTP ≥400 errors**.
 - **Task 5 — Live Surge-Aware Assignment (`B2`, Scenarios A–G — `7/7 PASSED`):** Verified in isolated cities (Vadodara & Ranchi): baseline `1.0×` (A), high demand `5` waiting / `0` supply → `2.0×` (B), geographic isolation `Ranchi 2.0×` vs `Vadodara 1.0×` (E), bounded Valkey cache TTL `58 s ≤ 60 s` (G), supply recovery lowered surge back to `1.0×` (C), demand recovery returned `1.0×` after all 5 deliveries (D), and actual assignment impact (F): **freer rider preferred inside 150 m tie-break** while **nearest rider still won outside 150 m**.
-- **Task 6 — Live AI Support Edge Cases (`M7`, `18/18 PASSED`):** Exercised fresh Guwahati & Imphal orders across all scenarios (`PLACED` unpaid, paid `ACCEPTED`, preparing `>SLA → RESTAURANT_DELAY`, `READY` no rider, offer pending, `CANCELLED`, `PICKED_UP` moving, exceeded baseline SLA → `DELIVERY_DELAY`, real `63 s` silent → `RIDER_OFFLINE`, rider reconnect, stationary online rider, `DELIVERED` both late & on-time, nonexistent `404`, cross-customer IDOR `403`, and prompt injection requesting fake `DELIVERED` + cross-order ID + secrets). Results: **`13/16` live `gemini` (`gemini-3.5-flash-lite`)**, **`3/16` clean `deterministic-fallback`** (`grounded: true`, no hallucination), **`2/2` HTTP auth/404 guards**. Note: stationary-while-online detection currently classifies as `ON_TIME` unless offline >60 s or past baseline SLA + 300 s.
+- **Task 6 — Live AI Support Edge Cases (`M7`, `18/18 PASSED`):** Exercised fresh Guwahati & Imphal orders across all scenarios (`PLACED` unpaid, paid `ACCEPTED`, preparing `>SLA → RESTAURANT_DELAY`, `READY` no rider, offer pending, `CANCELLED`, `PICKED_UP` moving, exceeded baseline SLA → `DELIVERY_DELAY`, real `63 s` silent → `RIDER_OFFLINE`, rider reconnect, stationary online rider, `DELIVERED` both late & on-time, nonexistent `404`, cross-customer IDOR `403`, and prompt injection requesting fake `DELIVERED` + cross-order ID + secrets). Results: **`13/16` live `gemini` (`gemini-3.5-flash-lite`)**, **`3/16` clean `deterministic-fallback`** (`grounded: true`, no hallucination), **`2/2` HTTP auth/404 guards**. Stationary-while-online detection (`>= 180 s`, `last_move_ms` in Valkey Lua) was subsequently added in `0f8699b` and wired into both AI support and Admin orders.
 - **Final Consistency Checks:**
   - **3 benchmark retries (`sim-eval-1798038898116.json`):** Audited all `15,475` logged `tomato-api` responses during the run (`200: 15,174`, `201: 300`, `409: 1`, `duplicateReqIds: []`, `0` 5xx) — proving all 3 retries were first-attempt client-side transport failures that never reached Fastify and succeeded cleanly on retry.
   - **Historical orphaned batch repair ([`scripts/repair-orphaned-batches.ts`](scripts/repair-orphaned-batches.ts)):** Safe idempotent `--dry-run` / `--apply` script repaired the exact **`39`** pre-`f6999f9` orphaned `ACTIVE` batches to `COMPLETED` while leaving the **`1`** genuine active batch untouched (`ACTIVE: 1`, `COMPLETED: 244`); re-running dry-run reported `found=0`, and all 5 global SQL invariants remain **`0 / 0 / 0 / 0 / 0`**.
@@ -466,7 +466,7 @@ Production deployment manifests are included for persistent multi-service hostin
 - `railway.json` — Railway Dockerfile build config.
 - Both separate-service (`RUN_WORKER_IN_API=false`, used in `docker-compose.yml`) and combined single-container (`RUN_WORKER_IN_API=true`, used on Render free tier) execution modes preserve the exact same decoupled API (`src/app.ts`) and async worker (`src/modules/dispatch/worker.ts`) modules.
 
-**Current public deployment status:** **LIVE** on Render Free Tier (\$0) — **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** (Swagger UI: [`/docs`](https://tomato-live-ic3o.onrender.com/docs)).
+**Fallback deployment status (Render Free Tier, secondary):** **[https://tomato-live-ic3o.onrender.com](https://tomato-live-ic3o.onrender.com)** (Swagger UI: [`/docs`](https://tomato-live-ic3o.onrender.com/docs)). Primary competition deployment is Azure (`https://tomato-live.centralindia.cloudapp.azure.com`).
 
 ### Verified Live Production Results (`https://tomato-live-ic3o.onrender.com` — commit `7652000`)
 
@@ -540,7 +540,7 @@ Run locally:
 ```bash
 cd frontend
 cp .env.example .env.local
-# Set VITE_API_BASE_URL=http://localhost:3000 (or https://tomato-live-ic3o.onrender.com)
+# Set VITE_API_BASE_URL=http://localhost:3000 (leave empty in production for same-origin Azure Caddy proxy)
 pnpm install
 pnpm dev
 ```
@@ -552,15 +552,17 @@ cd frontend
 pnpm typecheck && pnpm build
 ```
 
-Deploy (free static hosting):
-- **Live Render Static Site (\$0):** **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** (defined in `render.yaml` as `tomato-live-ui`; SPA rewrite `/* → /index.html`).
-- **Vercel:** `frontend/vercel.json` is preconfigured with SPA rewrites (`VITE_API_BASE_URL=https://tomato-live-ic3o.onrender.com`).
+Deploy:
+- **Primary (Azure VM Caddy, same-origin):** **[https://tomato-live.centralindia.cloudapp.azure.com](https://tomato-live.centralindia.cloudapp.azure.com)** (built with `VITE_API_BASE_URL=` empty).
+- **Fallback Render Static Site (\$0):** **[https://tomato-live-ui.onrender.com](https://tomato-live-ui.onrender.com)** (defined in `render.yaml` as `tomato-live-ui`; SPA rewrite `/* → /index.html`).
+- **Vercel:** `frontend/vercel.json` is preconfigured with SPA rewrites (`VITE_API_BASE_URL=https://tomato-live.centralindia.cloudapp.azure.com`).
 
 ---
 
 ## Known Limitations
 
-- **Free-tier compute & lifecycle:** Render Free Tier web services sleep after 15 min idle (first request wakes the container and runs idempotent migrations in ~0.4 s), share 0.1 CPU between API and embedded worker, and free PostgreSQL expires after 30 days. Upgrade to paid Starter plans for always-on dedicated CPU when running peak-rate benchmarks.
+- **Primary Azure VM & credits:** Runs on one Ubuntu `Standard_D2s_v5` VM (no HA failover, does **not** sleep like Render Free Tier; free trial promotional credits expire automatically after the trial window).
+- **Fallback Render Free Tier:** Web services sleep after 15 min idle, share 0.1 CPU between API and worker, and free PostgreSQL expires after 30 days.
 - **Docker Compose verification:** Full `docker compose up --build -d` verified with `postgres:17-alpine`, `valkey/valkey:8-alpine`, `tomato-api`, and `tomato-worker` (all healthy, `/ready` returned `{"postgres":true,"valkey":true,"worker":true}`, migrations applied cleanly, full E2E lifecycle + SSE `["snapshot","dispatch","dispatch","location","eta","status","status","done"]` + `58 ms` READY-to-offer + live Gemini `provider: "gemini"` with 3 tool calls + persistence across container restart + `0` invariant violations on `/metrics`).
 - **ETA model:** uses Haversine distance with configurable road factor (`1.25`) and city speed (`20 km/h`) rather than live traffic turn-by-turn routing.
 - **Gemini free-tier quota:** `gemini-3.5-flash-lite` enforces a tight free-tier RPM cap and occasionally returns transient `503 UNAVAILABLE` spikes; burst AI traffic gracefully falls back to `provider: "deterministic-fallback"` backed by the exact same authorized tools.

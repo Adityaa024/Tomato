@@ -9,6 +9,7 @@ export interface AuthClaims {
   role: UserRole;
   riderId?: string;
   restaurantIds?: string[];
+  exp?: number;
 }
 
 function getSecretKey(): Uint8Array {
@@ -67,6 +68,7 @@ export async function verifyAccessToken(token: string): Promise<AuthClaims> {
       role: role as UserRole,
       riderId,
       restaurantIds,
+      ...(typeof payload.exp === 'number' ? { exp: payload.exp } : {}),
     };
   } catch (err) {
     if (err instanceof Error && err.name === 'AppError') throw err;

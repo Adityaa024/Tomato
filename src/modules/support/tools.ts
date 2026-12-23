@@ -12,6 +12,7 @@ import { getDb } from '../../infra/db.js';
 import { getRiderHeartbeatStatus } from '../locations/service.js';
 import { minorToMajor } from '../orders/money.js';
 import { calculateEta, type EtaResult } from '../tracking/eta.js';
+import { getActiveBatchStopsForEta } from '../tracking/service.js';
 import { classifyDelayReason, type DelayClassification } from './delayClassifier.js';
 
 export const ALLOWED_SUPPORT_TOOLS = [
@@ -212,11 +213,18 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
       }
     }
 
+    const batchStops =
+      order.batchId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED'
+        ? await getActiveBatchStopsForEta(order.batchId)
+        : null;
+
     const eta = calculateEta({
       status: order.status,
       restaurant: restCoords,
       dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
       riderLocation: etaRiderInput,
+      batchStops,
+      targetOrderId: order.id,
     });
 
     const delayReason = classifyDelayReason({

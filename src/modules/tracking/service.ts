@@ -48,6 +48,23 @@ export interface TrackingSnapshot {
 const ETA_DISCLAIMER =
   'Estimated using Haversine distance with configured road factor and average speed; not a live road-routing prediction.';
 
+/**
+ * Returns full active batch stops strictly for internal multi-stop ETA calculation.
+ * Never serialize the return value directly to customer/restaurant clients.
+ */
+export async function getActiveBatchStopsForEta(
+  batchId: string | null | undefined,
+): Promise<Array<{ type: string; order_id: string; lat: number; lng: number }> | null> {
+  if (!batchId) return null;
+  const db = getDb();
+  const [batch] = await db
+    .select({ routeStopsJson: batches.routeStopsJson })
+    .from(batches)
+    .where(and(eq(batches.id, batchId), eq(batches.state, 'ACTIVE')))
+    .limit(1);
+  return batch ? batch.routeStopsJson : null;
+}
+
 export async function authorizeTrackingOrder(claims: AuthClaims, orderId: string) {
   const db = getDb();
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);

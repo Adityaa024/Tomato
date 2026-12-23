@@ -12,7 +12,11 @@ import { getRiderHeartbeatStatus } from '../locations/service.js';
 import { orderIdParamSchema } from '../orders/schemas.js';
 import { TERMINAL_STATUSES } from '../orders/stateMachine.js';
 import { calculateEta } from './eta.js';
-import { authorizeTrackingOrder, buildTrackingSnapshot } from './service.js';
+import {
+  authorizeTrackingOrder,
+  buildTrackingSnapshot,
+  getActiveBatchStopsForEta,
+} from './service.js';
 import { consumeSseTicket, issueSseTicket, sseHub } from './sseHub.js';
 
 const MAX_GLOBAL_SSE_CLIENTS = 2000;
@@ -182,6 +186,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
       let lastOfflineNotified = false;
       let restaurantCoords: { lat: number; lng: number } | null = null;
       let dropoffCoords: { lat: number; lng: number } | null = null;
+      let internalBatchStops: Array<{ type: string; order_id: string; lat: number; lng: number }> | null = null;
       let bootstrapping = true;
       const preSnapshotBuffer: Array<Record<string, unknown>> = [];
 
@@ -235,6 +240,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         currentRiderId = snap.assigned_rider_id;
         restaurantCoords = { lat: snap.restaurant.lat, lng: snap.restaurant.lng };
         dropoffCoords = { lat: snap.dropoff.lat, lng: snap.dropoff.lng };
+        internalBatchStops = await getActiveBatchStopsForEta(snap.batch_id);
         if (snap.rider_location) {
           lastKnownLocation = {
             lat: snap.rider_location.lat,
@@ -301,6 +307,8 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
               restaurant: restaurantCoords,
               dropoff: dropoffCoords,
               riderLocation: { lat, lng, isOnline: true },
+              batchStops: internalBatchStops,
+              targetOrderId: orderId,
             });
             safeWrite('eta', { order_id: orderId, ...eta, updated_at: updatedAt }, true);
           }
@@ -323,6 +331,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
           currentRiderId = snap.assigned_rider_id;
           restaurantCoords = { lat: snap.restaurant.lat, lng: snap.restaurant.lng };
           dropoffCoords = { lat: snap.dropoff.lat, lng: snap.dropoff.lng };
+          internalBatchStops = await getActiveBatchStopsForEta(snap.batch_id);
           if (snap.rider_location) {
             lastKnownLocation = {
               lat: snap.rider_location.lat,

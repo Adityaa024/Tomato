@@ -50,3 +50,9 @@ All benchmarks below ran exclusively against the **public HTTPS deployment** (`h
 | Safe retries succeeded | **`7 / 7`** |
 
 *Note:* The `G2` `33.8 s` p95 `riderObservedReadyToOffer` occurred because 200 orders arrived within `20 s` (vs `120 s`), briefly saturating the `100 × 2 = 200` simultaneous capacity slots and rider polling while also overlapping with our headless Chrome QA run; all `200/200` still delivered cleanly with zero server or invariant errors.
+
+## 3. Run 3 — Exact `t = 120.0 s` Snapshot & Continuous Live Invariant Monitor (`0f8699b`)
+- **Report:** [`reports/sim-eval-1798045245764.json`](reports/sim-eval-1798045245764.json) · **Manifest:** [`reports/sim-run_1798045106443_fc9b6eb0-ids.json`](reports/sim-run_1798045106443_fc9b6eb0-ids.json)
+- At **`t = 120.0 s`**: **`300/300` created, paid, accepted, `READY`, offered**, **`298/300` assigned**, **`274/300` delivered** (`15` in transit, `2` awaiting assignment); **`300/300` delivered by `131.25 s`** (`109 COMPLETED / 0 ACTIVE` batches).
+- **Continuous live DB invariants:** **`35` samples polled every ~`2 s`** through peak load (`active_assigns` `29–32`, `pending_offers` `2–4`) — **`0` transient violations**.
+- **Run 3 latency note:** `db_r2o p50: 35.0 ms / p95: 307.1 ms / p99: 636.0 ms` (higher tail due to overlapping client-side external test activity; `0` unexpected app/server errors, `3 × 409 BATCH_INCOMPATIBLE` cleanly re-dispatched, `2 ×` client ISP NAT64 `UND_ERR_CONNECT_TIMEOUT`).

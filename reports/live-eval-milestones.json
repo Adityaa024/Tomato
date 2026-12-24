@@ -1,0 +1,308 @@
+{
+  "pre": {
+    "ordersByStatus": {
+      "PLACED": 43,
+      "ACCEPTED": 29,
+      "READY": 71,
+      "PICKED_UP": 3,
+      "DELIVERED": 5106,
+      "CANCELLED": 370
+    },
+    "waitingReadyOrders": 71,
+    "pendingOffers": 0,
+    "activeAssignments": 3,
+    "activeBatches": 0,
+    "offersExpiredTotal": 1924,
+    "offersDeclinedTotal": 4,
+    "ridersTotal": 2655,
+    "ridersOnline": 0,
+    "ridersOffline": 2655,
+    "reservedCapacityTotal": 0,
+    "activeCapacityTotal": 3,
+    "dispatchLatencyMs": {
+      "p50": 96386,
+      "p95": 155963,
+      "p99": 156782,
+      "samples": 500
+    },
+    "sseActiveClients": 2,
+    "dependencies": {
+      "postgres": true,
+      "valkey": true,
+      "worker": true
+    },
+    "invariants": {
+      "doubleAssignments": 0,
+      "capacityViolations": 0,
+      "duplicatePendingOffers": 0,
+      "reservedCounterDrifts": 0,
+      "activeCounterDrifts": 0
+    }
+  },
+  "milestones": [
+    {
+      "t_sec": 0,
+      "metrics": {
+        "ordersByStatus": {
+          "PLACED": 43,
+          "ACCEPTED": 29,
+          "READY": 71,
+          "PICKED_UP": 3,
+          "DELIVERED": 5106,
+          "CANCELLED": 370
+        },
+        "waitingReadyOrders": 71,
+        "pendingOffers": 0,
+        "activeAssignments": 3,
+        "activeBatches": 0,
+        "offersExpiredTotal": 1924,
+        "offersDeclinedTotal": 4,
+        "ridersTotal": 2655,
+        "ridersOnline": 0,
+        "ridersOffline": 2655,
+        "reservedCapacityTotal": 0,
+        "activeCapacityTotal": 3,
+        "dispatchLatencyMs": {
+          "p50": 96386,
+          "p95": 155963,
+          "p99": 156782,
+          "samples": 500
+        },
+        "sseActiveClients": 2,
+        "dependencies": {
+          "postgres": true,
+          "valkey": true,
+          "worker": true
+        },
+        "invariants": {
+          "doubleAssignments": 0,
+          "capacityViolations": 0,
+          "duplicatePendingOffers": 0,
+          "reservedCounterDrifts": 0,
+          "activeCounterDrifts": 0
+        }
+      }
+    },
+    {
+      "t_sec": 30,
+      "elapsed": 31.01,
+      "metrics": {
+        "ordersByStatus": {
+          "PLACED": 44,
+          "ACCEPTED": 29,
+          "READY": 82,
+          "PICKED_UP": 16,
+          "DELIVERED": 5120,
+          "CANCELLED": 370
+        },
+        "waitingReadyOrders": 71,
+        "pendingOffers": 2,
+        "activeAssignments": 25,
+        "activeBatches": 7,
+        "offersExpiredTotal": 1924,
+        "offersDeclinedTotal": 4,
+        "ridersTotal": 2755,
+        "ridersOnline": 100,
+        "ridersOffline": 2655,
+        "reservedCapacityTotal": 2,
+        "activeCapacityTotal": 25,
+        "dispatchLatencyMs": {
+          "p50": 96142,
+          "p95": 155963,
+          "p99": 156782,
+          "samples": 500
+        },
+        "sseActiveClients": 3,
+        "dependencies": {
+          "postgres": true,
+          "valkey": true,
+          "worker": true
+        },
+        "invariants": {
+          "doubleAssignments": 0,
+          "capacityViolations": 0,
+          "duplicatePendingOffers": 0,
+          "reservedCounterDrifts": 0,
+          "activeCounterDrifts": 0
+        }
+      }
+    },
+    {
+      "t_sec": 60,
+      "elapsed": 61.32,
+      "metrics": {
+        "ordersByStatus": {
+          "PLACED": 44,
+          "ACCEPTED": 29,
+          "READY": 82,
+          "PICKED_UP": 15,
+          "DELIVERED": 5196,
+          "CANCELLED": 370
+        },
+        "waitingReadyOrders": 71,
+        "pendingOffers": 3,
+        "activeAssignments": 23,
+        "activeBatches": 8,
+        "offersExpiredTotal": 1924,
+        "offersDeclinedTotal": 4,
+        "ridersTotal": 2755,
+        "ridersOnline": 100,
+        "ridersOffline": 2655,
+        "reservedCapacityTotal": 3,
+        "activeCapacityTotal": 23,
+        "dispatchLatencyMs": {
+          "p50": 90924,
+          "p95": 155963,
+          "p99": 156782,
+          "samples": 500
+        },
+        "sseActiveClients": 3,
+        "dependencies": {
+          "postgres": true,
+          "valkey": true,
+          "worker": true
+        },
+        "invariants": {
+          "doubleAssignments": 0,
+          "capacityViolations": 0,
+          "duplicatePendingOffers": 0,
+          "reservedCounterDrifts": 0,
+          "activeCounterDrifts": 0
+        }
+      }
+    },
+    {
+      "t_sec": 90,
+      "elapsed": 91.37,
+      "metrics": {
+        "ordersByStatus": {
+          "PLACED": 44,
+          "ACCEPTED": 29,
+          "READY": 81,
+          "PICKED_UP": 18,
+          "DELIVERED": 5269,
+          "CANCELLED": 370
+        },
+        "waitingReadyOrders": 71,
+        "pendingOffers": 2,
+        "activeAssignments": 26,
+        "activeBatches": 11,
+        "offersExpiredTotal": 1924,
+        "offersDeclinedTotal": 4,
+        "ridersTotal": 2755,
+        "ridersOnline": 100,
+        "ridersOffline": 2655,
+        "reservedCapacityTotal": 2,
+        "activeCapacityTotal": 26,
+        "dispatchLatencyMs": {
+          "p50": 66387,
+          "p95": 155907,
+          "p99": 156780,
+          "samples": 500
+        },
+        "sseActiveClients": 3,
+        "dependencies": {
+          "postgres": true,
+          "valkey": true,
+          "worker": true
+        },
+        "invariants": {
+          "doubleAssignments": 0,
+          "capacityViolations": 0,
+          "duplicatePendingOffers": 0,
+          "reservedCounterDrifts": 0,
+          "activeCounterDrifts": 0
+        }
+      }
+    },
+    {
+      "t_sec": 120,
+      "elapsed": 121.41,
+      "metrics": {
+        "ordersByStatus": {
+          "PLACED": 43,
+          "ACCEPTED": 30,
+          "READY": 81,
+          "PICKED_UP": 16,
+          "DELIVERED": 5346,
+          "CANCELLED": 370
+        },
+        "waitingReadyOrders": 71,
+        "pendingOffers": 1,
+        "activeAssignments": 25,
+        "activeBatches": 10,
+        "offersExpiredTotal": 1924,
+        "offersDeclinedTotal": 4,
+        "ridersTotal": 2755,
+        "ridersOnline": 100,
+        "ridersOffline": 2655,
+        "reservedCapacityTotal": 1,
+        "activeCapacityTotal": 25,
+        "dispatchLatencyMs": {
+          "p50": 64,
+          "p95": 150921,
+          "p99": 156493,
+          "samples": 500
+        },
+        "sseActiveClients": 2,
+        "dependencies": {
+          "postgres": true,
+          "valkey": true,
+          "worker": true
+        },
+        "invariants": {
+          "doubleAssignments": 0,
+          "capacityViolations": 0,
+          "duplicatePendingOffers": 0,
+          "reservedCounterDrifts": 0,
+          "activeCounterDrifts": 0
+        }
+      }
+    },
+    {
+      "t_sec": "post_drain",
+      "elapsed": 151.64,
+      "metrics": {
+        "ordersByStatus": {
+          "PLACED": 43,
+          "ACCEPTED": 29,
+          "READY": 71,
+          "PICKED_UP": 3,
+          "DELIVERED": 5406,
+          "CANCELLED": 370
+        },
+        "waitingReadyOrders": 71,
+        "pendingOffers": 0,
+        "activeAssignments": 3,
+        "activeBatches": 0,
+        "offersExpiredTotal": 1924,
+        "offersDeclinedTotal": 4,
+        "ridersTotal": 2755,
+        "ridersOnline": 100,
+        "ridersOffline": 2655,
+        "reservedCapacityTotal": 0,
+        "activeCapacityTotal": 3,
+        "dispatchLatencyMs": {
+          "p50": 44,
+          "p95": 150781,
+          "p99": 156344,
+          "samples": 500
+        },
+        "sseActiveClients": 2,
+        "dependencies": {
+          "postgres": true,
+          "valkey": true,
+          "worker": true
+        },
+        "invariants": {
+          "doubleAssignments": 0,
+          "capacityViolations": 0,
+          "duplicatePendingOffers": 0,
+          "reservedCounterDrifts": 0,
+          "activeCounterDrifts": 0
+        }
+      }
+    }
+  ],
+  "exit_code": 0
+}

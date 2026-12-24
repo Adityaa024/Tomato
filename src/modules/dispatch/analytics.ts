@@ -11,7 +11,6 @@ import {
 } from '../../db/schema.js';
 import { getDb, getPool } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
-import { getRedis } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import { getRiderHeartbeatStatus } from '../locations/service.js';
 import { minorToMajor } from '../orders/money.js';
@@ -219,14 +218,6 @@ export async function getRiderPerformance(params: {
     throw Errors.notFound('RIDER_NOT_FOUND', `Rider ${params.riderId} not found`);
   }
 
-  const cacheKey = `analytics:rider:${params.riderId}:${range.tz}:${range.from}:${range.to}`;
-  try {
-    const cached = await getRedis().get(cacheKey);
-    if (cached) return JSON.parse(cached);
-  } catch {
-    // Non-fatal cache miss
-  }
-
   const [assignRows, offerRows, sessionRows] = await Promise.all([
     db
       .select({
@@ -417,12 +408,6 @@ export async function getRiderPerformance(params: {
     }),
     generated_at: new Date().toISOString(),
   };
-
-  try {
-    await getRedis().set(cacheKey, JSON.stringify(response), 'EX', 10);
-  } catch {
-    // Non-fatal
-  }
 
   return response;
 }

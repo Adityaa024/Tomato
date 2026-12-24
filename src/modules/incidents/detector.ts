@@ -289,8 +289,11 @@ export async function runProactiveIncidentDetection(): Promise<ProactiveDetectio
         alerts.push({
           category: 'NO_ELIGIBLE_RIDER',
           severity: 'HIGH',
-          description: `No eligible rider available (${order.lastDispatchReason}).`,
-          suspectedCause: 'Local rider supply shortage or full rider capacity.',
+          description:
+            order.lastDispatchReason === 'ALL_RIDERS_CAPACITY_EXHAUSTED'
+              ? 'All nearby delivery partners are currently at full capacity.'
+              : 'No eligible delivery partners are currently online nearby.',
+          suspectedCause: `Local rider supply shortage (${order.lastDispatchReason}).`,
         });
       }
       if (expiredCount >= env.INCIDENT_REPEATED_EXPIRY_COUNT) {

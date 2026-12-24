@@ -279,10 +279,16 @@ export async function listIncidents(params: {
 export async function listOrderIncidents(claims: AuthClaims, orderId: string) {
   await authorizeTrackingOrder(claims, orderId);
   const db = getDb();
+  const conds = [eq(incidents.orderId, orderId)];
+  if (claims.role !== 'admin') {
+    // Non-admins only see reports they personally submitted (never internal ops alerts or other actors' notes).
+    conds.push(eq(incidents.source, 'USER_REPORTED'));
+    conds.push(eq(incidents.reporterUserId, claims.actorId));
+  }
   const rows = await db
     .select()
     .from(incidents)
-    .where(eq(incidents.orderId, orderId))
+    .where(and(...conds))
     .orderBy(desc(incidents.createdAt))
     .limit(50);
 

@@ -1979,7 +1979,7 @@ export function AdminApp({
                       </Button>
                     )}
                     {incidentDetail.incident.state !== 'CLOSED' && (
-                      <Button size="xs" variant="ghost" disabled={incidentBusy !== null} onClick={() => void handleIncidentTransition(incidentDetail.incident.id, 'CLOSED')}>
+                      <Button size="xs" variant="outline" disabled={incidentBusy !== null} onClick={() => void handleIncidentTransition(incidentDetail.incident.id, 'CLOSED')}>
                         Close
                       </Button>
                     )}

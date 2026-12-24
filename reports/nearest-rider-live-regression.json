@@ -1,0 +1,105 @@
+{
+  "timestamp": "2026-12-24T09:57:38.237Z",
+  "deployedCommit": "8d2b0a6",
+  "passed": 3,
+  "total": 3,
+  "scenarios": [
+    {
+      "scenario": "S1_two_riders_different_distances",
+      "pass": true,
+      "restaurant": {
+        "lat": 10.2,
+        "lng": 76.2015
+      },
+      "riders": [
+        {
+          "id": "9602a053-05c6-49cc-b44b-2fa8a87ff049",
+          "lat": 10.2004,
+          "lng": 76.2015,
+          "distanceM": 44,
+          "eligible": true,
+          "capacityBefore": "0/2"
+        },
+        {
+          "id": "253a4ca5-e781-4234-a5c6-c37b6a6eeca5",
+          "lat": 10.201799999999999,
+          "lng": 76.2015,
+          "distanceM": 200,
+          "eligible": true,
+          "capacityBefore": "0/2"
+        }
+      ],
+      "expectedFirstRider": "9602a053-05c6-49cc-b44b-2fa8a87ff049",
+      "actualFirstRider": "9602a053-05c6-49cc-b44b-2fa8a87ff049",
+      "offerLatencyMs": 163
+    },
+    {
+      "scenario": "S2_three_riders_out_of_creation_order",
+      "pass": true,
+      "restaurant": {
+        "lat": 10.6,
+        "lng": 76.60149999999999
+      },
+      "riders": [
+        {
+          "id": "ca4e20c2-bd8c-480b-a6f7-7c017cf9637f",
+          "lat": 10.6025,
+          "lng": 76.60149999999999,
+          "distanceM": 278,
+          "eligible": true,
+          "capacityBefore": "0/2"
+        },
+        {
+          "id": "9ca3500f-35ad-4a42-979c-a9b33dd8b0b3",
+          "lat": 10.606,
+          "lng": 76.60149999999999,
+          "distanceM": 667,
+          "eligible": true,
+          "capacityBefore": "0/2"
+        },
+        {
+          "id": "31f33ce2-1502-4509-a7aa-0d2137d2966f",
+          "lat": 10.600299999999999,
+          "lng": 76.60149999999999,
+          "distanceM": 33,
+          "eligible": true,
+          "capacityBefore": "0/2"
+        }
+      ],
+      "expectedFirstRider": "31f33ce2-1502-4509-a7aa-0d2137d2966f",
+      "actualFirstRider": "31f33ce2-1502-4509-a7aa-0d2137d2966f",
+      "offerLatencyMs": 278
+    },
+    {
+      "scenario": "S3_same_150m_bucket_closer_1free_vs_farther_2free_surge_enabled",
+      "pass": true,
+      "restaurant": {
+        "lat": 10.9,
+        "lng": 76.9015
+      },
+      "riders": [
+        {
+          "id": "b9a0c7db-0121-4957-8aaa-f738a17f653e",
+          "lat": 10.9003,
+          "lng": 76.9015,
+          "distanceM": 33,
+          "eligible": true,
+          "capacityBefore": "1/2 (1 free slot)"
+        },
+        {
+          "id": "d2e19d25-c80e-4add-a9ea-15c1659265ea",
+          "lat": 10.901,
+          "lng": 76.9015,
+          "distanceM": 111,
+          "eligible": true,
+          "capacityBefore": "0/2 (2 free slots)"
+        }
+      ],
+      "expectedFirstRider": "b9a0c7db-0121-4957-8aaa-f738a17f653e",
+      "actualFirstRider": "b9a0c7db-0121-4957-8aaa-f738a17f653e",
+      "offerLatencyMs": 127,
+      "batchingStillWorks": true,
+      "rateLimitHeader": "600"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Bike,
   CheckCircle2,
   ChefHat,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/shared/AppShell';
 import { DemoGuideBar } from '@/components/shared/DemoGuideBar';
+import { IncidentReportModal } from '@/components/shared/IncidentPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api';
@@ -55,6 +57,7 @@ export function RestaurantApp({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [reportOrderId, setReportOrderId] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
     try {
@@ -269,6 +272,14 @@ export function RestaurantApp({
                         <XCircle className="h-4 w-4" /> Cancel Order
                       </Button>
                     )}
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReportOrderId(order.id)}
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" /> Report Issue
+                    </Button>
                   </div>
                 </article>
               );
@@ -276,6 +287,13 @@ export function RestaurantApp({
           </div>
         )}
       </div>
+      {reportOrderId && (
+        <IncidentReportModal
+          orderId={reportOrderId}
+          role="restaurant"
+          onClose={() => setReportOrderId(null)}
+        />
+      )}
     </AppShell>
   );
 }

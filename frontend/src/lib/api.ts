@@ -8,6 +8,12 @@ import type {
   AuthUser,
   DatePreset,
   DemandHeatmapResponse,
+  IncidentAnalysisResponse,
+  IncidentDetailResponse,
+  IncidentItem,
+  IncidentSeverity,
+  IncidentState,
+  NotificationItem,
   OpsSnapshot,
   OrderDispatchExplanation,
   OrderStatus,
@@ -413,4 +419,78 @@ export const api = {
     }),
 
   stopSim: () => apiRequest<{ stopping: boolean; running: boolean }>('/api/admin/demo/sim/stop', { method: 'POST' }),
+
+  createIncident: (payload: {
+    order_id: string;
+    category: string;
+    description: string;
+    severity?: IncidentSeverity;
+  }) => apiRequest<IncidentItem>('/api/incidents', { method: 'POST', body: payload }),
+
+  listIncidents: (opts?: {
+    state?: IncidentState;
+    severity?: IncidentSeverity;
+    category?: string;
+    search?: string;
+    limit?: number;
+  }, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (opts?.state) params.set('state', opts.state);
+    if (opts?.severity) params.set('severity', opts.severity);
+    if (opts?.category) params.set('category', opts.category);
+    if (opts?.search) params.set('search', opts.search);
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return apiRequest<{
+      incidents: IncidentItem[];
+      summary: { open: number; critical: number; needs_attention: number; resolved: number };
+    }>(`/api/incidents${qs ? `?${qs}` : ''}`, { signal });
+  },
+
+  listOrderIncidents: (orderId: string, signal?: AbortSignal) =>
+    apiRequest<{ incidents: IncidentItem[] }>(`/api/orders/${orderId}/incidents`, { signal }),
+
+  getIncidentDetail: (incidentId: string, signal?: AbortSignal) =>
+    apiRequest<IncidentDetailResponse>(`/api/incidents/${incidentId}`, { signal }),
+
+  transitionIncident: (incidentId: string, state: IncidentState, note?: string) =>
+    apiRequest<IncidentItem>(`/api/incidents/${incidentId}/transition`, {
+      method: 'POST',
+      body: note ? { state, note } : { state },
+    }),
+
+  addIncidentNote: (incidentId: string, message: string) =>
+    apiRequest<{ id: number; incident_id: string; event_type: string; actor_role: string; message: string; created_at: string }>(
+      `/api/incidents/${incidentId}/notes`,
+      { method: 'POST', body: { message } },
+    ),
+
+  reassignFromIncident: (incidentId: string, reason?: string) =>
+    apiRequest<{ incident_id: string; order_id: string; order_status: string; dispatch_status: string; order_version: number }>(
+      `/api/incidents/${incidentId}/reassign`,
+      { method: 'POST', body: reason ? { reason } : {} },
+    ),
+
+  analyzeIncidentAi: (incidentId: string, question?: string) =>
+    apiRequest<IncidentAnalysisResponse>(`/api/admin/incidents/${incidentId}/analyze`, {
+      method: 'POST',
+      body: question ? { question } : {},
+    }),
+
+  listNotifications: (limit = 25, signal?: AbortSignal) =>
+    apiRequest<{ items: NotificationItem[]; unread_count: number }>(
+      `/api/notifications?limit=${limit}`,
+      { signal },
+    ),
+
+  markNotificationRead: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/notifications/${id}/read`, { method: 'POST' }),
+
+  markAllNotificationsRead: () =>
+    apiRequest<{ ok: boolean; marked: number }>('/api/notifications/read-all', { method: 'POST' }),
+
+  createNotificationTicket: () =>
+    apiRequest<{ ticket: string; expires_in_seconds: number }>('/api/notifications/ticket', {
+      method: 'POST',
+    }),
 };

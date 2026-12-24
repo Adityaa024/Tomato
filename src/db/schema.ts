@@ -379,3 +379,89 @@ export const orderEvents = pgTable(
       ),
   ],
 );
+
+export const INCIDENT_STATES = [
+  'OPEN',
+  'ACKNOWLEDGED',
+  'IN_PROGRESS',
+  'RESOLVED',
+  'CLOSED',
+] as const;
+export type IncidentState = (typeof INCIDENT_STATES)[number];
+
+export const INCIDENT_SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
+export type IncidentSeverity = (typeof INCIDENT_SEVERITIES)[number];
+
+export const incidents = pgTable(
+  'incidents',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    reporterUserId: uuid('reporter_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reporterRole: text('reporter_role').notNull(),
+    category: text('category').notNull(),
+    description: text('description').notNull(),
+    severity: text('severity').$type<IncidentSeverity>().notNull().default('MEDIUM'),
+    state: text('state').$type<IncidentState>().notNull().default('OPEN'),
+    source: text('source').notNull().default('USER_REPORTED'),
+    observationType: text('observation_type').notNull().default('REPORTED'),
+    suspectedCause: text('suspected_cause'),
+    dedupeKey: text('dedupe_key'),
+    resolutionNote: text('resolution_note'),
+    resolvedByUserId: uuid('resolved_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_open_incident_dedupe')
+      .on(t.dedupeKey)
+      .where(sql`${t.dedupeKey} IS NOT NULL AND ${t.state} IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS')`),
+    index('idx_incidents_order_created').on(t.orderId, t.createdAt),
+    index('idx_incidents_state_severity').on(t.state, t.severity, t.createdAt),
+    index('idx_incidents_reporter').on(t.reporterUserId, t.createdAt),
+  ],
+);
+
+export const incidentEvents = pgTable(
+  'incident_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    incidentId: uuid('incident_id')
+      .notNull()
+      .references(() => incidents.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    fromState: text('from_state'),
+    toState: text('to_state'),
+    actorId: uuid('actor_id'),
+    actorRole: text('actor_role').notNull(),
+    message: text('message').notNull(),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('idx_incident_events_incident_id').on(t.incidentId, t.id)],
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    recipientUserId: uuid('recipient_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    recipientRole: text('recipient_role').$type<UserRole>().notNull(),
+    orderId: uuid('order_id').references(() => orders.id, { onDelete: 'cascade' }),
+    incidentId: uuid('incident_id').references(() => incidents.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    severity: text('severity').notNull().default('info'),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_notifications_user_created').on(t.recipientUserId, t.createdAt),
+    index('idx_notifications_role_created').on(t.recipientRole, t.createdAt),
+  ],
+);

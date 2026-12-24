@@ -6,6 +6,7 @@ import { logger } from '../../infra/logger.js';
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { sweepStaleRiders } from '../locations/service.js';
 import { closeStaleRiderSessions } from '../locations/sessions.js';
+import { runProactiveIncidentDetection } from '../incidents/detector.js';
 import { recoverOfflineAssignedOrders } from './recovery.js';
 import { refreshAllZoneSurges } from './surge.js';
 import { checkDispatchInvariants, expireOffer } from './service.js';
@@ -110,6 +111,13 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     inTransitOfflineFlagged = rec.flaggedInTransit;
   } catch (err) {
     logger.warn({ err }, 'Reconciler offline assigned rider recovery failed');
+  }
+
+  // 3c. Run bounded proactive incident detection & auto-recovery
+  try {
+    await runProactiveIncidentDetection();
+  } catch (err) {
+    logger.warn({ err }, 'Reconciler proactive incident detection failed');
   }
 
   // 4. Refresh live zone surge metrics (B2)

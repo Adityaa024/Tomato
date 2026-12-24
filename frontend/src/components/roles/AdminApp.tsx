@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   Bike,
   CheckCircle2,
   ChevronDown,
@@ -58,11 +59,16 @@ import type {
   AuthUser,
   DatePreset,
   DemandHeatmapResponse,
+  IncidentAnalysisResponse,
+  IncidentDetailResponse,
+  IncidentItem,
+  IncidentSeverity,
+  IncidentState,
   OrderDispatchExplanation,
   RecoveryEventItem,
 } from '@/types/api';
 
-type AdminTab = 'overview' | 'orders' | 'map' | 'riders' | 'operations';
+type AdminTab = 'overview' | 'orders' | 'map' | 'riders' | 'incidents' | 'operations';
 type OrderFilter = 'all' | 'active' | 'PLACED' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'delayed' | 'offers';
 type RiderFilter = 'all' | 'available' | 'delivering' | 'offering' | 'offline';
 
@@ -131,6 +137,16 @@ export function AdminApp({
   const [analyticsPage, setAnalyticsPage] = useState(1);
   const [analyticsData, setAnalyticsData] = useState<AdminRiderAnalyticsResponse | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [incidents, setIncidents] = useState<IncidentItem[]>([]);
+  const [incidentSummary, setIncidentSummary] = useState({ open: 0, critical: 0, needs_attention: 0, resolved: 0 });
+  const [incStateFilter, setIncStateFilter] = useState<IncidentState | ''>('');
+  const [incSeverityFilter, setIncSeverityFilter] = useState<IncidentSeverity | ''>('');
+  const [incSearch, setIncSearch] = useState('');
+  const [activeIncidentId, setActiveIncidentId] = useState<string | null>(null);
+  const [incidentDetail, setIncidentDetail] = useState<IncidentDetailResponse | null>(null);
+  const [incidentNote, setIncidentNote] = useState('');
+  const [incidentAi, setIncidentAi] = useState<IncidentAnalysisResponse | null>(null);
+  const [incidentBusy, setIncidentBusy] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -150,11 +166,125 @@ export function AdminApp({
       if (e.key === 'Escape') {
         setAssistantOpen(false);
         setExplainOrderId(null);
+        setActiveIncidentId(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  const loadIncidents = useCallback(async () => {
+    try {
+      const res = await api.listIncidents({
+        state: incStateFilter || undefined,
+        severity: incSeverityFilter || undefined,
+        search: incSearch.trim() || undefined,
+        limit: 80,
+      });
+      setIncidents(res.incidents);
+      setIncidentSummary(res.summary);
+    } catch {
+      // ignore transient error
+    }
+  }, [incStateFilter, incSeverityFilter, incSearch]);
+
+  useEffect(() => {
+    void loadIncidents();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadIncidents();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [loadIncidents]);
+
+  async function openIncident(id: string) {
+    setActiveIncidentId(id);
+    setIncidentDetail(null);
+    setIncidentAi(null);
+    setIncidentNote('');
+    setIncidentBusy('load');
+    try {
+      const d = await api.getIncidentDetail(id);
+      setIncidentDetail(d);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not load incident details.',
+      });
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
+
+  async function handleIncidentTransition(id: string, state: IncidentState) {
+    setIncidentBusy(state);
+    try {
+      await api.transitionIncident(id, state, incidentNote.trim() || undefined);
+      setIncidentNote('');
+      const d = await api.getIncidentDetail(id);
+      setIncidentDetail(d);
+      await loadIncidents();
+      setNotice({ tone: 'ok', text: `Incident moved to ${state.replaceAll('_', ' ')}.` });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not update incident state.',
+      });
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
+
+  async function handleIncidentNoteSubmit() {
+    if (!activeIncidentId || !incidentNote.trim()) return;
+    setIncidentBusy('note');
+    try {
+      await api.addIncidentNote(activeIncidentId, incidentNote.trim());
+      setIncidentNote('');
+      const d = await api.getIncidentDetail(activeIncidentId);
+      setIncidentDetail(d);
+      await loadIncidents();
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not save note.',
+      });
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
+
+  async function handleIncidentReassign(id: string) {
+    setIncidentBusy('reassign');
+    try {
+      await api.reassignFromIncident(id);
+      const d = await api.getIncidentDetail(id);
+      setIncidentDetail(d);
+      await Promise.all([loadIncidents(), ops.refreshNow()]);
+      setNotice({ tone: 'ok', text: 'Pre-pickup reassignment triggered safely.' });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Reassignment blocked.',
+      });
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
+
+  async function handleAnalyzeIncident(id: string) {
+    setIncidentBusy('ai');
+    try {
+      const res = await api.analyzeIncidentAi(id);
+      setIncidentAi(res);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'AI analysis failed.',
+      });
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
 
   const loadPhase8Ops = useCallback(async () => {
     try {
@@ -420,6 +550,7 @@ export function AdminApp({
     { id: 'orders', label: 'Orders', Icon: ShoppingBag, badge: activeOrdersCount },
     { id: 'map', label: 'Live Map', Icon: MapIcon },
     { id: 'riders', label: 'Riders', Icon: Bike, badge: onlineRidersCount },
+    { id: 'incidents', label: 'Incidents', Icon: AlertTriangle, badge: incidentSummary.open },
     { id: 'operations', label: 'Operations', Icon: Activity },
   ];
 
@@ -432,7 +563,9 @@ export function AdminApp({
           ? 'Live Map'
           : tab === 'riders'
             ? 'Riders'
-            : 'Operations';
+            : tab === 'incidents'
+              ? 'Incidents'
+              : 'Operations';
 
   const openMapForOrder = (orderId: string) => {
     setSelectedOrderId(orderId);
@@ -1337,6 +1470,117 @@ export function AdminApp({
         </div>
       )}
 
+      {/* TAB 4b: INCIDENTS */}
+      {tab === 'incidents' && (
+        <div className="max-w-6xl mx-auto space-y-4">
+          <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: 'Open Incidents', val: incidentSummary.open, cls: 'text-amber-600' },
+              { label: 'Critical', val: incidentSummary.critical, cls: 'text-red-600' },
+              { label: 'Needs Attention', val: incidentSummary.needs_attention, cls: 'text-[#E23744]' },
+              { label: 'Resolved', val: incidentSummary.resolved, cls: 'text-emerald-600' },
+            ].map((k) => (
+              <div key={k.label} className="surface-card p-4">
+                <span className="text-xs text-gray-500 block">{k.label}</span>
+                <span className={cn('text-2xl font-bold font-tabular', k.cls)}>{k.val}</span>
+              </div>
+            ))}
+          </section>
+
+          <section className="surface-card p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={incSearch}
+                  onChange={(e) => setIncSearch(e.target.value)}
+                  placeholder="Search order ID, category, or description…"
+                  className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm"
+                />
+              </div>
+              <select
+                value={incStateFilter}
+                onChange={(e) => setIncStateFilter(e.target.value as IncidentState | '')}
+                className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-2.5 text-xs"
+              >
+                <option value="">All states</option>
+                <option value="OPEN">Open</option>
+                <option value="ACKNOWLEDGED">Acknowledged</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="RESOLVED">Resolved</option>
+                <option value="CLOSED">Closed</option>
+              </select>
+              <select
+                value={incSeverityFilter}
+                onChange={(e) => setIncSeverityFilter(e.target.value as IncidentSeverity | '')}
+                className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-2.5 text-xs"
+              >
+                <option value="">All severities</option>
+                <option value="CRITICAL">Critical</option>
+                <option value="HIGH">High</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="LOW">Low</option>
+              </select>
+            </div>
+          </section>
+
+          {incidents.length === 0 ? (
+            <div className="surface-card p-12 text-center space-y-2">
+              <CheckCircle2 className="h-8 w-8 text-emerald-500 mx-auto" />
+              <p className="text-sm font-medium text-gray-700 dark:text-gray-200">No matching incidents</p>
+              <p className="text-xs text-gray-500">Proactive alerts and user-reported exceptions appear here live.</p>
+            </div>
+          ) : (
+            <div className="surface-card overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[760px]">
+                <thead>
+                  <tr className="border-b border-[var(--border-color)] text-[11px] font-semibold uppercase tracking-wider text-gray-500 bg-[var(--bg-muted)]/60">
+                    <th className="px-4 py-3">Incident</th>
+                    <th className="px-4 py-3">Order</th>
+                    <th className="px-4 py-3">Severity</th>
+                    <th className="px-4 py-3">Source / Reporter</th>
+                    <th className="px-4 py-3">State</th>
+                    <th className="px-4 py-3">Age</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-color)] text-xs">
+                  {incidents.map((inc) => (
+                    <tr key={inc.id} className="hover:bg-[var(--bg-muted)]/40">
+                      <td className="px-4 py-3 max-w-[260px]">
+                        <div className="font-semibold text-gray-900 dark:text-white">{inc.category.replaceAll('_', ' ')}</div>
+                        <div className="text-[11px] text-gray-500 truncate">{inc.description}</div>
+                      </td>
+                      <td className="px-4 py-3 font-medium">{friendlyOrderRef(inc.order_id)}</td>
+                      <td className="px-4 py-3">
+                        <Badge variant={inc.severity === 'CRITICAL' ? 'red' : inc.severity === 'HIGH' ? 'amber' : 'neutral'}>
+                          {inc.severity}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 capitalize text-gray-600 dark:text-gray-300">
+                        {inc.observation_type === 'OBSERVED' ? 'System Observed' : inc.reporter_role}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={inc.state === 'OPEN' ? 'amber' : inc.state === 'RESOLVED' ? 'emerald' : 'blue'}>
+                          {inc.state.replaceAll('_', ' ')}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">{friendlyRelativeTime(inc.created_at)}</td>
+                      <td className="px-4 py-3 text-right">
+                        <Button size="xs" variant="outline" onClick={() => void openIncident(inc.id)}>
+                          Inspect
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 5: OPERATIONS (Clean Controls + Collapsed Developer Diagnostics) */}
       {tab === 'operations' && (
         <div className="max-w-5xl mx-auto space-y-6">
@@ -1642,6 +1886,155 @@ export function AdminApp({
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Slide-Over Incident Detail Drawer (Admin) */}
+      {activeIncidentId && (
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Incident Detail">
+          <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" onClick={() => setActiveIncidentId(null)} />
+          <div className="relative z-10 w-full max-w-xl bg-[var(--bg-app)] border-l border-[var(--border-color)] shadow-xl h-full overflow-y-auto p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white">Incident Detail</h2>
+              <button type="button" onClick={() => setActiveIncidentId(null)} className="h-8 w-8 rounded-lg hover:bg-[var(--bg-muted)] flex items-center justify-center text-gray-500 cursor-pointer" aria-label="Close Incident Detail">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!incidentDetail ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-sm text-gray-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading incident context…
+              </div>
+            ) : (
+              <div className="space-y-4 text-xs">
+                <section className="surface-card p-4 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={incidentDetail.incident.severity === 'CRITICAL' ? 'red' : 'amber'}>
+                      {incidentDetail.incident.severity}
+                    </Badge>
+                    <Badge variant={incidentDetail.incident.state === 'RESOLVED' ? 'emerald' : 'blue'}>
+                      {incidentDetail.incident.state.replaceAll('_', ' ')}
+                    </Badge>
+                    <Badge variant="neutral">{incidentDetail.incident.observation_type}</Badge>
+                  </div>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                    {incidentDetail.incident.category.replaceAll('_', ' ')} · {friendlyOrderRef(incidentDetail.incident.order_id)}
+                  </p>
+                  <p className="text-gray-700 dark:text-gray-200 break-words">{incidentDetail.incident.description}</p>
+                  {incidentDetail.incident.suspected_cause && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Suspected cause: {incidentDetail.incident.suspected_cause}
+                    </p>
+                  )}
+                </section>
+
+                {/* Order & Rider Telemetry Context */}
+                {incidentDetail.order && (
+                  <section className="surface-card p-4 grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="text-gray-500 block">Order Status</span>
+                      <span className="font-semibold text-gray-900 dark:text-white">{friendlyStatus(incidentDetail.order.status)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 block">Payment</span>
+                      <span className="font-semibold text-gray-900 dark:text-white">{friendlyPayment(incidentDetail.order.payment_status)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 block">Dispatch</span>
+                      <span className="font-semibold text-gray-900 dark:text-white">{friendlyDispatch(incidentDetail.order.dispatch_status)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 block">Rider GPS</span>
+                      <span className="font-semibold text-gray-900 dark:text-white">
+                        {incidentDetail.rider_telemetry
+                          ? `${incidentDetail.rider_telemetry.gps_status} (${incidentDetail.rider_telemetry.last_ping_age_seconds ?? '—'}s ago)`
+                          : 'Unassigned'}
+                      </span>
+                    </div>
+                  </section>
+                )}
+
+                {/* Controlled Admin Recovery Actions */}
+                <section className="surface-card p-4 space-y-2.5">
+                  <p className="font-semibold text-gray-900 dark:text-white">Actions</p>
+                  <div className="flex flex-wrap gap-2">
+                    {incidentDetail.incident.state === 'OPEN' && (
+                      <Button size="xs" variant="outline" disabled={incidentBusy !== null} onClick={() => void handleIncidentTransition(incidentDetail.incident.id, 'ACKNOWLEDGED')}>
+                        Acknowledge
+                      </Button>
+                    )}
+                    {['OPEN', 'ACKNOWLEDGED', 'RESOLVED'].includes(incidentDetail.incident.state) && (
+                      <Button size="xs" variant="outline" disabled={incidentBusy !== null} onClick={() => void handleIncidentTransition(incidentDetail.incident.id, 'IN_PROGRESS')}>
+                        Mark In Progress
+                      </Button>
+                    )}
+                    {incidentDetail.order?.status === 'READY' && (
+                      <Button size="xs" variant="amber" disabled={incidentBusy !== null} onClick={() => void handleIncidentReassign(incidentDetail.incident.id)}>
+                        <RotateCcw className="h-3 w-3" /> Reassign Pre-Pickup
+                      </Button>
+                    )}
+                    {['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(incidentDetail.incident.state) && (
+                      <Button size="xs" variant="emerald" disabled={incidentBusy !== null} onClick={() => void handleIncidentTransition(incidentDetail.incident.id, 'RESOLVED')}>
+                        Resolve
+                      </Button>
+                    )}
+                    {incidentDetail.incident.state !== 'CLOSED' && (
+                      <Button size="xs" variant="ghost" disabled={incidentBusy !== null} onClick={() => void handleIncidentTransition(incidentDetail.incident.id, 'CLOSED')}>
+                        Close
+                      </Button>
+                    )}
+                    <Button size="xs" variant="default" disabled={incidentBusy !== null} onClick={() => void handleAnalyzeIncident(incidentDetail.incident.id)}>
+                      {incidentBusy === 'ai' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MessageCircleQuestion className="h-3 w-3" />}
+                      Analyze with AI
+                    </Button>
+                  </div>
+                </section>
+
+                {/* Grounded AI Analysis Summary */}
+                {incidentAi && (
+                  <section className="surface-card p-4 space-y-2 border-blue-200 dark:border-blue-500/30">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-blue-700 dark:text-blue-300">Grounded AI Evidence Summary</span>
+                      <Badge variant="blue">{incidentAi.provider}</Badge>
+                    </div>
+                    <p className="text-gray-800 dark:text-gray-100 leading-relaxed">{incidentAi.answer}</p>
+                    <p className="text-[11px] text-gray-500"><strong>Suggested next action:</strong> {incidentAi.suggested_next_action}</p>
+                    <p className="text-[11px] text-gray-500"><strong>Uncertain / not observed:</strong> {incidentAi.uncertain_info}</p>
+                  </section>
+                )}
+
+                {/* Add Note & Audit Timeline */}
+                <section className="surface-card p-4 space-y-3">
+                  <p className="font-semibold text-gray-900 dark:text-white">Notes &amp; Audit Timeline</p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={incidentNote}
+                      onChange={(e) => setIncidentNote(e.target.value)}
+                      placeholder="Add operational note…"
+                      className="flex-1 h-8 rounded-md border border-[var(--border-color)] bg-[var(--bg-surface)] px-2.5 text-xs"
+                    />
+                    <Button size="xs" variant="outline" disabled={incidentBusy !== null || !incidentNote.trim()} onClick={() => void handleIncidentNoteSubmit()}>
+                      Add Note
+                    </Button>
+                  </div>
+                  <ul className="space-y-2 max-h-60 overflow-y-auto">
+                    {incidentDetail.audit_timeline.map((ev) => (
+                      <li key={ev.id} className="rounded-lg bg-[var(--bg-muted)] px-3 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-gray-900 dark:text-white">{ev.event_type.replaceAll('_', ' ')}</span>
+                          <span className="text-[10px] text-gray-400 font-tabular">
+                            {ev.actor_role} · {new Date(ev.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-gray-600 dark:text-gray-300 break-words">{ev.message}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

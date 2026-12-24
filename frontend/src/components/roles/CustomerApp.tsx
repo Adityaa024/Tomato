@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -17,6 +18,7 @@ import {
 import { AppShell, type NavItem } from '@/components/shared/AppShell';
 import { DeliveryMap } from '@/components/shared/DeliveryMap';
 import { DemoGuideBar } from '@/components/shared/DemoGuideBar';
+import { IncidentReportModal } from '@/components/shared/IncidentPanel';
 import { OrderAssistantPanel } from '@/components/shared/OrderAssistantPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -69,6 +71,7 @@ export function CustomerApp({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [reportOrderId, setReportOrderId] = useState<string | null>(null);
 
   // Clean new order form (zero raw coords or idempotency keys visible by default!)
   const [restaurantId, setRestaurantId] = useState('');
@@ -697,9 +700,12 @@ export function CustomerApp({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-color)]">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-color)]">
                   <Button size="sm" variant="outline" className="flex-1" onClick={() => setTab('help')}>
                     <HelpCircle className="h-3.5 w-3.5" /> Need Help?
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setReportOrderId(activeOrder.id)}>
+                    <AlertTriangle className="h-3.5 w-3.5" /> Report Issue
                   </Button>
                   {activeOrder.status === 'PLACED' && (
                     <Button
@@ -773,6 +779,13 @@ export function CustomerApp({
             Sign Out
           </Button>
         </div>
+      )}
+      {reportOrderId && (
+        <IncidentReportModal
+          orderId={reportOrderId}
+          role="customer"
+          onClose={() => setReportOrderId(null)}
+        />
       )}
     </AppShell>
   );

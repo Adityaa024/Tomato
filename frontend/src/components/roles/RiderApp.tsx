@@ -34,6 +34,7 @@ import {
 import { AppShell, type NavItem } from '@/components/shared/AppShell';
 import { DeliveryMap } from '@/components/shared/DeliveryMap';
 import { DemoGuideBar } from '@/components/shared/DemoGuideBar';
+import { IncidentReportModal } from '@/components/shared/IncidentPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useNowTicker } from '@/hooks/useNowTicker';
@@ -157,6 +158,7 @@ export function RiderApp({
   const [perfData, setPerfData] = useState<RiderPerformanceResponse | null>(null);
   const [loadingPerf, setLoadingPerf] = useState(false);
   const [hotspots, setHotspots] = useState<RiderHotspotItem[]>([]);
+  const [reportOrderId, setReportOrderId] = useState<string | null>(null);
   const [hotspotsAvailable, setHotspotsAvailable] = useState(true);
   const [hotspotsUpdatedAt, setHotspotsUpdatedAt] = useState<string | null>(null);
 
@@ -1291,6 +1293,13 @@ export function RiderApp({
                               Confirm Delivery
                             </Button>
                           )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReportOrderId(ord.id)}
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5" /> Issue
+                          </Button>
                         </div>
                       </article>
                     );
@@ -1701,6 +1710,13 @@ export function RiderApp({
           </div>
         )}
       </div>
+      {reportOrderId && (
+        <IncidentReportModal
+          orderId={reportOrderId}
+          role="rider"
+          onClose={() => setReportOrderId(null)}
+        />
+      )}
     </AppShell>
   );
 }

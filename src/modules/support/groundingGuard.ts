@@ -45,6 +45,15 @@ export function buildDeterministicAnswer(
     parts.push(`Delay check: ${facts.delay_reason.code} — ${facts.delay_reason.evidence}`);
   }
 
+  const openInc = facts.incidents_summary?.filter((i) =>
+    ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(i.state),
+  ) ?? [];
+  if (openInc.length > 0) {
+    parts.push(
+      `Open incident(s): ${openInc.map((i) => `${i.category} (${i.severity}, ${i.state}, ${i.observation_type})`).join(', ')}.`,
+    );
+  }
+
   return parts.join(' ');
 }
 

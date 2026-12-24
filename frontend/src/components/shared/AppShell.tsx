@@ -1,6 +1,7 @@
 import React from 'react';
 import { LogOut, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { TomatoLogo } from '@/components/shared/TomatoLogo';
+import { NotificationBell } from '@/components/shared/NotificationBell';
 import { Button } from '@/components/ui/button';
 import { friendlyDisplayName } from '@/lib/labels';
 import { cn } from '@/lib/utils';
@@ -213,6 +214,7 @@ export function AppShell({
               </div>
             )}
 
+            <NotificationBell />
             {headerRight}
 
             <button

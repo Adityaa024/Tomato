@@ -21,6 +21,7 @@ import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { dispatchRoutes } from './modules/dispatch/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
+import { incidentRoutes } from './modules/incidents/routes.js';
 import { locationRoutes } from './modules/locations/routes.js';
 import { observabilityRoutes } from './modules/observability/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
@@ -91,6 +92,7 @@ export async function buildApp(): Promise<FastifyInstance> {
         { name: 'Payments', description: 'HMAC-SHA256 signed payment provider webhooks' },
         { name: 'Tracking', description: 'Live SSE order tracking and dynamic ETA' },
         { name: 'Support', description: 'Grounded AI order support with read-only tool calls' },
+        { name: 'Incidents', description: 'Incident reporting, lifecycle, audit history, and notifications' },
         { name: 'Admin', description: 'Protected operations APIs and live metrics' },
       ],
     },
@@ -193,6 +195,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(paymentWebhookRoutes);
   await app.register(trackingRoutes);
   await app.register(supportRoutes);
+  await app.register(incidentRoutes);
   await app.register(adminRoutes);
   await app.register(adminDemoRoutes);
 

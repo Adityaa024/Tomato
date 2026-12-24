@@ -558,4 +558,93 @@ export interface RiderHistoryResponse {
   };
 }
 
+export type IncidentState = 'OPEN' | 'ACKNOWLEDGED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+export type IncidentSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface IncidentItem {
+  id: string;
+  order_id: string;
+  reporter_user_id: string | null;
+  reporter_role: string;
+  category: string;
+  description: string;
+  severity: IncidentSeverity;
+  state: IncidentState;
+  source: string;
+  observation_type: string;
+  suspected_cause: string | null;
+  resolution_note: string | null;
+  resolved_by_user_id: string | null;
+  resolved_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IncidentDetailResponse {
+  incident: IncidentItem;
+  audit_timeline: Array<{
+    id: number;
+    event_type: string;
+    from_state: string | null;
+    to_state: string | null;
+    actor_role: string;
+    message: string;
+    metadata: Record<string, unknown>;
+    created_at: string;
+  }>;
+  order: {
+    id: string;
+    status: OrderStatus;
+    payment_status: PaymentStatus;
+    dispatch_status: DispatchStatus;
+    assigned_rider_id: string | null;
+    batch_id: string | null;
+    placed_at: string;
+    accepted_at: string | null;
+    ready_at: string | null;
+    picked_up_at: string | null;
+    delivered_at: string | null;
+    cancelled_at: string | null;
+  } | null;
+  rider_telemetry?: {
+    rider_id: string;
+    gps_status: string;
+    gps_quality: string;
+    accuracy_m: number | null;
+    last_ping_age_seconds: number | null;
+    stationary_seconds: number | null;
+  } | null;
+  dispatch_events?: Array<{
+    id: number;
+    event_type: string;
+    from_status: string | null;
+    to_status: string | null;
+    actor_role: string | null;
+    metadata: Record<string, unknown>;
+    created_at: string;
+  }>;
+}
+
+export interface IncidentAnalysisResponse extends SupportAskResponse {
+  incident_id: string;
+  classified_issue: string;
+  observation_type: string;
+  suspected_cause: string | null;
+  uncertain_info: string;
+  suggested_next_action: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  order_id: string | null;
+  incident_id: string | null;
+  type: string;
+  title: string;
+  body: string;
+  severity: 'info' | 'warning' | 'critical';
+  read_at: string | null;
+  created_at: string;
+}
+
 export type StreamConnectionState = 'connecting' | 'live' | 'reconnecting' | 'disconnected';

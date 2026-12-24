@@ -66,6 +66,8 @@ export const RedisChannels = {
   order: (orderId: string) => `channel:order:${orderId}`,
   rider: (riderId: string) => `channel:rider:${riderId}`,
   opsDispatch: () => 'channel:ops:dispatch',
+  userNotifications: (userId: string) => `channel:notif:user:${userId}`,
+  adminNotifications: () => 'channel:notif:admin',
 };
 
 export const RedisKeys = {
@@ -75,9 +77,11 @@ export const RedisKeys = {
   riderDbFlush: (riderId: string) => `riders:last_db_flush:${riderId}`,
   riderActiveOrders: (riderId: string) => `riders:active_orders:${riderId}`,
   sseTicket: (ticket: string) => `sse:ticket:${ticket}`,
+  notifTicket: (ticket: string) => `notif:ticket:${ticket}`,
   surgeZone: (zoneId: string) => `surge:zone:${zoneId}`,
   demandHeatmap: (windowMin: number) => `demand:heatmap:v1:${windowMin}`,
   recoveryFlag: (orderId: string, riderId: string) => `recovery:in_transit_flag:${orderId}:${riderId}`,
+  incidentCooldown: (key: string) => `incident:cooldown:${key}`,
   workerHeartbeat: 'worker:heartbeat',
 };
 

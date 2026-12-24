@@ -1,44 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { loadEnv } from '../../src/config/env.js';
 import { resolveRateLimitKey } from '../../src/infra/rateLimit.js';
+import { rankEligibleCandidates } from '../../src/modules/dispatch/service.js';
 import { verifyGroundedAnswer } from '../../src/modules/support/groundingGuard.js';
 import { calculateEta } from '../../src/modules/tracking/eta.js';
 import type { AuthoritativeSupportFacts } from '../../src/modules/support/tools.js';
 import type { FastifyRequest } from 'fastify';
 
 describe('Zero-trust audit regressions', () => {
-  it('P1 #2: bucketed 150m surge tie-break comparator satisfies strict weak ordering (transitivity)', () => {
-    const BUCKET_KM = 0.15;
-    const cmp = (a: { distanceKm: number; freeSlots: number }, b: { distanceKm: number; freeSlots: number }) => {
-      const ba = Math.floor(a.distanceKm / BUCKET_KM);
-      const bb = Math.floor(b.distanceKm / BUCKET_KM);
-      if (ba !== bb) return ba - bb;
-      if (b.freeSlots !== a.freeSlots) return b.freeSlots - a.freeSlots;
-      return a.distanceKm - b.distanceKm;
-    };
-
+  it('P1 M4: rankEligibleCandidates strictly enforces ascending distance; surge & riderId only break exact distance ties', () => {
     const items = [
-      { id: 'A', distanceKm: 0.10, freeSlots: 1 },
-      { id: 'B', distanceKm: 0.22, freeSlots: 2 },
-      { id: 'C', distanceKm: 0.34, freeSlots: 3 },
-      { id: 'D', distanceKm: 0.14, freeSlots: 2 },
+      { riderId: 'rider-c', distanceKm: 0.34, freeSlots: 3 },
+      { riderId: 'rider-b', distanceKm: 0.14, freeSlots: 2 },
+      { riderId: 'rider-a', distanceKm: 0.10, freeSlots: 1 },
+      { riderId: 'rider-d', distanceKm: 0.10, freeSlots: 2 },
     ];
 
-    for (const x of items) {
-      expect(cmp(x, x)).toBe(0);
-      for (const y of items) {
-        expect(Math.sign(cmp(x, y)) || 0).toBe(-Math.sign(cmp(y, x)) || 0);
-        for (const z of items) {
-          if (cmp(x, y) < 0 && cmp(y, z) < 0) {
-            expect(cmp(x, z)).toBeLessThan(0);
-          }
-        }
-      }
-    }
+    // With surge enabled: distance strictly wins (0.10 before 0.14 before 0.34);
+    // at genuinely equal distance (0.10), rider-d (2 free) beats rider-a (1 free).
+    expect(rankEligibleCandidates(items, true).map((i) => i.riderId)).toEqual([
+      'rider-d',
+      'rider-a',
+      'rider-b',
+      'rider-c',
+    ]);
 
-    const sorted = [...items].sort(cmp).map((i) => i.id);
-    // Bucket 0 (<0.15km): D (2 free) beats A (1 free); Bucket 1: B; Bucket 2: C
-    expect(sorted).toEqual(['D', 'A', 'B', 'C']);
+    // With surge disabled: distance strictly wins; equal distance breaks deterministically by riderId.
+    expect(rankEligibleCandidates(items, false).map((i) => i.riderId)).toEqual([
+      'rider-a',
+      'rider-d',
+      'rider-b',
+      'rider-c',
+    ]);
   });
 
   it('P2 #4: forged JWT with arbitrary sub falls back to IP rate-limit bucket', async () => {

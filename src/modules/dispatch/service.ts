@@ -308,6 +308,36 @@ export async function getRiderHistory(params: {
   };
 }
 
+export interface RankableRiderCandidate {
+  riderId: string;
+  distanceKm: number;
+  freeSlots: number;
+}
+
+/**
+ * Mandatory M4 closest-eligible-rider ranking.
+ * Always orders eligible riders strictly by ascending distance from the restaurant
+ * pickup location (at Valkey GEOSEARCH WITHDIST precision).
+ *
+ * Secondary ranking (surge free-capacity balance, then deterministic riderId order)
+ * applies ONLY when two eligible candidates have genuinely equal distances — a
+ * strictly farther eligible rider is never promoted ahead of a nearer one.
+ */
+export function rankEligibleCandidates<T extends RankableRiderCandidate>(
+  candidates: readonly T[],
+  enableSurge: boolean,
+): T[] {
+  return [...candidates].sort((a, b) => {
+    if (a.distanceKm !== b.distanceKm) {
+      return a.distanceKm - b.distanceKm;
+    }
+    if (enableSurge && b.freeSlots !== a.freeSlots) {
+      return b.freeSlots - a.freeSlots;
+    }
+    return a.riderId.localeCompare(b.riderId);
+  });
+}
+
 /**
  * Core asynchronous dispatch step (invoked by pg-boss worker, NEVER inside HTTP request).
  * Uses Valkey GEOSEARCH for candidate discovery and PostgreSQL strict row-locking
@@ -430,32 +460,21 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       }
     }
 
-    let orderedEligible = nearby
-      .filter((c) => capMap.has(c.riderId))
-      .map((c) => {
-        const cap = capMap.get(c.riderId)!;
-        return {
-          ...c,
-          freeSlots: cap.capacity - cap.activeCount - cap.reservedCount,
-          activeCount: cap.activeCount,
-          reservedCount: cap.reservedCount,
-          capacity: cap.capacity,
-        };
-      });
-
-    // B2 Surge tie-breaker: strict weak ordering by 150m proximity bucket.
-    // Within the same 150m bucket, prefer more free capacity slots; otherwise
-    // preserve ascending distance ordering. Bucketed comparison is strictly transitive.
-    if (env.ENABLE_SURGE && orderedEligible.length > 1) {
-      const BUCKET_KM = 0.15;
-      orderedEligible = [...orderedEligible].sort((a, b) => {
-        const ba = Math.floor(a.distanceKm / BUCKET_KM);
-        const bb = Math.floor(b.distanceKm / BUCKET_KM);
-        if (ba !== bb) return ba - bb;
-        if (b.freeSlots !== a.freeSlots) return b.freeSlots - a.freeSlots;
-        return a.distanceKm - b.distanceKm;
-      });
-    }
+    const orderedEligible = rankEligibleCandidates(
+      nearby
+        .filter((c) => capMap.has(c.riderId))
+        .map((c) => {
+          const cap = capMap.get(c.riderId)!;
+          return {
+            ...c,
+            freeSlots: cap.capacity - cap.activeCount - cap.reservedCount,
+            activeCount: cap.activeCount,
+            reservedCount: cap.reservedCount,
+            capacity: cap.capacity,
+          };
+        }),
+      env.ENABLE_SURGE,
+    );
 
     // Preload active orders for all eligible riders with activeCount === 1 in ONE batched query
     // (eliminates 3xN sequential N+1 queries inside the candidate loop).
@@ -575,7 +594,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
             .where(eq(riders.id, candidate.riderId))
             .limit(1);
 
-          if (!rider || rider.activeCount + rider.reservedCount >= rider.capacity) {
+          if (!rider || !rider.acceptingOffers || rider.activeCount + rider.reservedCount >= rider.capacity) {
             return { kind: 'rider_full' as const };
           }
 

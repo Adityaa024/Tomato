@@ -30,7 +30,7 @@
 | Bonus Feature | Status | Fresh Evidence |
 | --- | --- | --- |
 | **Route-compatible 2-order batching** | **VERIFIED LIVE** | Shared `batch_id` verified in Phase 11 live test; **`375 COMPLETED / 0 ACTIVE` batches** across the 3 fresh 300-order benchmarks (`103 + 129 + 143`, `0` stuck active). |
-| **Surge-aware assignment** | **VERIFIED LIVE** | Live `GET /api/admin/demand/heatmap` returned `12` zones; transitive `150m` proximity-bucket tie-break preferring free slots active in dispatch worker. |
+| **Surge-aware assignment** | **VERIFIED LIVE (`7/7`)** | `reports/final-surge-verification.json`: Scenario A baseline `1.0`, B high demand exact formula (`waiting:5, ratio:5 → mult:2.0`), C supply recovery (`2.0 → 1.0`), D demand recovery (`1.0`), E geo isolation (`zA:2.0, zB:1.0`), F same `150m` bucket preferred freer rider `fR2 (0/2)` over `fR1 (1/2)`, G heatmap cache refresh (`11` zones). |
 | **Rate limiting** | **VERIFIED LIVE** | Live headers `x-ratelimit-limit: 600` (`remaining: 596`), Valkey-backed, verified-JWT actor keying (forged JWTs fall back to IP). |
 
 *Note: Official bonus weighting is decided by the judges (up to `+30`); all 3 published bonus features are implemented and working live.*

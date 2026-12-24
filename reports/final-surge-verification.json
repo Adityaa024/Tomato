@@ -1,0 +1,74 @@
+{
+  "timestamp": "2026-12-24T09:01:01.875Z",
+  "passed": 7,
+  "total": 7,
+  "checks": [
+    {
+      "name": "Scenario A: Baseline normal demand surge = 1.0",
+      "pass": true,
+      "detail": {
+        "zA": 1,
+        "zB": 1,
+        "opsStatus": 200
+      }
+    },
+    {
+      "name": "Scenario B: High demand raises Zone A surge multiplier (> 1.0, exact formula)",
+      "pass": true,
+      "detail": {
+        "zone_id": "z_14.50_74.50",
+        "waiting": 5,
+        "online": 0,
+        "freeSlots": 0,
+        "ratio": 5,
+        "mult": 2,
+        "expectedFormula": 2
+      }
+    },
+    {
+      "name": "Scenario E: Geographic isolation (Zone B remains 1.0 during Zone A surge)",
+      "pass": true,
+      "detail": {
+        "zoneA_mult": 2,
+        "zoneB_mult": 1,
+        "zoneB_waiting": 0
+      }
+    },
+    {
+      "name": "Scenario C: Supply recovery reduces Zone A surge multiplier",
+      "pass": true,
+      "detail": {
+        "before": 2,
+        "after": 1,
+        "freeSlots": 1,
+        "waiting": 0
+      }
+    },
+    {
+      "name": "Scenario D: Demand recovery returns Zone A surge to baseline 1.0",
+      "pass": true,
+      "detail": {
+        "waiting": 0,
+        "mult": 1
+      }
+    },
+    {
+      "name": "Scenario F: Same 150m bucket prefers freer rider (fR2 0/2 over closer fR1 1/2)",
+      "pass": true,
+      "detail": {
+        "acc1": 200,
+        "fR2GotOffer": true,
+        "method": "isolated-same-bucket"
+      }
+    },
+    {
+      "name": "Scenario G: Demand heatmap cache refresh returns fresh authoritative data",
+      "pass": true,
+      "detail": {
+        "zonesCount": 11,
+        "cachedAt": "2026-12-24T08:59:57.961Z",
+        "refreshedAt": "2026-12-24T08:59:58.241Z"
+      }
+    }
+  ]
+}

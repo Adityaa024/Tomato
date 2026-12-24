@@ -61,4 +61,19 @@
 | Azure Phase 8 (`3550231`) | `300/300` | `29.0 ms` | `58.0 ms` | `73.0 ms` | `0` |
 | Azure Phase 9 (`4351bae`) | `297/300` | `32.0 ms` | `112.6 ms` | `290.7 ms` | `0` |
 | Azure Phase 10 (`a0d89d2`) | `300/300` | `30.0 ms` | `61.1 ms` | `79.0 ms` | `0` |
-| **Azure Phase 11 Run #3 (`99c8548`)** | **`300/300`** | **`32.0 ms`** | **`61.0 ms`** | **`90.0 ms`** | **`0`** |
+| Azure Phase 11 Run #3 (`99c8548`) | `300/300` | `32.0 ms` | `61.0 ms` | `90.0 ms` | `0` |
+| **Reviewed Independent Harness (`1280abf`)** | **`300/300`** | **`27.0 ms`** | **`57.0 ms`** | `10,422.7 ms` | **`0`** |
+
+---
+
+## Final Reviewed Independent Harness Run (With Exact `t = 120s` Snapshot)
+
+- **Run ID:** `indep_1798102136212_870b5cc9` (`reports/final-independent-benchmark.json`)
+- **Harness Controls:** DNS + `5×` HTTPS preflight (`dns=982 ms`, `health=[1338,610,512,607,465] ms`), IPv4-first resolution, persistent Keep-Alive `https.Agent` (`maxSockets=64`), bounded concurrency (`40`), sustained-error circuit breaker (**`tripped: false`**, `0` DNS errors).
+- **Exact `t = 120s` Lifecycle Snapshot:** `created: 270`, `paid: 244`, `ready: 198`, `offered: 152`, `assigned: 86`, `pickedUp: 64`, `delivered: 63`, `failed: 0`, `pendingOrInProgress: 207`.
+- **Final Drain (`232.02s` total, `119.61s` submit):** **`created: 300`, `paid: 300`, `ready: 300`, `offered: 300`, `assigned: 300`, `pickedUp: 300`, `delivered: 300`, `failed: 0`, `pendingOrInProgress: 0`**.
+- **Run-Scoped PostgreSQL `db_r2o` (`300/300`):** **`p50: 27.0 ms`, `p95: 57.0 ms`**, `p99: 10,422.7 ms`, `max: 16,348.0 ms`.
+- **Offers & Batches:** `300 ACCEPTED`, `306 EXPIRED` (`0` stuck `PENDING`); `8 COMPLETED / 0 ACTIVE` batches.
+- **Error Breakdown:** `0` DNS errors, `0` network errors, `0` server `5xx`, `0` unexpected `4xx`, `2/2` retries succeeded, `207` expected `409 OFFER_EXPIRED` conflicts (client bounded-concurrency queue exceeded `30s` on high-RTT home ISP; server strictly expired via PostgreSQL `clock_timestamp()`, re-dispatched, and delivered `300/300`).
+- **Global SQL Invariants (post-run):** **`0 / 0 / 0 / 0 / 0 / 0 / 0 / 0`**.
+- **Honest harness note:** External `capacityMonitoring.samplesCollected` was `0` because the harness polled `/api/admin/riders/analytics` (daily KPIs) instead of `/api/admin/riders` (live load counters); PostgreSQL global SQL invariants independently verified `capacity_violations = 0`, `reserved_drifts = 0`, and `active_drifts = 0`.

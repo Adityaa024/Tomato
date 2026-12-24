@@ -1,0 +1,309 @@
+{
+  "runId": "indep_1798102136212_870b5cc9",
+  "clientEnvironment": "Windows local runner (IPv4-first + Keep-Alive Agent + maxConcurrency=40)",
+  "target": "https://tomato-live.centralindia.cloudapp.azure.com",
+  "preflight": {
+    "dnsMs": 982,
+    "addresses": [
+      "20.219.185.154",
+      "64:ff9b::14db:b99a"
+    ],
+    "healthMs": [
+      1338,
+      610,
+      512,
+      607,
+      465
+    ]
+  },
+  "circuitBreaker": {
+    "tripped": false,
+    "reason": null,
+    "dnsErrors": 0
+  },
+  "timing": {
+    "submitElapsedSec": 119.61,
+    "totalElapsedSec": 232.02
+  },
+  "t120Snapshot": {
+    "elapsedSec": 120,
+    "created": 270,
+    "paid": 244,
+    "ready": 198,
+    "offered": 152,
+    "assigned": 86,
+    "pickedUp": 64,
+    "delivered": 63,
+    "failed": 0,
+    "pendingOrInProgress": 207
+  },
+  "finalDrain": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 300,
+    "assigned": 300,
+    "pickedUp": 300,
+    "delivered": 300,
+    "failed": 0,
+    "pendingOrInProgress": 0
+  },
+  "retries": {
+    "total": 2,
+    "succeeded": 2
+  },
+  "latencyMs": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 9724,
+      "p95": 14155,
+      "p99": 15221,
+      "max": 17903
+    },
+    "locationPing": {
+      "count": 2100,
+      "p50": 6922,
+      "p95": 12011,
+      "p99": 13966,
+      "max": 18374
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 10116,
+      "p95": 14387,
+      "p99": 14939,
+      "max": 20930
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 10223,
+      "p95": 13944,
+      "p99": 14638,
+      "max": 15028
+    },
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 22407,
+      "p95": 44232,
+      "p99": 71847,
+      "max": 75160
+    },
+    "offerAccept": {
+      "count": 507,
+      "p50": 9576,
+      "p95": 13610,
+      "p99": 14443,
+      "max": 17102
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 49963,
+      "p95": 114494,
+      "p99": 148001,
+      "max": 149572
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 71178,
+      "p95": 138170,
+      "p99": 165744,
+      "max": 167048
+    }
+  },
+  "capacityMonitoring": {
+    "samplesCollected": 0,
+    "maxObservedViolations": 0,
+    "peakLoadObserved": 0
+  },
+  "errorBreakdown": {
+    "total": 207,
+    "expectedConflicts": 207,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 0,
+    "dnsErrors": 0
+  },
+  "sampleErrors": [
+    {
+      "ts": "2026-12-24T08:50:33.121Z",
+      "reqId": "indep_1798102136212_870b5cc9-1804",
+      "method": "POST",
+      "path": "/api/riders/296dfaeb-0fcc-459b-8afc-564b764de15b/offers/166c7460-b441-458f-ab74-1c2d89b25362/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.500Z",
+      "reqId": "indep_1798102136212_870b5cc9-1811",
+      "method": "POST",
+      "path": "/api/riders/55e4d3c4-f097-4bf9-81b0-7d5b4274c347/offers/a6b5441b-86a6-4fa2-94db-d8e7dbed2af6/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.582Z",
+      "reqId": "indep_1798102136212_870b5cc9-1814",
+      "method": "POST",
+      "path": "/api/riders/4657b8a5-9583-4fac-a4fc-6cfd27c3be8d/offers/4bcf9d96-8440-4688-9e9e-26e6d98d561b/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.664Z",
+      "reqId": "indep_1798102136212_870b5cc9-1815",
+      "method": "POST",
+      "path": "/api/riders/835c6d50-0554-4926-a8bb-5bee5ba35328/offers/fade1117-8f23-4640-89ae-7ec19f55f48f/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.776Z",
+      "reqId": "indep_1798102136212_870b5cc9-1807",
+      "method": "POST",
+      "path": "/api/riders/e8567796-8a9b-45b7-bc83-d16872884d03/offers/e85f2416-54ae-4931-9812-59dc7f42c7ee/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.820Z",
+      "reqId": "indep_1798102136212_870b5cc9-1818",
+      "method": "POST",
+      "path": "/api/riders/15e9cdbf-4e04-4699-8fc0-3ceceed44e31/offers/76881779-32fc-41e9-b333-558d3782f35d/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.928Z",
+      "reqId": "indep_1798102136212_870b5cc9-1822",
+      "method": "POST",
+      "path": "/api/riders/99a461de-5f9b-4a1a-b1c2-4658c7a8e524/offers/e43eff95-4481-4cfa-8e1d-5c40d24514fc/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:33.986Z",
+      "reqId": "indep_1798102136212_870b5cc9-1823",
+      "method": "POST",
+      "path": "/api/riders/0fd22cc4-c0fd-4de6-9b2b-35af941cdc8d/offers/09a43168-0e47-4bdf-b843-f63b0a409168/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:34.278Z",
+      "reqId": "indep_1798102136212_870b5cc9-1832",
+      "method": "POST",
+      "path": "/api/riders/978466ca-6451-4bb9-b2b8-c93a393cee0c/offers/4383f1d8-4942-49a0-9d94-f0cd4ec998ff/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:34.465Z",
+      "reqId": "indep_1798102136212_870b5cc9-1824",
+      "method": "POST",
+      "path": "/api/riders/e49ffcca-c2f6-4da5-8b0f-dfad0a95702b/offers/d4e4499f-e322-46fa-a0ed-a361832f5254/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:35.049Z",
+      "reqId": "indep_1798102136212_870b5cc9-1803",
+      "method": "POST",
+      "path": "/api/riders/6b87884e-c85b-41a8-92f0-02284bea0c72/offers/a8e5bb8a-6260-4c1e-b6a0-7d69e19c7e32/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:35.456Z",
+      "reqId": "indep_1798102136212_870b5cc9-1851",
+      "method": "POST",
+      "path": "/api/riders/9aac70c0-0e9b-4b4e-b3fc-020a9f450755/offers/0171155a-a952-4785-8696-a821ab28f6cb/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:36.483Z",
+      "reqId": "indep_1798102136212_870b5cc9-1813",
+      "method": "POST",
+      "path": "/api/riders/348ad7a7-9dd9-402c-b484-46f178495850/offers/fd561b9a-18c8-47fe-bc7c-6c23f8e16e7b/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:36.980Z",
+      "reqId": "indep_1798102136212_870b5cc9-1831",
+      "method": "POST",
+      "path": "/api/riders/c98878a2-5f90-482f-b18a-e01b230784e3/offers/9d11f019-8ffa-4e44-a4c8-5c9c7e539bc1/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:39.288Z",
+      "reqId": "indep_1798102136212_870b5cc9-1935",
+      "method": "POST",
+      "path": "/api/riders/3d7cba3d-1a78-461e-8b15-65e62feef57d/offers/bfbf1e99-9f85-46b9-bae8-0b656a297470/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:39.352Z",
+      "reqId": "indep_1798102136212_870b5cc9-1936",
+      "method": "POST",
+      "path": "/api/riders/296dfaeb-0fcc-459b-8afc-564b764de15b/offers/d9b4899a-8e6c-49d5-90cd-149af6b772de/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:39.622Z",
+      "reqId": "indep_1798102136212_870b5cc9-1942",
+      "method": "POST",
+      "path": "/api/riders/55e4d3c4-f097-4bf9-81b0-7d5b4274c347/offers/1a90d884-1966-46ea-8a88-a8dc71ef4ef6/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:39.960Z",
+      "reqId": "indep_1798102136212_870b5cc9-1943",
+      "method": "POST",
+      "path": "/api/riders/4657b8a5-9583-4fac-a4fc-6cfd27c3be8d/offers/03e0808e-347e-4102-8293-8f27239f216b/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:40.014Z",
+      "reqId": "indep_1798102136212_870b5cc9-1946",
+      "method": "POST",
+      "path": "/api/riders/835c6d50-0554-4926-a8bb-5bee5ba35328/offers/7fc06d71-2207-49e3-b1af-c9a46f222f63/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "ts": "2026-12-24T08:50:40.272Z",
+      "reqId": "indep_1798102136212_870b5cc9-1951",
+      "method": "POST",
+      "path": "/api/riders/15e9cdbf-4e04-4699-8fc0-3ceceed44e31/offers/9362dd9f-b675-44c6-b0ca-5898d22de1df/accept",
+      "status": 409,
+      "code": "OFFER_EXPIRED",
+      "classification": "EXPECTED_CONFLICT"
+    }
+  ],
+  "timestamp": "2026-12-24T08:53:06.027Z"
+}

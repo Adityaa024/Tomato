@@ -12,13 +12,17 @@ export function buildDeterministicAnswer(
 
   if (facts.assigned_rider_id) {
     if (facts.rider_location) {
-      if (facts.rider_location.is_online) {
+      if (facts.rider_location.is_online && !facts.rider_location.is_stale) {
         parts.push(
           `A rider is assigned with a fresh location update (${facts.rider_location.age_seconds ?? 0}s ago) at (${facts.rider_location.lat.toFixed(4)}, ${facts.rider_location.lng.toFixed(4)}).`,
         );
+      } else if (facts.rider_location.is_online) {
+        parts.push(
+          `A rider is assigned and online, though their last GPS update is stale (${facts.rider_location.age_seconds ?? 0}s ago, within the offline threshold) at (${facts.rider_location.lat.toFixed(4)}, ${facts.rider_location.lng.toFixed(4)}).`,
+        );
       } else {
         parts.push(
-          `A rider is assigned, but their last known location is stale/offline (${facts.rider_location.age_seconds ?? 'unknown'}s ago), so a live ETA is currently unavailable.`,
+          `A rider is assigned, but their last known location is offline/stale (${facts.rider_location.age_seconds ?? 'unknown'}s ago), so a live ETA is currently unavailable.`,
         );
       }
     } else {

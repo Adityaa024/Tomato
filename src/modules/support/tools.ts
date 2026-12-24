@@ -10,7 +10,11 @@ import {
   riders,
 } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
-import { getRiderHeartbeatStatus } from '../locations/service.js';
+import {
+  classifyRiderFreshness,
+  getRiderHeartbeatStatus,
+  type GpsStatus,
+} from '../locations/service.js';
 import { minorToMajor } from '../orders/money.js';
 import { calculateEta, type EtaResult } from '../tracking/eta.js';
 import { getActiveBatchStopsForEta } from '../tracking/service.js';
@@ -89,6 +93,7 @@ export interface AuthoritativeSupportFacts {
     lng: number;
     is_online: boolean;
     is_stale: boolean;
+    gps_status: GpsStatus;
     age_seconds: number | null;
     source: 'valkey_live' | 'postgres_fallback';
   } | null;
@@ -194,7 +199,13 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
 
     let riderLocation: AuthoritativeSupportFacts['rider_location'] = null;
     let etaRiderInput: { lat: number; lng: number; isOnline: boolean } | null = null;
-    let hbForClassifier: { isOnline: boolean; ageSeconds: number | null; stationarySeconds?: number | null } | null = null;
+    let hbForClassifier: {
+      isOnline: boolean;
+      isStale?: boolean;
+      gpsStatus?: GpsStatus;
+      ageSeconds: number | null;
+      stationarySeconds?: number | null;
+    } | null = null;
 
     if (activeRiderId) {
       let hb: Awaited<ReturnType<typeof getRiderHeartbeatStatus>> | null = null;
@@ -210,13 +221,16 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
           lat: hb.lat,
           lng: hb.lng,
           is_online: hb.isOnline,
-          is_stale: !hb.isOnline,
+          is_stale: hb.isStale,
+          gps_status: hb.gpsStatus,
           age_seconds: ageSec,
           source: 'valkey_live',
         };
         etaRiderInput = { lat: hb.lat, lng: hb.lng, isOnline: hb.isOnline };
         hbForClassifier = {
           isOnline: hb.isOnline,
+          isStale: hb.isStale,
+          gpsStatus: hb.gpsStatus,
           ageSeconds: ageSec,
           stationarySeconds: hb.stationarySeconds ?? null,
         };
@@ -228,22 +242,27 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
           .limit(1);
 
         if (dbRider && dbRider.lastLat !== null && dbRider.lastLng !== null) {
-          const ageSec = dbRider.lastSeenAt
-            ? Math.max(0, Math.round((Date.now() - dbRider.lastSeenAt.getTime()) / 1000))
-            : null;
-          const isOnline = ageSec !== null && ageSec <= env.RIDER_OFFLINE_SECONDS;
+          const ageMs = dbRider.lastSeenAt ? Math.max(0, Date.now() - dbRider.lastSeenAt.getTime()) : null;
+          const ageSec = ageMs !== null ? Math.round(ageMs / 1000) : null;
+          const freshness = classifyRiderFreshness(ageMs);
           riderLocation = {
             lat: dbRider.lastLat,
             lng: dbRider.lastLng,
-            is_online: isOnline,
-            is_stale: !isOnline,
+            is_online: freshness.isOnline,
+            is_stale: freshness.isStale,
+            gps_status: freshness.gpsStatus,
             age_seconds: ageSec,
             source: 'postgres_fallback',
           };
-          etaRiderInput = { lat: dbRider.lastLat, lng: dbRider.lastLng, isOnline };
-          hbForClassifier = { isOnline, ageSeconds: ageSec };
+          etaRiderInput = { lat: dbRider.lastLat, lng: dbRider.lastLng, isOnline: freshness.isOnline };
+          hbForClassifier = {
+            isOnline: freshness.isOnline,
+            isStale: freshness.isStale,
+            gpsStatus: freshness.gpsStatus,
+            ageSeconds: ageSec,
+          };
         } else {
-          hbForClassifier = { isOnline: false, ageSeconds: null };
+          hbForClassifier = { isOnline: false, isStale: true, gpsStatus: 'OFFLINE', ageSeconds: null };
         }
       }
     }
@@ -369,6 +388,7 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
             lng: facts.rider_location.lng,
             is_online: facts.rider_location.is_online,
             is_stale: facts.rider_location.is_stale,
+            gps_status: facts.rider_location.gps_status,
             age_seconds: facts.rider_location.age_seconds,
             source: facts.rider_location.source,
           };

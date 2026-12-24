@@ -7,7 +7,7 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/support/ask',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       config: {
         rateLimit: {
           max: 20,

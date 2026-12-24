@@ -53,7 +53,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/auth/me',
     {
-      preHandler: requireRoles('customer', 'restaurant', 'rider', 'admin', 'demo_admin'),
+      onRequest: requireRoles('customer', 'restaurant', 'rider', 'admin', 'demo_admin'),
       schema: {
         tags: ['Auth'],
         summary: 'Inspect the authenticated actor profile',

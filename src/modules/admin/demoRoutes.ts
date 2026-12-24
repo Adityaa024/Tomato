@@ -4,6 +4,7 @@ import { z } from 'zod/v4';
 import { getEnv } from '../../config/env.js';
 import { orders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
+import { registerEmptyBodyParsers } from '../../infra/bodylessPost.js';
 import { Errors } from '../../infra/errors.js';
 import { logger } from '../../infra/logger.js';
 import { requireRoles } from '../auth/guard.js';
@@ -296,7 +297,7 @@ export const adminDemoRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/admin/demo/pay',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Sign and process a genuine mock payment webhook server-side (admin only)',
@@ -339,7 +340,7 @@ export const adminDemoRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/demo/sim/status',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Inspect current live demo simulator status',
@@ -355,85 +356,89 @@ export const adminDemoRoutes: FastifyPluginAsyncZod = async (app) => {
     }),
   );
 
-  app.post(
-    '/api/admin/demo/sim/start',
-    {
-      preHandler: requireRoles('admin'),
-      schema: {
-        tags: ['Admin'],
-        summary: 'Start bounded live simulator driving real HTTP APIs (admin only)',
-        security: [{ bearerAuth: [] }],
-        body: z
-          .object({
-            riders: z.number().int().min(1).max(100).default(15),
-            orders: z.number().int().min(1).max(200).default(12),
-            restaurants: z.number().int().min(1).max(20).default(4),
-            capacity: z.number().int().min(1).max(4).default(2),
-            delivery_sim_sec: z.number().int().min(4).max(60).default(12),
-          })
-          .optional(),
+  await app.register(async (scoped) => {
+    const bodyless = registerEmptyBodyParsers(scoped);
+
+    bodyless.post(
+      '/api/admin/demo/sim/start',
+      {
+        onRequest: requireRoles('admin'),
+        schema: {
+          tags: ['Admin'],
+          summary: 'Start bounded live simulator driving real HTTP APIs (admin only)',
+          security: [{ bearerAuth: [] }],
+          body: z
+            .object({
+              riders: z.number().int().min(1).max(100).default(15),
+              orders: z.number().int().min(1).max(200).default(12),
+              restaurants: z.number().int().min(1).max(20).default(4),
+              capacity: z.number().int().min(1).max(4).default(2),
+              delivery_sim_sec: z.number().int().min(4).max(60).default(12),
+            })
+            .optional(),
+        },
       },
-    },
-    async (req) => {
-      const env = getEnv();
-      if (!env.ENABLE_EVAL_HOOKS) {
-        throw Errors.forbidden('EVAL_HOOKS_DISABLED', 'Enable ENABLE_EVAL_HOOKS=true to start demo simulator');
-      }
-      if (simState.running) {
-        throw Errors.conflict('SIM_ALREADY_RUNNING', 'A simulation run is already active');
-      }
+      async (req) => {
+        const env = getEnv();
+        if (!env.ENABLE_EVAL_HOOKS) {
+          throw Errors.forbidden('EVAL_HOOKS_DISABLED', 'Enable ENABLE_EVAL_HOOKS=true to start demo simulator');
+        }
+        if (simState.running) {
+          throw Errors.conflict('SIM_ALREADY_RUNNING', 'A simulation run is already active');
+        }
 
-      const config = {
-        riders: req.body?.riders ?? 15,
-        orders: req.body?.orders ?? 12,
-        restaurants: req.body?.restaurants ?? 4,
-        capacity: req.body?.capacity ?? 2,
-        deliverySimSec: req.body?.delivery_sim_sec ?? 12,
-      };
-      const controller = new AbortController();
-      simState.running = true;
-      simState.startedAt = new Date().toISOString();
-      simState.stoppedAt = null;
-      simState.config = config;
-      simState.stats = {
-        ordersCreated: 0,
-        ordersPaid: 0,
-        ordersDelivered: 0,
-        locationPings: 0,
-        errors: 0,
-      };
-      simState.abortController = controller;
+        const config = {
+          riders: req.body?.riders ?? 15,
+          orders: req.body?.orders ?? 12,
+          restaurants: req.body?.restaurants ?? 4,
+          capacity: req.body?.capacity ?? 2,
+          deliverySimSec: req.body?.delivery_sim_sec ?? 12,
+        };
+        const controller = new AbortController();
+        simState.running = true;
+        simState.startedAt = new Date().toISOString();
+        simState.stoppedAt = null;
+        simState.config = config;
+        simState.stats = {
+          ordersCreated: 0,
+          ordersPaid: 0,
+          ordersDelivered: 0,
+          locationPings: 0,
+          errors: 0,
+        };
+        simState.abortController = controller;
 
-      void runControlledSimulator(config, controller.signal);
+        void runControlledSimulator(config, controller.signal);
 
-      return {
-        started: true,
-        running: true,
-        started_at: simState.startedAt,
-        config,
-      };
-    },
-  );
-
-  app.post(
-    '/api/admin/demo/sim/stop',
-    {
-      preHandler: requireRoles('admin'),
-      schema: {
-        tags: ['Admin'],
-        summary: 'Stop active demo simulator gracefully (admin only)',
-        security: [{ bearerAuth: [] }],
+        return {
+          started: true,
+          running: true,
+          started_at: simState.startedAt,
+          config,
+        };
       },
-    },
-    async () => {
-      if (simState.abortController) {
-        simState.abortController.abort();
-      }
-      return {
-        stopping: true,
-        running: simState.running,
-        stats: simState.stats,
-      };
-    },
-  );
+    );
+
+    bodyless.post(
+      '/api/admin/demo/sim/stop',
+      {
+        onRequest: requireRoles('admin'),
+        schema: {
+          tags: ['Admin'],
+          summary: 'Stop active demo simulator gracefully (admin only)',
+          security: [{ bearerAuth: [] }],
+        },
+      },
+      async () => {
+        if (simState.abortController) {
+          simState.abortController.abort();
+        }
+        return {
+          stopping: true,
+          running: simState.running,
+          stats: simState.stats,
+        };
+      },
+    );
+  });
 };

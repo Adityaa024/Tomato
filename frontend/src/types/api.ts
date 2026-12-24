@@ -385,6 +385,7 @@ export interface TrackingRiderLocation {
   lng: number;
   is_online: boolean;
   is_stale: boolean;
+  gps_status?: GpsStatus;
   age_seconds: number | null;
   updated_at: string | null;
   source: 'valkey_live' | 'postgres_fallback';

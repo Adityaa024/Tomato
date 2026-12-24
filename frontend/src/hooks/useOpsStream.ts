@@ -61,6 +61,7 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
   const syncInFlightRef = useRef(false);
   const debouncedSyncRef = useRef<number | null>(null);
   const rateLimitedUntilRef = useRef<number | null>(null);
+  const hasSnapshotRef = useRef(false);
   const mountedRef = useRef(true);
 
   const appendRiderTrails = useCallback((nextRiders: AdminRider[]) => {
@@ -199,6 +200,13 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
             setMetrics(payload as unknown as LiveMetricsSnapshot);
             setLastSyncedAt(new Date().toISOString());
             setIsColdStart(false);
+            if (hasSnapshotRef.current) {
+              // On SSE reconnect after transient disconnect, re-hydrate orders/riders/batches immediately.
+              scheduleRefresh(50);
+            } else {
+              hasSnapshotRef.current = true;
+            }
+          } else if (frame.event === 'ops') {
           } else if (frame.event === 'ops') {
             // Incremental rider location ping -> update marker position immediately without extra API call!
             const riderId = typeof payload.rider_id === 'string' ? payload.rider_id : null;
@@ -212,6 +220,7 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
                 copy[idx] = {
                   ...copy[idx]!,
                   is_online: true,
+                  gps_status: 'ONLINE',
                   last_ping_age_seconds: 0,
                   location: { lat, lng },
                 };
@@ -257,6 +266,7 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
 
     return () => {
       mountedRef.current = false;
+      hasSnapshotRef.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearTimeout(coldTimer);
       window.clearInterval(pollTimer);

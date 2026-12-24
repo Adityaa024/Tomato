@@ -4,7 +4,11 @@ import { assignments, batches, orders, restaurants, riders } from '../../db/sche
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import type { AuthClaims } from '../auth/jwt.js';
-import { getRiderHeartbeatStatus } from '../locations/service.js';
+import {
+  classifyRiderFreshness,
+  getRiderHeartbeatStatus,
+  type GpsStatus,
+} from '../locations/service.js';
 import { assertCanReadOrder } from '../orders/service.js';
 import { calculateEta, type EtaResult } from './eta.js';
 
@@ -14,6 +18,7 @@ export interface TrackingRiderLocation {
   lng: number;
   is_online: boolean;
   is_stale: boolean;
+  gps_status: GpsStatus;
   age_seconds: number | null;
   updated_at: string | null;
   source: 'valkey_live' | 'postgres_fallback';
@@ -125,7 +130,8 @@ export async function buildTrackingSnapshot(
         lat: hbStatus.lat,
         lng: hbStatus.lng,
         is_online: hbStatus.isOnline,
-        is_stale: !hbStatus.isOnline,
+        is_stale: hbStatus.isStale,
+        gps_status: hbStatus.gpsStatus,
         age_seconds: ageSeconds,
         updated_at:
           hbStatus.ageMs !== null
@@ -139,7 +145,7 @@ export async function buildTrackingSnapshot(
         isOnline: hbStatus.isOnline,
       };
     } else {
-      // Fallback to throttled PostgreSQL snapshot (honestly labeled stale if > 60s).
+      // Fallback to throttled PostgreSQL snapshot using unified stale (>30s) and offline (>60s) thresholds.
       const [dbRider] = await db
         .select({
           lastLat: riders.lastLat,
@@ -152,14 +158,14 @@ export async function buildTrackingSnapshot(
 
       if (dbRider && dbRider.lastLat !== null && dbRider.lastLng !== null) {
         const ageMs = dbRider.lastSeenAt ? Math.max(0, Date.now() - dbRider.lastSeenAt.getTime()) : null;
-        const isOnline =
-          ageMs !== null && ageMs <= env.RIDER_OFFLINE_SECONDS * 1000;
+        const freshness = classifyRiderFreshness(ageMs);
         riderLocation = {
           rider_id: activeRiderId,
           lat: dbRider.lastLat,
           lng: dbRider.lastLng,
-          is_online: isOnline,
-          is_stale: !isOnline,
+          is_online: freshness.isOnline,
+          is_stale: freshness.isStale,
+          gps_status: freshness.gpsStatus,
           age_seconds: ageMs !== null ? Math.round(ageMs / 1000) : null,
           updated_at: dbRider.lastSeenAt?.toISOString() ?? null,
           source: 'postgres_fallback',
@@ -167,7 +173,7 @@ export async function buildTrackingSnapshot(
         etaRiderInput = {
           lat: dbRider.lastLat,
           lng: dbRider.lastLng,
-          isOnline,
+          isOnline: freshness.isOnline,
         };
       }
     }

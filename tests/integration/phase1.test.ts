@@ -595,6 +595,11 @@ describe('Phase 1 Integration (real PostgreSQL + real Redis + pg-boss)', () => {
       ),
     ).rejects.toThrow(/uq_one_active_assignment_per_order/);
 
+    // Clean up synthetic constraint-test rows so subsequent invariant audits reflect real dispatch state.
+    await pool.query(`DELETE FROM assignments WHERE order_id = $1`, [ordId]);
+    await pool.query(`DELETE FROM dispatch_offers WHERE order_id = $1`, [ordId]);
+    await pool.query(`DELETE FROM orders WHERE id = $1`, [ordId]);
+
     // Transaction rollback test: error inside tx rolls back order insert cleanly
     const client = await pool.connect();
     let rolledBackOrderId: string | null = null;

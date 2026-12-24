@@ -13,6 +13,7 @@ import {
   riders,
 } from '../../db/schema.js';
 import { getDb, withDeadlockRetry } from '../../infra/db.js';
+import { registerEmptyBodyParsers } from '../../infra/bodylessPost.js';
 import { Errors } from '../../infra/errors.js';
 import { collectLiveMetrics, formatPrometheusMetrics } from '../../infra/metrics.js';
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
@@ -23,6 +24,7 @@ import { getDemandHeatmap } from '../dispatch/demand.js';
 import { getOrderDispatchExplanation, getRecentRecoveryEvents } from '../dispatch/recovery.js';
 import { refreshAllZoneSurges } from '../dispatch/surge.js';
 import {
+  classifyRiderFreshness,
   getRiderHeartbeatStatus,
   invalidateRiderActiveOrdersCache,
 } from '../locations/service.js';
@@ -61,7 +63,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/orders',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'List orders with live delay classifications for operations',
@@ -124,12 +126,20 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const items = await Promise.all(
         rows.map(async ({ order, restaurantName, restLat, restLng, zoneId }) => {
-          let hb: { isOnline: boolean; ageSeconds: number | null; stationarySeconds?: number | null } | null = null;
+          let hb: {
+            isOnline: boolean;
+            isStale: boolean;
+            gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE';
+            ageSeconds: number | null;
+            stationarySeconds?: number | null;
+          } | null = null;
           if (order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
             try {
               const s = await getRiderHeartbeatStatus(order.assignedRiderId, env.RIDER_OFFLINE_SECONDS);
               hb = {
                 isOnline: s.isOnline,
+                isStale: s.isStale,
+                gpsStatus: s.gpsStatus,
                 ageSeconds: s.ageMs !== null ? Math.round(s.ageMs / 1000) : null,
                 stationarySeconds: s.stationarySeconds ?? null,
               };
@@ -185,7 +195,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/riders',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'List riders with live heartbeat freshness and capacity usage',
@@ -198,11 +208,16 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const db = getDb();
       const env = getEnv();
-      const rows = await db.select().from(riders).limit(req.query.limit);
+      const rows = await db
+        .select()
+        .from(riders)
+        .orderBy(sql`${riders.lastSeenAt} DESC NULLS LAST`)
+        .limit(req.query.limit);
 
       const list = await Promise.all(
         rows.map(async (r) => {
           let isOnline = false;
+          let isStale = true;
           let gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE' = 'OFFLINE';
           let gpsQuality: 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN' = 'UNKNOWN';
           let accuracyM: number | null = null;
@@ -212,6 +227,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
           try {
             const hb = await getRiderHeartbeatStatus(r.id, env.RIDER_OFFLINE_SECONDS);
             isOnline = hb.isOnline;
+            isStale = hb.isStale;
             gpsStatus = hb.gpsStatus;
             gpsQuality = hb.gpsQuality;
             accuracyM = hb.accuracyM ?? null;
@@ -221,7 +237,12 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
               lng = hb.lng;
             }
           } catch {
-            // fallback to DB snapshot
+            const dbAgeMs = r.lastSeenAt ? Math.max(0, Date.now() - r.lastSeenAt.getTime()) : null;
+            const fallback = classifyRiderFreshness(dbAgeMs);
+            isOnline = fallback.isOnline;
+            isStale = fallback.isStale;
+            gpsStatus = fallback.gpsStatus;
+            ageSeconds = dbAgeMs !== null ? Math.round(dbAgeMs / 1000) : null;
           }
           return {
             id: r.id,
@@ -230,6 +251,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
             reserved_count: r.reservedCount,
             free_slots: Math.max(0, r.capacity - r.activeCount - r.reservedCount),
             is_online: isOnline,
+            is_stale: isStale,
             gps_status: gpsStatus,
             gps_quality: gpsQuality,
             accuracy_m: accuracyM,
@@ -247,7 +269,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/riders/analytics',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Searchable, paginated rider performance analytics for operations',
@@ -279,7 +301,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/riders/analytics/export.csv',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Export filtered rider performance analytics as formula-safe CSV',
@@ -352,7 +374,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/ops/snapshot',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Full live operations snapshot (metrics, invariants, surge zones, active batches)',
@@ -399,7 +421,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/ops/stream',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Live SSE operations stream for dispatch console',
@@ -490,23 +512,26 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  app.post(
-    '/api/admin/orders/:id/reassign',
-    {
-      preHandler: requireRoles('admin'),
-      schema: {
-        tags: ['Admin'],
-        summary: 'Safely release pending offer or pre-pickup assignment and re-dispatch a READY order',
-        security: [{ bearerAuth: [] }],
-        params: orderIdParamSchema,
-        body: z
-          .object({
-            reason: z.string().max(250).optional(),
-          })
-          .optional(),
+  await app.register(async (scoped) => {
+    const bodyless = registerEmptyBodyParsers(scoped);
+
+    bodyless.post(
+      '/api/admin/orders/:id/reassign',
+      {
+        onRequest: requireRoles('admin'),
+        schema: {
+          tags: ['Admin'],
+          summary: 'Safely release pending offer or pre-pickup assignment and re-dispatch a READY order',
+          security: [{ bearerAuth: [] }],
+          params: orderIdParamSchema,
+          body: z
+            .object({
+              reason: z.string().max(250).optional(),
+            })
+            .optional(),
+        },
       },
-    },
-    async (req) => {
+      async (req) => {
       const orderId = req.params.id;
       const reason = req.body?.reason ?? 'ADMIN_REASSIGN';
       const db = getDb();
@@ -665,13 +690,14 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
         dispatch_status: result.dispatch_status,
         version: result.version,
       };
-    },
-  );
+      },
+    );
+  });
 
   app.get(
     '/api/admin/demand/heatmap',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Real-time aggregated zone demand heatmap (cached in Valkey)',
@@ -689,7 +715,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/recovery/events',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Recent automated dispatch recovery and reassignment audit events',
@@ -707,7 +733,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/admin/orders/:id/dispatch-explanation',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Admin'],
         summary: 'Admin-only structured explanation of dispatch decisions and offer history for an order',

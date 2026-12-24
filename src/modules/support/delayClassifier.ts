@@ -34,7 +34,13 @@ export interface DelayClassifierInput {
   lastDispatchReason: string | null;
   expiredOfferCount: number;
   hasActiveAssignment: boolean;
-  riderHeartbeat: { isOnline: boolean; ageSeconds: number | null; stationarySeconds?: number | null } | null;
+  riderHeartbeat: {
+    isOnline: boolean;
+    isStale?: boolean;
+    gpsStatus?: 'ONLINE' | 'STALE' | 'OFFLINE';
+    ageSeconds: number | null;
+    stationarySeconds?: number | null;
+  } | null;
   restaurantCoords: { lat: number; lng: number };
   dropoffCoords: { lat: number; lng: number };
   now?: Date;
@@ -164,8 +170,12 @@ export function classifyDelayReason(input: DelayClassifierInput): DelayClassific
     };
   }
 
-  // Active assigned rider offline takes precedence over generic travel delay
-  if (input.hasActiveAssignment && input.riderHeartbeat && !input.riderHeartbeat.isOnline) {
+  // Active assigned rider offline (> RIDER_OFFLINE_SECONDS) takes precedence over generic travel delay
+  if (
+    input.hasActiveAssignment &&
+    input.riderHeartbeat &&
+    (input.riderHeartbeat.gpsStatus === 'OFFLINE' || !input.riderHeartbeat.isOnline)
+  ) {
     return {
       code: 'RIDER_OFFLINE',
       severity: 'high',

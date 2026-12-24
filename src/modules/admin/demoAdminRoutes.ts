@@ -1,17 +1,18 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod/v4';
 import { getEnv } from '../../config/env.js';
 import { batches, incidents, orders, restaurants, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
+import { registerEmptyBodyParsers } from '../../infra/bodylessPost.js';
 import { collectLiveMetrics } from '../../infra/metrics.js';
 import { requireRoles } from '../auth/guard.js';
 import { signDemoAdminToken } from '../auth/jwt.js';
 import { getDemandHeatmap } from '../dispatch/demand.js';
 import { refreshAllZoneSurges } from '../dispatch/surge.js';
 import { OPEN_INCIDENT_STATES } from '../incidents/stateMachine.js';
-import { getRiderHeartbeatStatus } from '../locations/service.js';
+import { classifyRiderFreshness, getRiderHeartbeatStatus, type GpsStatus } from '../locations/service.js';
 import { minorToMajor } from '../orders/money.js';
 
 function roundCoord(val: number, precision = 3): number {
@@ -38,39 +39,44 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
 
   // Mint short-lived read-only demo viewer session (strictly IP rate-limited).
-  app.post(
-    '/api/auth/demo-admin',
-    {
-      config: {
-        rateLimit: { max: 20, timeWindow: '1 minute' },
-      },
-      schema: {
-        tags: ['Demo Admin'],
-        summary: 'Start a restricted, read-only 15-minute Admin Demo viewer session',
-      },
-    },
-    async () => {
-      const { token, actorId, expiresInSeconds } = await signDemoAdminToken('15m');
-      return {
-        token,
-        expires_in_seconds: expiresInSeconds,
-        read_only: true,
-        user: {
-          id: actorId,
-          role: 'demo_admin',
-          email: null,
-          name: 'Admin Demo Viewer',
-          read_only: true,
+  await app.register(async (scoped) => {
+    const bodyless = scoped.withTypeProvider<ZodTypeProvider>();
+    registerEmptyBodyParsers(bodyless);
+
+    bodyless.post(
+      '/api/auth/demo-admin',
+      {
+        config: {
+          rateLimit: { max: 20, timeWindow: '1 minute' },
         },
-      };
-    },
-  );
+        schema: {
+          tags: ['Demo Admin'],
+          summary: 'Start a restricted, read-only 15-minute Admin Demo viewer session',
+        },
+      },
+      async () => {
+        const { token, actorId, expiresInSeconds } = await signDemoAdminToken('15m');
+        return {
+          token,
+          expires_in_seconds: expiresInSeconds,
+          read_only: true,
+          user: {
+            id: actorId,
+            role: 'demo_admin',
+            email: null,
+            name: 'Admin Demo Viewer',
+            read_only: true,
+          },
+        };
+      },
+    );
+  });
 
   // Sanitized operational snapshot: order stats, invariants, surge zones, active batches, kitchens.
   app.get(
     '/api/demo-admin/snapshot',
     {
-      preHandler: requireRoles('demo_admin', 'admin'),
+      onRequest: requireRoles('demo_admin', 'admin'),
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
       schema: {
         tags: ['Demo Admin'],
@@ -124,7 +130,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
   app.get(
     '/api/demo-admin/orders',
     {
-      preHandler: requireRoles('demo_admin', 'admin'),
+      onRequest: requireRoles('demo_admin', 'admin'),
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
       schema: {
         tags: ['Demo Admin'],
@@ -192,7 +198,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
   app.get(
     '/api/demo-admin/riders',
     {
-      preHandler: requireRoles('demo_admin', 'admin'),
+      onRequest: requireRoles('demo_admin', 'admin'),
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
       schema: {
         tags: ['Demo Admin'],
@@ -217,23 +223,34 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
           lastLng: riders.lastLng,
         })
         .from(riders)
-        .orderBy(desc(riders.lastSeenAt))
+        .orderBy(sql`${riders.lastSeenAt} DESC NULLS LAST`)
         .limit(req.query.limit);
 
       const list = await Promise.all(
         rows.map(async (r) => {
-          let hb = { isOnline: false, gpsStatus: 'OFFLINE', ageMs: null as number | null, lat: r.lastLat, lng: r.lastLng };
+          let hb = {
+            isOnline: false,
+            isStale: true,
+            gpsStatus: 'OFFLINE' as GpsStatus,
+            ageMs: null as number | null,
+            lat: r.lastLat,
+            lng: r.lastLng,
+          };
           try {
             const s = await getRiderHeartbeatStatus(r.id, env.RIDER_OFFLINE_SECONDS);
             hb = {
               isOnline: s.isOnline,
+              isStale: s.isStale,
               gpsStatus: s.gpsStatus,
               ageMs: s.ageMs,
               lat: s.lat ?? r.lastLat,
               lng: s.lng ?? r.lastLng,
             };
           } catch {
-            // Non-fatal fallback
+            const fallback = classifyRiderFreshness(null);
+            hb.isOnline = fallback.isOnline;
+            hb.isStale = fallback.isStale;
+            hb.gpsStatus = fallback.gpsStatus;
           }
           return {
             id: `demo-partner-${shortRef(r.id)}`,
@@ -243,6 +260,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
             reserved_count: r.reservedCount,
             accepting_offers: r.acceptingOffers,
             is_online: hb.isOnline,
+            is_stale: hb.isStale,
             gps_status: hb.gpsStatus,
             age_seconds: hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null,
             lat: hb.lat !== null ? roundCoord(hb.lat, 3) : null,
@@ -262,7 +280,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
   app.get(
     '/api/demo-admin/demand/heatmap',
     {
-      preHandler: requireRoles('demo_admin', 'admin'),
+      onRequest: requireRoles('demo_admin', 'admin'),
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
       schema: {
         tags: ['Demo Admin'],
@@ -277,7 +295,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
   app.get(
     '/api/demo-admin/incidents',
     {
-      preHandler: requireRoles('demo_admin', 'admin'),
+      onRequest: requireRoles('demo_admin', 'admin'),
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
       schema: {
         tags: ['Demo Admin'],

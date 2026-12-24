@@ -20,7 +20,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/restaurants',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Orders'],
         summary: 'List active restaurants (newest first; supports ids and near filters)',
@@ -93,7 +93,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/orders',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Orders'],
         summary: 'List orders strictly scoped to the authenticated actor',
@@ -181,13 +181,15 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/orders',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       config: {
         rateLimit: { max: 300, timeWindow: '1 minute' },
       },
       schema: {
         tags: ['Orders'],
         summary: 'Create an order idempotently (requires Idempotency-Key header)',
+        description:
+          'Creates an order with required `Idempotency-Key` HTTP header (missing returns 400 `MISSING_IDEMPOTENCY_KEY`; conflicting payload reuse returns 409 `IDEMPOTENCY_CONFLICT`). Provide `restaurant_id`, delivery location (`delivery.lat` & `delivery.lng`, falling back to customer/restaurant coords if omitted), and EITHER non-empty `items` OR numeric `total` (422 `ORDER_AMOUNT_REQUIRED` if neither is provided).',
         security: [{ bearerAuth: [] }],
         body: createOrderRequestSchema,
         response: {
@@ -220,10 +222,12 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/orders/:id',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Orders'],
         summary: 'Fetch an order by ID (authorized owner, restaurant, assigned rider, or admin)',
+        description:
+          'Returns authoritative order state. On `CANCELLED` orders, any prior `assigned_rider_id` is intentionally preserved as audit history while `dispatch_status` becomes `CANCELLED` and rider capacity reservations/assignments are released.',
         security: [{ bearerAuth: [] }],
         params: orderIdParamSchema,
         response: {
@@ -239,10 +243,12 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/orders/:id/status',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Orders'],
         summary: 'Transition an order through the legal state machine',
+        description:
+          'Enforces legal transitions `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED` (or `CANCELLED` before `PICKED_UP`, or `DELIVERED`/`CANCELLED` rules). On cancellation, pending offers and active assignments are cancelled and rider capacity is released atomically while `assigned_rider_id` retains audit history.',
         security: [{ bearerAuth: [] }],
         params: orderIdParamSchema,
         body: updateOrderStatusRequestSchema,

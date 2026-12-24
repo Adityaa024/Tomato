@@ -3,9 +3,10 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { getEnv } from '../../config/env.js';
 import { assignments, batches, orders, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
+import { registerEmptyBodyParsers } from '../../infra/bodylessPost.js';
 import { Errors } from '../../infra/errors.js';
 import { authenticateRequest } from '../auth/guard.js';
-import { getRiderHeartbeatStatus } from '../locations/service.js';
+import { classifyRiderFreshness, getRiderHeartbeatStatus } from '../locations/service.js';
 import { z } from 'zod/v4';
 import { REDIS_GEO_MAX_LAT, REDIS_GEO_MIN_LAT } from '../tracking/eta.js';
 import { getRiderHotspots } from './demand.js';
@@ -36,7 +37,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/summary',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Inspect own rider capacity, online heartbeat, location, and active batch',
@@ -58,6 +59,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       let isOnline = false;
+      let isStale = true;
       let gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE' = 'OFFLINE';
       let gpsQuality: 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN' = 'UNKNOWN';
       let ageSeconds: number | null = null;
@@ -69,6 +71,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
       try {
         const hb = await getRiderHeartbeatStatus(rider.id, env.RIDER_OFFLINE_SECONDS);
         isOnline = hb.isOnline;
+        isStale = hb.isStale;
         gpsStatus = hb.gpsStatus;
         gpsQuality = hb.gpsQuality;
         ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
@@ -80,7 +83,12 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
           lng = hb.lng;
         }
       } catch {
-        // Fallback to throttled DB snapshot
+        const dbAgeMs = rider.lastSeenAt ? Math.max(0, Date.now() - rider.lastSeenAt.getTime()) : null;
+        const fallback = classifyRiderFreshness(dbAgeMs);
+        isOnline = fallback.isOnline;
+        isStale = fallback.isStale;
+        gpsStatus = fallback.gpsStatus;
+        ageSeconds = dbAgeMs !== null ? Math.round(dbAgeMs / 1000) : null;
       }
 
       const [[activeBatch], [completedRow]] = await Promise.all([
@@ -103,6 +111,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
         reserved_count: rider.reservedCount,
         free_slots: Math.max(0, rider.capacity - rider.activeCount - rider.reservedCount),
         is_online: isOnline,
+        is_stale: isStale,
         gps_status: gpsStatus,
         gps_quality: gpsQuality,
         accepting_offers: rider.acceptingOffers,
@@ -127,7 +136,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/riders/:id/availability',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Pause or resume receiving new delivery offers (break mode)',
@@ -148,7 +157,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/hotspots',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Advisory-only nearby Busy Areas recommendations (privacy-safe)',
@@ -184,7 +193,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/performance',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Backend-computed rider performance analytics with IST daily buckets',
@@ -208,7 +217,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/performance/export.csv',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Export rider performance analytics as formula-safe CSV',
@@ -269,7 +278,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/history',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Fetch paginated delivery history and stats for authenticated rider',
@@ -297,7 +306,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/history/export.csv',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'Export rider delivery history as formula-safe CSV (bounded, no secrets/PII)',
@@ -357,7 +366,7 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/riders/:id/offers',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
         summary: 'List live unexpired pending offers for a rider',
@@ -373,49 +382,53 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  app.post(
-    '/api/riders/:id/offers/:offerId/accept',
-    {
-      preHandler: authenticateRequest,
-      schema: {
-        tags: ['Dispatch'],
-        summary: 'Atomically accept a pending unexpired offer',
-        security: [{ bearerAuth: [] }],
-        params: riderOfferActionParamSchema,
-        response: {
-          200: acceptOfferResponseSchema,
-        },
-      },
-    },
-    async (req) => {
-      return acceptOffer({
-        claims: req.auth!,
-        riderId: req.params.id,
-        offerId: req.params.offerId,
-      });
-    },
-  );
+  await app.register(async (scoped) => {
+    const bodyless = registerEmptyBodyParsers(scoped);
 
-  app.post(
-    '/api/riders/:id/offers/:offerId/decline',
-    {
-      preHandler: authenticateRequest,
-      schema: {
-        tags: ['Dispatch'],
-        summary: 'Decline a pending offer and immediately re-dispatch',
-        security: [{ bearerAuth: [] }],
-        params: riderOfferActionParamSchema,
-        response: {
-          200: declineOfferResponseSchema,
+    bodyless.post(
+      '/api/riders/:id/offers/:offerId/accept',
+      {
+        onRequest: authenticateRequest,
+        schema: {
+          tags: ['Dispatch'],
+          summary: 'Atomically accept a pending unexpired offer',
+          security: [{ bearerAuth: [] }],
+          params: riderOfferActionParamSchema,
+          response: {
+            200: acceptOfferResponseSchema,
+          },
         },
       },
-    },
-    async (req) => {
-      return declineOffer({
-        claims: req.auth!,
-        riderId: req.params.id,
-        offerId: req.params.offerId,
-      });
-    },
-  );
+      async (req) => {
+        return acceptOffer({
+          claims: req.auth!,
+          riderId: req.params.id,
+          offerId: req.params.offerId,
+        });
+      },
+    );
+
+    bodyless.post(
+      '/api/riders/:id/offers/:offerId/decline',
+      {
+        onRequest: authenticateRequest,
+        schema: {
+          tags: ['Dispatch'],
+          summary: 'Decline a pending offer and immediately re-dispatch',
+          security: [{ bearerAuth: [] }],
+          params: riderOfferActionParamSchema,
+          response: {
+            200: declineOfferResponseSchema,
+          },
+        },
+      },
+      async (req) => {
+        return declineOffer({
+          claims: req.auth!,
+          riderId: req.params.id,
+          offerId: req.params.offerId,
+        });
+      },
+    );
+  });
 };

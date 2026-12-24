@@ -4,10 +4,11 @@ import { z } from 'zod/v4';
 import { getEnv } from '../../config/env.js';
 import type { UserRole } from '../../db/schema.js';
 import { Errors } from '../../infra/errors.js';
+import { registerEmptyBodyParsers } from '../../infra/bodylessPost.js';
 import { logger } from '../../infra/logger.js';
 import { RedisChannels } from '../../infra/redis.js';
 import { authenticateRequest, extractBearerToken } from '../auth/guard.js';
-import type { AuthClaims } from '../auth/jwt.js';
+import { verifyAccessToken, type AuthClaims } from '../auth/jwt.js';
 import { getRiderHeartbeatStatus } from '../locations/service.js';
 import { orderIdParamSchema } from '../orders/schemas.js';
 import { TERMINAL_STATUSES } from '../orders/stateMachine.js';
@@ -97,44 +98,64 @@ function formatSseFrame(id: number, event: string, data: unknown): string {
 }
 
 export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.post(
-    '/api/orders/:id/track-ticket',
-    {
-      preHandler: authenticateRequest,
-      schema: {
-        tags: ['Tracking'],
-        summary: 'Exchange a Bearer JWT for a single-use 20-second SSE ticket (for browser EventSource)',
-        security: [{ bearerAuth: [] }],
-        params: orderIdParamSchema,
-        response: {
-          200: z.object({
-            ticket: z.string(),
-            expires_in_seconds: z.number().int(),
-          }),
+  await app.register(async (scoped) => {
+    const bodyless = registerEmptyBodyParsers(scoped);
+
+    bodyless.post(
+      '/api/orders/:id/track-ticket',
+      {
+        onRequest: authenticateRequest,
+        schema: {
+          tags: ['Tracking'],
+          summary: 'Exchange a Bearer JWT for a single-use 20-second SSE ticket (for browser EventSource)',
+          security: [{ bearerAuth: [] }],
+          params: orderIdParamSchema,
+          response: {
+            200: z.object({
+              ticket: z.string(),
+              expires_in_seconds: z.number().int(),
+            }),
+          },
         },
       },
-    },
-    async (req) => {
-      const claims = req.auth!;
-      await authorizeTrackingOrder(claims, req.params.id);
-      return issueSseTicket({
-        orderId: req.params.id,
-        actorId: claims.actorId,
-        role: claims.role,
-        riderId: claims.riderId,
-        restaurantIds: claims.restaurantIds,
-      });
-    },
-  );
+      async (req) => {
+        const claims = req.auth!;
+        await authorizeTrackingOrder(claims, req.params.id);
+        return issueSseTicket({
+          orderId: req.params.id,
+          actorId: claims.actorId,
+          role: claims.role,
+          riderId: claims.riderId,
+          restaurantIds: claims.restaurantIds,
+        });
+      },
+    );
+  });
 
   app.get(
     '/api/orders/:id/track',
     {
+      onRequest: async (req) => {
+        const bearer = extractBearerToken(req);
+        if (bearer) {
+          await verifyAccessToken(bearer);
+          return;
+        }
+        const qIndex = req.url.indexOf('?');
+        const ticket =
+          qIndex >= 0 ? new URLSearchParams(req.url.slice(qIndex + 1)).get('ticket') : null;
+        if (!ticket) {
+          throw Errors.unauthorized(
+            'MISSING_TOKEN',
+            'Valid Bearer token or tracking SSE ticket required',
+          );
+        }
+      },
       schema: {
         tags: ['Tracking'],
         summary: 'Subscribe to live order status, assigned rider GPS, and dynamic ETA via Server-Sent Events',
         description:
-          'Streams `snapshot`, `status`, `dispatch`, `location`, `eta`, `rider_offline`, and terminal `done` events. Authenticate via `Authorization: Bearer <jwt>` (recommended with fetch streaming) or single-use `?ticket=` from `/track-ticket`.',
+          'Server-Sent Events (`text/event-stream`) stream emitting `snapshot`, `status`, `dispatch`, `location`, `eta`, `rider_offline`, `auth_expired`, and terminal `done` events. Authenticate via `Authorization: Bearer <jwt>` or a single-use 20-second `?ticket=` from `POST /api/orders/:id/track-ticket`. Reconnect semantics: every new or resumed connection (including reconnects after missed status transitions) immediately sends an authoritative `snapshot` event hydrated from PostgreSQL + Valkey rather than replaying a historical event log.',
         security: [{ bearerAuth: [] }],
         params: orderIdParamSchema,
         querystring: z.object({
@@ -247,7 +268,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
             lng: snap.rider_location.lng,
             updatedAt: snap.rider_location.updated_at,
           };
-          lastOfflineNotified = snap.rider_location.is_stale;
+          lastOfflineNotified = !snap.rider_location.is_online;
         } else {
           lastKnownLocation = null;
           lastOfflineNotified = false;
@@ -296,6 +317,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
               lng,
               is_online: true,
               is_stale: false,
+              gps_status: 'ONLINE',
               updated_at: updatedAt,
             },
             true,
@@ -338,7 +360,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
               lng: snap.rider_location.lng,
               updatedAt: snap.rider_location.updated_at,
             };
-            lastOfflineNotified = snap.rider_location.is_stale;
+            lastOfflineNotified = !snap.rider_location.is_online;
           } else {
             lastKnownLocation = null;
             lastOfflineNotified = false;
@@ -436,6 +458,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
                 rider_id: currentRiderId,
                 is_online: false,
                 is_stale: true,
+                gps_status: 'OFFLINE',
                 age_seconds: ageSeconds,
                 last_known_location: lastKnownLocation,
               });

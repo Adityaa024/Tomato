@@ -186,14 +186,27 @@ describe('Phase 8 Integration — Demand Heatmap, Busy Areas, Auto-Recovery, GPS
     expect(badAcc.statusCode).toBe(422);
 
     const ancientTs = 1_500_000_000_000;
-    const goodPing = await app.inject({
+    const stalePing = await app.inject({
       method: 'POST',
       url: `/api/riders/${rider1.id}/location`,
       headers: { authorization: `Bearer ${rider1.token}` },
       payload: { lat: zone.lat + 0.01, lng: zone.lng + 0.01, accuracy_m: 18, client_timestamp_ms: ancientTs },
     });
+    expect(stalePing.statusCode).toBe(200);
+    expect(stalePing.json().accepted).toBe(false);
+    expect(stalePing.json().ignored_reason).toBe('EXPIRED_CLIENT_TIMESTAMP');
+    expect(stalePing.json().received_at_ms).toBeGreaterThan(ancientTs + 100_000_000);
+
+    const recentClientTs = Date.now() - 2_000;
+    const goodPing = await app.inject({
+      method: 'POST',
+      url: `/api/riders/${rider1.id}/location`,
+      headers: { authorization: `Bearer ${rider1.token}` },
+      payload: { lat: zone.lat + 0.01, lng: zone.lng + 0.01, accuracy_m: 18, client_timestamp_ms: recentClientTs },
+    });
     expect(goodPing.statusCode).toBe(200);
-    expect(goodPing.json().received_at_ms).toBeGreaterThan(ancientTs + 100_000_000);
+    expect(goodPing.json().accepted).toBe(true);
+    expect(goodPing.json().received_at_ms).toBeGreaterThanOrEqual(recentClientTs);
 
     // Rider hotspots privacy & authorization
     const hsRes = await app.inject({

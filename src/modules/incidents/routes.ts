@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod/v4';
 import { INCIDENT_SEVERITIES, INCIDENT_STATES } from '../../db/schema.js';
 import { Errors } from '../../infra/errors.js';
+import { registerEmptyBodyParsers } from '../../infra/bodylessPost.js';
 import { RedisChannels } from '../../infra/redis.js';
 import { authenticateRequest, extractBearerToken, requireRoles } from '../auth/guard.js';
 import { verifyAccessToken } from '../auth/jwt.js';
@@ -32,7 +33,7 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/incidents',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Incidents'],
         summary: 'Report a delivery issue (role-specific category, ownership checked)',
@@ -60,7 +61,7 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/incidents',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Incidents'],
         summary: 'List incidents (admin sees all filtered; other roles see own reports)',
@@ -93,7 +94,7 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/orders/:id/incidents',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Incidents'],
         summary: 'List incidents linked to an authorized order',
@@ -107,7 +108,7 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/incidents/:id',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Incidents'],
         summary: 'Inspect incident detail, order context, and audit timeline',
@@ -121,7 +122,7 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/incidents/:id/transition',
     {
-      preHandler: requireRoles('admin'),
+      onRequest: requireRoles('admin'),
       schema: {
         tags: ['Incidents'],
         summary: 'Transition incident state legally (admin only)',
@@ -145,7 +146,7 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/incidents/:id/notes',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Incidents'],
         summary: 'Add an operational note or update to an authorized incident',
@@ -166,82 +167,86 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  app.post(
-    '/api/incidents/:id/reassign',
-    {
-      preHandler: requireRoles('admin'),
-      schema: {
-        tags: ['Incidents'],
-        summary: 'Safely trigger pre-pickup READY reassignment from an incident (blocks PICKED_UP)',
-        security: [{ bearerAuth: [] }],
-        params: incidentIdParamSchema,
-        body: z.object({ reason: z.string().trim().max(200).optional() }).optional(),
+  await app.register(async (scoped) => {
+    const bodyless = registerEmptyBodyParsers(scoped);
+
+    bodyless.post(
+      '/api/incidents/:id/reassign',
+      {
+        onRequest: requireRoles('admin'),
+        schema: {
+          tags: ['Incidents'],
+          summary: 'Safely trigger pre-pickup READY reassignment from an incident (blocks PICKED_UP)',
+          security: [{ bearerAuth: [] }],
+          params: incidentIdParamSchema,
+          body: z.object({ reason: z.string().trim().max(200).optional() }).optional(),
+        },
       },
-    },
-    async (req) =>
-      triggerIncidentReassignment({
-        claims: req.auth!,
-        incidentId: req.params.id,
-        reason: req.body?.reason,
-      }),
-  );
+      async (req) =>
+        triggerIncidentReassignment({
+          claims: req.auth!,
+          incidentId: req.params.id,
+          reason: req.body?.reason,
+        }),
+    );
 
-  app.post(
-    '/api/admin/incidents/:id/analyze',
-    {
-      preHandler: requireRoles('admin'),
-      schema: {
-        tags: ['Admin'],
-        summary: 'Grounded read-only AI incident analysis (cannot mutate state)',
-        security: [{ bearerAuth: [] }],
-        params: incidentIdParamSchema,
-        body: z.object({ question: z.string().trim().min(1).max(400).optional() }).optional(),
+    bodyless.post(
+      '/api/admin/incidents/:id/analyze',
+      {
+        onRequest: requireRoles('admin'),
+        schema: {
+          tags: ['Admin'],
+          summary: 'Grounded read-only AI incident analysis (cannot mutate state)',
+          security: [{ bearerAuth: [] }],
+          params: incidentIdParamSchema,
+          body: z.object({ question: z.string().trim().min(1).max(400).optional() }).optional(),
+        },
       },
-    },
-    async (req) => {
-      const detail = await getIncidentDetail(req.auth!, req.params.id);
-      const q =
-        req.body?.question ||
-        `What happened to this order, why is it delayed or flagged (${detail.incident.category}), and what safe recovery action is available?`;
-      const supportRes = await askOrderSupport({
-        claims: req.auth!,
-        input: { order_id: detail.incident.order_id, question: q },
-      });
+      async (req) => {
+        const detail = await getIncidentDetail(req.auth!, req.params.id);
+        const q =
+          req.body?.question ||
+          `What happened to this order, why is it delayed or flagged (${detail.incident.category}), and what safe recovery action is available?`;
+        const supportRes = await askOrderSupport({
+          claims: req.auth!,
+          input: { order_id: detail.incident.order_id, question: q },
+        });
 
-      const orderStatus = supportRes.order_status;
-      const suggestedNextAction =
-        orderStatus === 'READY' && !supportRes.assigned_rider_id
-          ? 'Monitor nearby supply or wait for rider acceptance; pre-pickup reassignment is available if needed.'
-          : orderStatus === 'READY' && supportRes.assigned_rider_id
-            ? 'Verify rider GPS freshness; pre-pickup reassignment is allowed if rider remains offline.'
-            : orderStatus === 'PICKED_UP'
-              ? 'Do NOT auto-reassign after pickup. Review telemetry, add an operational note, and coordinate manual support.'
-              : orderStatus === 'PLACED' && supportRes.payment_status !== 'SUCCEEDED'
-                ? 'Wait for valid payment confirmation webhook before kitchen acceptance.'
-                : orderStatus === 'DELIVERED' || orderStatus === 'CANCELLED'
-                  ? 'Order is terminal; resolve and close this incident after recording findings.'
-                  : 'Monitor preparation progress and confirm with the restaurant if SLA is exceeded.';
+        const orderStatus = supportRes.order_status;
+        const suggestedNextAction =
+          orderStatus === 'READY' && !supportRes.assigned_rider_id
+            ? 'Monitor nearby supply or wait for rider acceptance; pre-pickup reassignment is available if needed.'
+            : orderStatus === 'READY' && supportRes.assigned_rider_id
+              ? 'Verify rider GPS freshness; pre-pickup reassignment is allowed if rider remains offline.'
+              : orderStatus === 'PICKED_UP'
+                ? 'Do NOT auto-reassign after pickup. Review telemetry, add an operational note, and coordinate manual support.'
+                : orderStatus === 'PLACED' && supportRes.payment_status !== 'SUCCEEDED'
+                  ? 'Wait for valid payment confirmation webhook before kitchen acceptance.'
+                  : orderStatus === 'DELIVERED' || orderStatus === 'CANCELLED'
+                    ? 'Order is terminal; resolve and close this incident after recording findings.'
+                    : 'Monitor preparation progress and confirm with the restaurant if SLA is exceeded.';
 
-      return {
-        ...supportRes,
-        incident_id: detail.incident.id,
-        classified_issue: detail.incident.category,
-        observation_type: detail.incident.observation_type,
-        suspected_cause: detail.incident.suspected_cause ?? null,
-        uncertain_info:
-          supportRes.eta_seconds === null
-            ? 'Live ETA unavailable; exact traffic conditions and rider intent cannot be verified from telemetry.'
-            : 'Exact traffic conditions, weather, and rider intent are not directly observed.',
-        suggested_next_action: suggestedNextAction,
-      };
-    },
-  );
+        return {
+          ...supportRes,
+          incident_id: detail.incident.id,
+          classified_issue: detail.incident.category,
+          observation_type: detail.incident.observation_type,
+          suspected_cause: detail.incident.suspected_cause ?? null,
+          uncertain_info:
+            supportRes.eta_seconds === null
+              ? 'Live ETA unavailable; exact traffic conditions and rider intent cannot be verified from telemetry.'
+              : 'Exact traffic conditions, weather, and rider intent are not directly observed.',
+          suggested_next_action: suggestedNextAction,
+        };
+      },
+    );
+  });
 
   // === REALTIME NOTIFICATIONS (Actor-Scoped In-App Alerts) ===
   app.get(
     '/api/notifications',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       schema: {
         tags: ['Incidents'],
         summary: 'List in-app notifications scoped strictly to authenticated actor',
@@ -252,56 +257,76 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => listNotificationsForActor(req.auth!, req.query.limit),
   );
 
-  app.post(
-    '/api/notifications/:id/read',
-    {
-      preHandler: authenticateRequest,
-      schema: {
-        tags: ['Incidents'],
-        summary: 'Mark one notification as read',
-        security: [{ bearerAuth: [] }],
-        params: incidentIdParamSchema,
-      },
-    },
-    async (req) => {
-      const ok = await markNotificationRead(req.auth!, req.params.id);
-      if (!ok) throw Errors.notFound('NOTIFICATION_NOT_FOUND', 'Notification not found');
-      return { ok: true };
-    },
-  );
+  await app.register(async (scoped) => {
+    const bodyless = registerEmptyBodyParsers(scoped);
 
-  app.post(
-    '/api/notifications/read-all',
-    {
-      preHandler: authenticateRequest,
-      schema: {
-        tags: ['Incidents'],
-        summary: 'Mark all notifications for the authenticated actor as read',
-        security: [{ bearerAuth: [] }],
+    bodyless.post(
+      '/api/notifications/:id/read',
+      {
+        onRequest: authenticateRequest,
+        schema: {
+          tags: ['Incidents'],
+          summary: 'Mark one notification as read',
+          security: [{ bearerAuth: [] }],
+          params: incidentIdParamSchema,
+        },
       },
-    },
-    async (req) => {
-      const count = await markAllNotificationsRead(req.auth!);
-      return { ok: true, marked: count };
-    },
-  );
+      async (req) => {
+        const ok = await markNotificationRead(req.auth!, req.params.id);
+        if (!ok) throw Errors.notFound('NOTIFICATION_NOT_FOUND', 'Notification not found');
+        return { ok: true };
+      },
+    );
 
-  app.post(
-    '/api/notifications/ticket',
-    {
-      preHandler: authenticateRequest,
-      schema: {
-        tags: ['Incidents'],
-        summary: 'Issue single-use 20-second SSE ticket for notifications stream',
-        security: [{ bearerAuth: [] }],
+    bodyless.post(
+      '/api/notifications/read-all',
+      {
+        onRequest: authenticateRequest,
+        schema: {
+          tags: ['Incidents'],
+          summary: 'Mark all notifications for the authenticated actor as read',
+          security: [{ bearerAuth: [] }],
+        },
       },
-    },
-    async (req) => issueNotificationTicket(req.auth!),
-  );
+      async (req) => {
+        const count = await markAllNotificationsRead(req.auth!);
+        return { ok: true, marked: count };
+      },
+    );
+
+    bodyless.post(
+      '/api/notifications/ticket',
+      {
+        onRequest: authenticateRequest,
+        schema: {
+          tags: ['Incidents'],
+          summary: 'Issue single-use 20-second SSE ticket for notifications stream',
+          security: [{ bearerAuth: [] }],
+        },
+      },
+      async (req) => issueNotificationTicket(req.auth!),
+    );
+  });
 
   app.get(
     '/api/notifications/stream',
     {
+      onRequest: async (req) => {
+        const bearer = extractBearerToken(req);
+        if (bearer) {
+          await verifyAccessToken(bearer);
+          return;
+        }
+        const qIndex = req.url.indexOf('?');
+        const ticket =
+          qIndex >= 0 ? new URLSearchParams(req.url.slice(qIndex + 1)).get('ticket') : null;
+        if (!ticket) {
+          throw Errors.unauthorized(
+            'MISSING_TOKEN',
+            'Valid Bearer token or notification SSE ticket required',
+          );
+        }
+      },
       schema: {
         tags: ['Incidents'],
         summary: 'Actor-scoped SSE stream for live in-app incident and delivery alerts',

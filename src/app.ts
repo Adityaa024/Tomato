@@ -15,6 +15,7 @@ import {
 import { getEnv } from './config/env.js';
 import { AppError, formatErrorResponse } from './infra/errors.js';
 import { loggerOptions } from './infra/logger.js';
+import { enhanceOpenApiDocument } from './infra/openapi.js';
 import { registerRateLimiting } from './infra/rateLimit.js';
 import { adminDemoRoutes } from './modules/admin/demoRoutes.js';
 import { demoAdminRoutes } from './modules/admin/demoAdminRoutes.js';
@@ -57,7 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cors, {
     origin: env.CORS_ORIGINS === '*' ? true : env.CORS_ORIGINS.split(',').map((s) => s.trim()),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Signature', 'X-Request-Id'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Signature', 'X-Request-Id', 'Last-Event-ID'],
     exposedHeaders: ['X-Request-Id', 'Idempotency-Replayed'],
   });
 
@@ -98,6 +99,12 @@ export async function buildApp(): Promise<FastifyInstance> {
       ],
     },
     transform: jsonSchemaTransform,
+    transformObject: (doc) => {
+      if ('openapiObject' in doc) {
+        return enhanceOpenApiDocument(doc.openapiObject ?? {});
+      }
+      return doc.swaggerObject;
+    },
   });
 
   await app.register(swaggerUi, {
@@ -144,6 +151,18 @@ export async function buildApp(): Promise<FastifyInstance> {
       return reply
         .status(400)
         .send(formatErrorResponse('BAD_REQUEST', err.message || 'Malformed request', req.id));
+    }
+
+    if (statusCode === 415) {
+      return reply
+        .status(415)
+        .send(
+          formatErrorResponse(
+            'UNSUPPORTED_MEDIA_TYPE',
+            err.message || 'Unsupported Content-Type',
+            req.id,
+          ),
+        );
     }
 
     if (statusCode === 429) {

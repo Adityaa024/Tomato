@@ -71,7 +71,12 @@ export const orderResponseSchema = z.object({
   dispatch_status: dispatchStatusSchema,
   customer_id: z.uuid(),
   restaurant_id: z.uuid(),
-  assigned_rider_id: z.uuid().nullable(),
+  assigned_rider_id: z
+    .uuid()
+    .nullable()
+    .describe(
+      'Active or historical assigned rider UUID. On CANCELLED orders this field retains the prior rider assignment as audit history while active assignments and rider capacity are released.',
+    ),
   batch_id: z.uuid().nullable(),
   items: z.array(orderItemInputSchema),
   delivery: z.object({

@@ -11,7 +11,7 @@ export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/api/riders/:id/location',
     {
-      preHandler: authenticateRequest,
+      onRequest: authenticateRequest,
       config: {
         rateLimit: { max: 60, timeWindow: '1 minute' },
       },

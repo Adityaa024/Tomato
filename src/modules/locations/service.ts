@@ -8,7 +8,11 @@ import { getDispatchQueue } from '../../infra/queue.js';
 import { getRedis, publishJson, RedisChannels, RedisKeys } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import { EVICT_IF_STALE_LUA, RECORD_PING_LUA } from './geoScripts.js';
-import type { RiderLocationBody, RiderLocationResponse } from './schemas.js';
+import type {
+  RiderLocationBody,
+  RiderLocationIgnoredReason,
+  RiderLocationResponse,
+} from './schemas.js';
 import { recordRiderSessionHeartbeat } from './sessions.js';
 
 export interface NearbyRiderCandidate {
@@ -22,12 +26,36 @@ export interface NearbyRiderCandidate {
 export type GpsStatus = 'ONLINE' | 'STALE' | 'OFFLINE';
 export type GpsQuality = 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN';
 
+export const MAX_CLIENT_FUTURE_SKEW_MS = 60_000;
+
+export interface RiderFreshness {
+  gpsStatus: GpsStatus;
+  isOnline: boolean;
+  isStale: boolean;
+}
+
 export function classifyGpsStatus(ageMs: number | null, staleSeconds: number, offlineSeconds: number): GpsStatus {
   if (ageMs === null) return 'OFFLINE';
   const ageSec = ageMs / 1000;
   if (ageSec > offlineSeconds) return 'OFFLINE';
   if (ageSec > staleSeconds) return 'STALE';
   return 'ONLINE';
+}
+
+export function classifyRiderFreshness(
+  ageMs: number | null,
+  staleSeconds?: number,
+  offlineSeconds?: number,
+): RiderFreshness {
+  const env = getEnv();
+  const offSec = offlineSeconds ?? env.RIDER_OFFLINE_SECONDS;
+  const staleSec = Math.min(staleSeconds ?? env.GPS_STALE_SECONDS, offSec);
+  const gpsStatus = classifyGpsStatus(ageMs, staleSec, offSec);
+  return {
+    gpsStatus,
+    isOnline: gpsStatus !== 'OFFLINE',
+    isStale: gpsStatus !== 'ONLINE',
+  };
 }
 
 export function classifyGpsQuality(accuracyM: number | null | undefined): GpsQuality {
@@ -39,6 +67,7 @@ export function classifyGpsQuality(accuracyM: number | null | undefined): GpsQua
 
 export interface RiderHeartbeatStatus {
   isOnline: boolean;
+  isStale: boolean;
   gpsStatus: GpsStatus;
   gpsQuality: GpsQuality;
   ageMs: number | null;
@@ -130,6 +159,9 @@ export async function recordRiderLocation(params: {
 
   let nowMs: number;
   let wasOnline: boolean;
+  let accepted: boolean;
+  let statusCode: number;
+  let reasonCode: string;
   try {
     const result = (await redis.eval(
       RECORD_PING_LUA,
@@ -146,16 +178,46 @@ export async function recordRiderLocation(params: {
       input.heading !== undefined ? String(input.heading) : '',
       input.accuracy_m !== undefined ? String(input.accuracy_m) : '',
       '3600',
-    )) as [number | string, number | string];
+      input.client_timestamp_ms !== undefined ? String(input.client_timestamp_ms) : '',
+      String(MAX_CLIENT_FUTURE_SKEW_MS),
+    )) as [number | string, number | string, number | string, string];
 
     nowMs = Number(result[0]);
     wasOnline = Number(result[1]) === 1;
+    statusCode = Number(result[2]);
+    reasonCode = String(result[3] ?? '');
+    accepted = statusCode === 1;
   } catch (err) {
     logger.error({ err, riderId }, 'Failed to record rider location in Valkey/Redis');
     throw Errors.serviceUnavailable(
       'LOCATION_STORE_UNAVAILABLE',
       'Rider location store is temporarily unavailable',
     );
+  }
+
+  if (statusCode < 0) {
+    throw Errors.unprocessable(
+      'INVALID_CLIENT_TIMESTAMP',
+      'client_timestamp_ms must be positive and not more than 60 seconds ahead of server time',
+    );
+  }
+
+  if (!accepted) {
+    const ignoredReason: RiderLocationIgnoredReason =
+      reasonCode === 'DUPLICATE_TIMESTAMP'
+        ? 'DUPLICATE_TIMESTAMP'
+        : reasonCode === 'EXPIRED_CLIENT_TIMESTAMP'
+          ? 'EXPIRED_CLIENT_TIMESTAMP'
+          : 'OUT_OF_ORDER';
+    return {
+      ok: true,
+      rider_id: riderId,
+      received_at_ms: nowMs,
+      is_online: wasOnline,
+      reconnected: false,
+      accepted: false,
+      ignored_reason: ignoredReason,
+    };
   }
 
   // Throttled PostgreSQL fallback snapshot + session heartbeat (max 1 write per 15s per rider).
@@ -275,6 +337,8 @@ export async function recordRiderLocation(params: {
     received_at_ms: nowMs,
     is_online: true,
     reconnected,
+    accepted: true,
+    ignored_reason: null,
   };
 }
 
@@ -396,6 +460,7 @@ export async function getRiderHeartbeatStatus(
   if (scoreStr === null) {
     return {
       isOnline: false,
+      isStale: true,
       gpsStatus: 'OFFLINE',
       gpsQuality: classifyGpsQuality(accuracyM),
       ageMs: null,
@@ -408,17 +473,21 @@ export async function getRiderHeartbeatStatus(
     };
   }
   const ageMs = Math.max(0, serverNowMs - Number(scoreStr));
-  const offlineSec = offlineSeconds ?? env.RIDER_OFFLINE_SECONDS;
-  const gpsStatus = classifyGpsStatus(ageMs, Math.min(env.GPS_STALE_SECONDS, offlineSec), offlineSec);
+  const freshness = classifyRiderFreshness(
+    ageMs,
+    env.GPS_STALE_SECONDS,
+    offlineSeconds ?? env.RIDER_OFFLINE_SECONDS,
+  );
   return {
-    isOnline: gpsStatus !== 'OFFLINE',
-    gpsStatus,
+    isOnline: freshness.isOnline,
+    isStale: freshness.isStale,
+    gpsStatus: freshness.gpsStatus,
     gpsQuality: classifyGpsQuality(accuracyM),
     ageMs,
     lat,
     lng,
     serverNowMs,
-    stationarySeconds: gpsStatus !== 'OFFLINE' ? stationarySeconds : null,
+    stationarySeconds: freshness.isOnline ? stationarySeconds : null,
     accuracyM,
     speedMps,
   };

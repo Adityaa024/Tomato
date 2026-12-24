@@ -1,0 +1,110 @@
+{
+  "timestamp": "2026-12-24T07:25:17.600Z",
+  "passed": 9,
+  "total": 9,
+  "overflowMatrix": [
+    {
+      "role": "customer",
+      "viewport": "320x568",
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "role": "customer",
+      "viewport": "360x640",
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "role": "customer",
+      "viewport": "390x844",
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "role": "customer",
+      "viewport": "768x1024",
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "role": "customer",
+      "viewport": "1024x768",
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "role": "customer",
+      "viewport": "1440x900",
+      "overflowPx": 0,
+      "ok": true
+    },
+    {
+      "role": "customer",
+      "viewport": "1920x1080",
+      "overflowPx": 0,
+      "ok": true
+    }
+  ],
+  "checks": [
+    {
+      "name": "Login screen renders cleanly (no overflow)",
+      "pass": true,
+      "detail": {
+        "overflowPx": 0
+      }
+    },
+    {
+      "name": "Customer fits all 7 viewports (<=2px overflow)",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "Restaurant dashboard shows incoming paid order",
+      "pass": true,
+      "detail": {}
+    },
+    {
+      "name": "Rider fits narrow 320x568 viewport",
+      "pass": true,
+      "detail": {
+        "overflowPx": 0
+      }
+    },
+    {
+      "name": "Admin Incidents fits 1440x900",
+      "pass": true,
+      "detail": {
+        "overflowPx": -6
+      }
+    },
+    {
+      "name": "Admin fits 1920x1080 widescreen",
+      "pass": true,
+      "detail": {
+        "overflowPx": -6
+      }
+    },
+    {
+      "name": "Zero console errors",
+      "pass": true,
+      "detail": {
+        "consoleErrs": []
+      }
+    },
+    {
+      "name": "Zero page errors",
+      "pass": true,
+      "detail": {
+        "pageErrs": []
+      }
+    },
+    {
+      "name": "Zero unexpected HTTP >=400 errors",
+      "pass": true,
+      "detail": {
+        "httpErrs": []
+      }
+    }
+  ]
+}

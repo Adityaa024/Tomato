@@ -1,0 +1,170 @@
+{
+  "runId": "run_1798096654506_eb1e344f",
+  "idsManifest": "reports/sim-run_1798096654506_eb1e344f-ids.json",
+  "scenario": "eval",
+  "clockSource": {
+    "clientLatencies": "performance.now() (monotonic)",
+    "dbLatencies": "PostgreSQL offered_at - ready_at scoped to run orderIds"
+  },
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 20261232,
+    "target": "https://tomato-live.centralindia.cloudapp.azure.com"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.61,
+    "totalSimulationElapsedSec": 142.78,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 19.04,
+    "totalLocationPings": 2719
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 299,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 1,
+    "httpErrors": 4,
+    "expectedBusinessConflicts": 1,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 3,
+    "unclassifiedErrors": 0,
+    "totalRetries": 35,
+    "retriesSucceeded": 35,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 122
+  },
+  "latencyMs": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 118,
+      "p95": 1959,
+      "p99": 10216,
+      "max": 11833
+    },
+    "locationPing": {
+      "count": 2719,
+      "p50": 106,
+      "p95": 1855,
+      "p99": 9512,
+      "max": 18067
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 101,
+      "p95": 1563,
+      "p99": 4266,
+      "max": 11343
+    },
+    "readyHttp": {
+      "count": 299,
+      "p50": 102,
+      "p95": 471,
+      "p99": 1026,
+      "max": 1668
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 299,
+      "p50": 955,
+      "p95": 31055,
+      "p99": 60265,
+      "max": 61098
+    },
+    "offerAccept": {
+      "count": 300,
+      "p50": 106,
+      "p95": 369,
+      "p99": 1152,
+      "max": 1245
+    },
+    "readyToAssignment": {
+      "count": 299,
+      "p50": 1083,
+      "p95": 31160,
+      "p99": 60343,
+      "max": 61183
+    },
+    "fullDeliveryFromReady": {
+      "count": 299,
+      "p50": 9860,
+      "p95": 39959,
+      "p99": 69258,
+      "max": 69516
+    }
+  },
+  "errors": [
+    {
+      "timestamp": "2026-12-24T07:19:23.396Z",
+      "reqId": "sim-run_1798096654506_eb1e344f-12259",
+      "serverRequestId": "sim-run_1798096654506_eb1e344f-12259",
+      "method": "POST",
+      "path": "/api/riders/fa8b30c2-ea1d-45d2-bf21-e0328e218a61/offers/fa966647-9e00-4e2f-825f-af6619f6aaf2/accept",
+      "statusCode": 409,
+      "errorCode": "BATCH_INCOMPATIBLE",
+      "errorMessage": "Batch compatibility changed before acceptance; offer released and order re-dispatched",
+      "causeCode": null,
+      "causeMessage": null,
+      "classification": "EXPECTED_CONFLICT",
+      "attempts": 1,
+      "retried": false,
+      "eventuallySucceeded": false
+    },
+    {
+      "timestamp": "2026-12-24T07:19:42.593Z",
+      "reqId": "sim-run_1798096654506_eb1e344f-13414",
+      "serverRequestId": null,
+      "method": "POST",
+      "path": "/api/orders/a1d4fe6b-103c-4739-8d06-3ec4a356c9b0/status",
+      "statusCode": null,
+      "errorCode": null,
+      "errorMessage": "fetch failed",
+      "causeCode": "UND_ERR_CONNECT_TIMEOUT",
+      "causeMessage": "Connect Timeout Error (attempted addresses: 20.219.185.154:443, timeout: 10000ms)",
+      "classification": "NETWORK_ERROR",
+      "attempts": 1,
+      "retried": false,
+      "eventuallySucceeded": false
+    },
+    {
+      "timestamp": "2026-12-24T07:19:45.097Z",
+      "reqId": "sim-run_1798096654506_eb1e344f-13528",
+      "serverRequestId": null,
+      "method": "POST",
+      "path": "/api/orders/305e70f4-b2f4-4607-9c0e-71c6820a5ff6/status",
+      "statusCode": null,
+      "errorCode": null,
+      "errorMessage": "fetch failed",
+      "causeCode": "UND_ERR_CONNECT_TIMEOUT",
+      "causeMessage": "Connect Timeout Error (attempted addresses: 20.219.185.154:443, timeout: 10000ms)",
+      "classification": "NETWORK_ERROR",
+      "attempts": 1,
+      "retried": false,
+      "eventuallySucceeded": false
+    },
+    {
+      "timestamp": "2026-12-24T07:19:51.990Z",
+      "reqId": "sim-run_1798096654506_eb1e344f-13438",
+      "serverRequestId": null,
+      "method": "POST",
+      "path": "/api/riders/9f078466-6afc-455d-bc2f-e4f347e15950/offers/5503ae5b-363f-46e9-9299-4c4802d11e59/accept",
+      "statusCode": null,
+      "errorCode": null,
+      "errorMessage": "fetch failed",
+      "causeCode": "ECONNRESET",
+      "causeMessage": "read ECONNRESET",
+      "classification": "NETWORK_ERROR",
+      "attempts": 1,
+      "retried": false,
+      "eventuallySucceeded": false
+    }
+  ],
+  "invariants": null,
+  "timestamp": "2026-12-24T07:20:08.616Z"
+}

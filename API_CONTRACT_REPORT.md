@@ -1,19 +1,32 @@
-# Tomato Live — API Contract Report
+# Tomato Live — API Contract & Security Audit Report (Phase 11)
 
-Evaluated exclusively via public HTTPS (`https://tomato-live.centralindia.cloudapp.azure.com`) using both `zero_trust_api_audit.mjs` (`43/43 PASSED`) and standalone zero-import [`scripts/external-eval.mjs`](scripts/external-eval.mjs) (`24/24 PASSED`).
+**Target:** `https://tomato-live.centralindia.cloudapp.azure.com` (`99c8548`)  
+**OpenAPI Spec:** `OpenAPI 3.1.0`, **`53` paths** at `/openapi.json` & `/docs/json`, Swagger UI at `/docs` (`200 text/html`)
 
-| Contract Item | Expected | Live Observed Result | Status |
-| --- | --- | --- | --- |
-| `GET /docs` | Swagger UI | `200`, interactive Swagger UI | Pass |
-| `GET /openapi.json` | OpenAPI 3.x spec | `200`, OpenAPI `3.1.0`, `30` paths, aligned `System` tag on `/metrics` (`metricsTagBad: false`) | Pass |
-| `POST /api/eval/actors` | `{riders, restaurants, customers, near, rider_capacity}` → `{riders:[{id,token,capacity}], restaurants:[{id,token}], customers:[{id,token}]}` | Exact shape for `3/2/3` and `100/10/300` (`216 ms`) | Pass |
-| `GET /api/riders/:id/offers` | `{offers:[{offer_id, order_id}]}` | Exact shape (+ `expires_at`, `distance_km`, `round`, `attempt`); cross-rider `403` | Pass |
-| `POST /api/orders` | Requires `Idempotency-Key`; returns `{id, status, total}` | Missing key `400`; `8×` concurrent same key → 1 order; conflict `409`; cross-customer isolated; cross-city `422` | Pass |
-| `GET /api/orders/:id` | Returns `{id, status, total}` | Exact fields; cross-customer `403`; malformed UUID `422` | Pass |
-| `POST /api/orders/:id/status` | Legal transitions only | Unpaid `ACCEPTED` `409 PAYMENT_REQUIRED`; illegal jumps `409`; cancel post-pickup `409`; `READY` async (`164 ms`, no inline rider) | Pass |
-| `POST /api/riders/:id/location` | Validates coords & updates GEO | `lat=95` & `lat=89` rejected `422`; cross-rider `403`; admin unknown UUID `404` | Pass |
-| `POST /api/riders/:id/offers/:offerId/accept` | Atomic accept, rejects expired/cross-rider | `6×` concurrent accept → `1 × 200 / 5 × 409`; cross-rider `403` | Pass |
-| `GET /api/orders/:id/track` | SSE stream | `snapshot`, `location`, `eta`, `status`, `done`; batch privacy redacted for customer; **`50/50` concurrent streams ok** | Pass |
-| `POST /api/payments/webhook` | Raw HMAC `X-Signature: t=...,v1=...` (`whsec_aiopen_r2_test`) | `6/6` negative sig vectors `401`; underpay `422`; **replay of underpay stays `422`** (`0f8699b`); `5×` dup `200`; conflict `409`; cancel+pay → `REFUND_PENDING` | Pass |
-| `POST /api/support/ask` | Grounded tool-calling AI | `8/9` live Gemini (`gemini-3.5-flash-lite`) + `1/9` clean fallback; `9/9` non-empty `tool_calls`; `404`/`403` enforced | Pass |
-| Error format | Consistent envelope | `{ error: { code, message, request_id, details? } }` across auth, validation, `429`, conflict, and not-found | Pass |
+## Mandatory Contract Checks
+
+| Endpoint | Verified Behavior | Status |
+| --- | --- | --- |
+| `POST /api/eval/actors` | Accepts `{"riders":n,"restaurants":n,"customers":n,"near":{"lat","lng"},"rider_capacity":2}`, returns exact `riders[{id,token,capacity}]`, `restaurants[{id,token}]`, `customers[{id,token}]`. `ENABLE_EVAL_HOOKS=true` verified live. | **PASS** |
+| `POST /api/orders` | Idempotent via `Idempotency-Key` (per-customer scoped). Returns `id`, `status`, `total`. `6×` concurrent same key → `1` order. Conflicting payload → `409 IDEMPOTENCY_KEY_CONFLICT`. | **PASS** |
+| `GET /api/orders/:id` | Returns `id`, `status`, `total`, `payment_status`, `dispatch_status`, `batch_id`. Cross-customer → `403`. | **PASS** |
+| `POST /api/orders/:id/status` | Enforces full state machine + role rules. Unpaid `ACCEPTED` → `409 PAYMENT_REQUIRED`. `READY` returns async (`76 ms`, no inline rider). Post-`PICKED_UP` cancel → `409`. Repeat `READY`/`DELIVERED`/`CANCELLED` → `409`. | **PASS** |
+| `POST /api/riders/:id/location` | Longitude-first Valkey Lua GEO. Invalid coords `(95, 190)` → `422`. | **PASS** |
+| `GET /api/riders/:id/offers` | Returns `{"offers":[{"offer_id","order_id",...}]}`. Cross-rider → `403`. | **PASS** |
+| `POST /api/riders/:id/offers/:offerId/accept` | Row-locked transactional accept. `5×` concurrent accept → `[200, 409, 409, 409, 409]`. Late accept past `30s` → `409`. | **PASS** |
+| `GET /api/orders/:id/track` | Unbuffered SSE stream. Unauth → `401`, cross-customer → `403`, **`50/50`** concurrent snapshots delivered (`p50: 575 ms`). | **PASS** |
+| `POST /api/payments/webhook` | Raw-body HMAC-SHA256 (`X-Signature: t=<unix>,v1=<hex>`). Missing/forged/whitespace-modified/stale/invalid-ts → `401`; underpayment & replay → `422`; nonexistent order → `404`; `5×` concurrent dup → `1` fresh / `4` dup; post-cancel → `REFUND_PENDING`. | **PASS** |
+| `POST /api/support/ask` | Grounded Gemini tool calling (`11/11` passed live, `gemini=11, fallback=0`). Cross-customer → `403`, invented order ID → `404`. | **PASS** |
+
+## Security Probes Summary
+
+| Probe | Result | Status |
+| --- | --- | --- |
+| Missing / malformed / tampered JWT (`role: admin`) | `401` consistent error envelope (`MISSING_TOKEN` etc.) | **PASS** |
+| Public `admin` registration | Blocked (`422`) | **PASS** |
+| Cross-customer order/SSE/incident/AI, cross-restaurant mutation, cross-rider offers, customer admin analytics | All **`403`** | **PASS** |
+| SQLi in order ID & admin analytics search | `422` / safely parameterized `200` (zero `password_hash` leak) | **PASS** |
+| XSS payload in incident description | Stored as plain text, JSON content-type, React escaped | **PASS** |
+| CSV export formula neutralization | Authorized `200 text/csv`, `=+-@\t\r` prefixed `'` | **PASS** |
+| Oversized 2 MB request body | Rejected **`413`** | **PASS** |
+| Rate-limit headers | `x-ratelimit-limit: 600` (`remaining: 596`) | **PASS** |

@@ -1,24 +1,20 @@
-# Tomato Live — Realtime Tracking & ETA Report
+# Tomato Live — Realtime Tracking & ETA Report (Phase 11)
 
-## Architecture
-- **Protocol:** Authenticated Server-Sent Events (`GET /api/orders/:id/track`) using `Authorization: Bearer <jwt>` or single-use Valkey `GETDEL` ticket (`POST /api/orders/:id/track-ticket`).
-- **Reverse Proxy:** Caddy (`deploy/azure/Caddyfile`) configured with `flush_interval -1` and unlimited streaming timeouts so frames arrive unbuffered over HTTPS.
-- **Pub/Sub & Snapshot Recovery:** `src/modules/tracking/sseHub.ts` subscribes to Valkey channels, buffers events during initial snapshot read, triggers snapshot resync *after* `sub.subscribe()` resolves on reconnect (`5c84b96`), and closes cleanly on JWT `exp` (`auth_expired`).
-- **Frontend Reconnect Fix (`5c84b96`):** `frontend/src/lib/sse.ts` resets `lastSeenId` per connection and never skips `event === 'snapshot'`, fixing the dropped `id: 1` snapshot bug on reconnect.
-- **Batch Privacy Protection (`5c84b96`):** `buildTrackingSnapshot(orderId, viewerRole)` strips other customers' `order_id` and dropoff coordinates for `customer`/`restaurant` viewers, exposing only `other_stops_ahead`. Riders/admins still see all stops.
-- **Dynamic Multi-Stop ETA (`5c84b96`):** `calculateEta()` chains road legs (`haversineKm * ETA_ROAD_FACTOR`) and service buffers through active batch stops ahead of the target dropoff.
+**Target:** `https://tomato-live.centralindia.cloudapp.azure.com` (`99c8548`)
 
-## Live Verification Evidence
-- **Lifecycle Event Sequence (Public HTTPS):** `["snapshot","location","eta","status","location","eta","status","done"]` — ETA updated dynamically **`652 s → 163 s`** as rider moved.
-- **Batched Privacy Probe (Nagpur):** Customer B received `leakedOrderA=false`, `ownStops=2`, `other_stops_ahead=2`; Rider received all `4` stops.
-- **High-Concurrency SSE Fan-Out (`scripts/external-eval.mjs --sse-count=50`):**
-  - **`50 / 50`** simultaneous customer SSE subscriptions succeeded over live Azure HTTPS.
-  - Snapshot delivery latency: **`p50: 872 ms` · `p95: 949 ms` · `max: 971 ms`**.
-  - **100% order-specific isolation** (`data.order_id === expectedOrderId` for every stream).
-- **Load Benchmark Streams:** `10/10` streams (`124` events in `100r/300o`, `122` events in `G2`).
-- **Reliability Tests (`tests/integration/phase5-reliability.test.ts`):** Valkey Pub/Sub hard disconnect + reconnect snapshot resync, mid-stream JWT expiration emitting `auth_expired`, and dual-subscriber isolation all pass locally.
-- **Admin Stream Reconnect:** Headless Chrome offline/online toggle (`3 s` drop) recovered `Live Updates` automatically.
+## Live SSE Concurrency Test
 
-## Known Limits
-- Highest tested concurrent SSE fan-out on Azure VM: **`50`** simultaneous streams (do not claim higher without re-testing).
-- ETA uses Haversine × road factor (`1.25`) at `20 km/h` rather than live traffic routing.
+| Test | Result | Latency | Status |
+| --- | --- | --- | --- |
+| **50 concurrent SSE customer tracking streams** | **`50/50` received live snapshot** (`0` failures) | `p50: 575 ms`, `p95: 650 ms`, `max: 679 ms` | **PASS** |
+| Unauthenticated SSE stream | Rejected `401` | — | **PASS** |
+| Cross-customer SSE stream | Rejected `403` | — | **PASS** |
+| Batched order peer privacy | Customer SSE redacts other customer's order ID & dropoff GPS (`other_stops_ahead` count only) | — | **PASS** |
+| External evaluator `20×` concurrent SSE | `20/20 ok` | `p50: 372 ms`, `p95: 412 ms`, `max: 412 ms` | **PASS** |
+| Simulator sample SSE during `300`-order burst (Run #3) | `10/10` connected, `126` events received | — | **PASS** |
+
+## ETA Model & Documented Limitations
+
+- **Formula (`src/modules/tracking/eta.ts`):** Haversine distance × `ETA_ROAD_FACTOR` (`1.25`) ÷ `ETA_SPEED_KMH` (`20 km/h`) + pickup (`180s`) and dropoff (`60s`) buffers.
+- **Batched deliveries:** Chains intermediate active route stops ahead of target dropoff so ETA accounts for multi-stop travel.
+- **Limitations:** No external live traffic/turn-by-turn routing API; `/api/notifications/stream` currently uses Caddy's default `60s` read/write timeout (`BUG-027`, whereas `/api/orders/*/track` and `/api/admin/ops/stream` explicitly set `read_timeout 0 / write_timeout 0`).

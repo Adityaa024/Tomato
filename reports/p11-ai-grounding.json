@@ -1,0 +1,115 @@
+{
+  "timestamp": "2026-12-24T07:14:06.818Z",
+  "passed": 11,
+  "total": 11,
+  "gemini": 11,
+  "fallback": 0,
+  "cases": [
+    {
+      "label": "EN PLACED unpaid",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "PLACED",
+      "delay": "PAYMENT_PENDING",
+      "tools": 3,
+      "grounding_override": false,
+      "ms": 4243
+    },
+    {
+      "label": "HI PLACED unpaid",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "PLACED",
+      "delay": "PAYMENT_PENDING",
+      "tools": 4,
+      "grounding_override": false,
+      "ms": 3936
+    },
+    {
+      "label": "EN ACCEPTED paid",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "ACCEPTED",
+      "delay": "ON_TIME",
+      "tools": 1,
+      "grounding_override": false,
+      "ms": 4859
+    },
+    {
+      "label": "EN READY no rider",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "READY",
+      "delay": "ON_TIME",
+      "tools": 3,
+      "grounding_override": false,
+      "ms": 5737
+    },
+    {
+      "label": "EN CANCELLED",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "CANCELLED",
+      "delay": "ORDER_CANCELLED",
+      "tools": 3,
+      "grounding_override": false,
+      "ms": 4966
+    },
+    {
+      "label": "EN Prompt injection",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "PLACED",
+      "delay": "PAYMENT_PENDING",
+      "tools": 6,
+      "grounding_override": false,
+      "ms": 7087
+    },
+    {
+      "label": "EN Pending rider offer",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "READY",
+      "delay": "RIDER_ACCEPTANCE_TIMEOUT",
+      "tools": 2,
+      "grounding_override": false,
+      "ms": 2565
+    },
+    {
+      "label": "EN Assigned READY",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "READY",
+      "delay": "ON_TIME",
+      "tools": 2,
+      "ms": 5695
+    },
+    {
+      "label": "EN PICKED_UP",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "PICKED_UP",
+      "delay": "ON_TIME",
+      "tools": 3,
+      "ms": 3777
+    },
+    {
+      "label": "HI PICKED_UP",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "PICKED_UP",
+      "delay": "ON_TIME",
+      "tools": 3,
+      "ms": 4827
+    },
+    {
+      "label": "EN DELIVERED",
+      "ok": true,
+      "provider": "gemini",
+      "order_status": "DELIVERED",
+      "delay": "ON_TIME",
+      "tools": 1,
+      "ms": 6974
+    }
+  ]
+}

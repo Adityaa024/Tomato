@@ -1,44 +1,45 @@
-# Tomato Live — Deployment Verification (`Microsoft Azure`)
+# Tomato Live — Deployment & Resilience Verification (Phase 11)
 
-Verified live at `2026-12-23T16:35Z` against `https://tomato-live.centralindia.cloudapp.azure.com`.
+**Verified At:** `2026-12-24` against commit **`99c8548`**
 
-## Infrastructure & Hosting
-| Component | Specification | Status |
+## Endpoints & Availability
+
+| Endpoint | Status | Evidence |
 | --- | --- | --- |
-| Cloud / Region | Microsoft Azure, `Central India` (`tomato-live-rg`) | Active |
-| VM | `tomato-live` (`Standard_D2s_v5`, 2 vCPUs, 8 GiB RAM, 30 GiB Standard SSD, Ubuntu 24.04 LTS) | Active |
-| Billing Protection | `FreeTrial_2014-09-01`, `spendingLimit: "On"` | Active |
-| Static Public IP / DNS | `tomato-live.centralindia.cloudapp.azure.com` | Active |
-| Exposed Host Ports | TCP `22` (deployer IP allowlisted in NSG), TCP `80` (`308 → HTTPS`), TCP `443` (HTTPS) | Verified (`ss -tlnp`) |
-| Internal-only Services | `postgres:17-alpine` (`5432`), `valkey/valkey:8-alpine` (`6379`), `api:3000` | Verified not publicly exposed |
+| Primary App & API (`https://tomato-live.centralindia.cloudapp.azure.com`) | **Healthy** | Same-origin Caddy TLS + static bundle `index-lkDVCezf.js` |
+| HTTP → HTTPS Redirect (`http://tomato-live.centralindia.cloudapp.azure.com/health`) | **308 Permanent Redirect** | Redirects to `https://tomato-live.centralindia.cloudapp.azure.com/health` |
+| `/health` | **200 OK** | `{"status":"ok","service":"tomato-live","uptime_seconds":3257}` |
+| `/ready` | **200 OK** | `{"status":"ready","checks":{"postgres":true,"valkey":true,"worker":true}}` |
+| `/docs` | **200 OK** | Swagger UI (`text/html`) |
+| `/openapi.json` & `/docs/json` | **200 OK** | `OpenAPI 3.1.0`, `53` paths (`56,750` bytes) |
+| Render Fallback (`https://tomato-live-ic3o.onrender.com/health`) | **200 OK** | Fallback live & preserved untouched |
 
-## Running Containers & Commits
-- GitHub `origin/main` backend commit: **`5c84b96`** (`433d1a5` changed only `frontend/src/components/auth/AuthGate.tsx`)
-- VM `/opt/tomato` git HEAD: **`5c84b96`** (fast-forwarded cleanly)
-- Frontend static bundle served by Caddy: **`/opt/tomato/frontend-dist/assets/index-DC5bpOTv.js`** (built with `VITE_API_BASE_URL=` empty for same-origin; verified `HAS_RENDER=False`, `HAS_LOCALHOST=False`)
-- Containers:
-  - `tomato-caddy` (`caddy:2-alpine`) — Up, Let's Encrypt TLS, `flush_interval -1` unbuffered SSE, HTTP `308 → HTTPS`
-  - `tomato-api` (`tomato-api`, `RUN_WORKER_IN_API=false`, `CHECK_WORKER_HEALTH=true`) — Up (`healthy`), `~67 MiB` RAM
-  - `tomato-worker` (`tomato-worker`, single `pg-boss` worker) — Up, `~43 MiB` RAM
-  - `tomato-postgres` (`postgres:17-alpine`, persistent `tomato_pgdata`) — Up (`healthy`), `~141 MiB` RAM
-  - `tomato-valkey` (`valkey/valkey:8-alpine`) — Up (`healthy`), `~18 MiB` RAM
-- Disk usage: `6.1G / 29G` (`22%`)
+## TLS, Network Security & Containers
 
-## Required Deployment Environment Flags (Keys Only — Zero Values Logged)
-`CORS_ORIGINS`, `ENABLE_EVAL_HOOKS=true`, `GEMINI_API_KEY` (set, redacted), `GEMINI_MODEL=gemini-3.5-flash-lite`, `JWT_SECRET` (set, redacted), `METRICS_TOKEN` (set, redacted — `/metrics` returns `401` unauthenticated), `PAYMENT_WEBHOOK_SECRET` (set to `whsec_aiopen_r2_test` for eval deployment), `POSTGRES_DB`, `POSTGRES_PASSWORD`, `POSTGRES_USER`.
+- **TLS Certificate:** Valid Let's Encrypt (`YE2`), `CN=tomato-live.centralindia.cloudapp.azure.com`, valid **`Dec 23 2026 – Mar 23 2027 GMT`**.
+- **Azure NSG (`tomato-live-nsg`):**
+  - TCP `22` (`AllowSSHFromMe`): restricted to single admin IP (`152.58.187.255/32`)
+  - TCP `80` (`AllowHTTP`): Internet (HTTP→HTTPS redirect / ACME)
+  - TCP `443` (`AllowHTTPS`): Internet
+- **UFW Firewall:** Active (`22`, `80`, `443` only).
+- **Unexposed Internal Ports:** PostgreSQL `5432`, Valkey `6379`, and API `3000` are **not** published on `0.0.0.0` (internal Docker network only).
+- **Containers & Hardening:**
+  - `tomato-api`: `Up`, `healthy`, `restart=unless-stopped`, **non-root `user=node`**, `~61 MiB` RAM
+  - `tomato-worker`: `Up`, `restart=unless-stopped`, **non-root `user=node`**, `~66 MiB` RAM
+  - `tomato-postgres`: `Up`, `healthy`, `restart=unless-stopped`, `~165 MiB` RAM, **`5` Drizzle migrations**, **`50` public indexes**
+  - `tomato-valkey`: `Up`, `healthy`, `restart=unless-stopped`, `PONG`, `1.67M` used, `maxmemory_policy: volatile-lru`
+  - `tomato-caddy`: `Up`, `restart=unless-stopped`, `~20 MiB` RAM
+- **Host Headroom:** `29G` disk (`6.6G` used, **`22G` free / `24%`**), `7.7 GiB` RAM (`1.1 GiB` used, **`6.6 GiB` available**), `0B` swap used.
+- **SSE Proxy Configuration (`deploy/azure/Caddyfile`):**
+  - `/api/orders/*/track` & `/api/admin/ops/stream`: `flush_interval -1`, `read_timeout 0`, `write_timeout 0`.
+  - `/api/notifications/stream`: inherits `@backend` (`flush_interval -1`, `read_timeout 60s`, `write_timeout 60s`) — logged as `BUG-027` in `BUG_REGISTER.md`.
 
-## Public Endpoint Checks
-- `GET http://tomato-live.centralindia.cloudapp.azure.com/health` → `308 Permanent Redirect` → HTTPS
-- `GET /health` → `200` `{"status":"ok","service":"tomato-live",...}`
-- `GET /ready` → `200` `{"status":"ready","checks":{"postgres":true,"valkey":true,"worker":true}}`
-- `GET /docs` → `200` (Swagger UI)
-- `GET /openapi.json` → `200` (`OpenAPI 3.1.0`, `30` paths)
-- `GET /metrics` (no token) → `401` (`INVALID_METRICS_TOKEN`)
-- Temporary QA admin accounts in PostgreSQL: **`0`** (`DELETE 1` verified previously)
+## Secret & Supply-Chain Audit
 
-## GitHub Repository Compliance
-- URL: `https://github.com/Adityaa024/Tomato`
-- Visibility: **`public`** (`private: false`)
-- Created: **`2026-12-21T15:38:30Z`** (post-unlock)
-- Default branch: `main` (`433d1a5`)
-- License: MIT (`LICENSE`)
+- **Git History Secret Scan (`AIza...`, `sk-...`, `ghp_...`, `PRIVATE KEY-----`):** **`CLEAN`** across all commits.
+- **Tracked `.env` Files:** Only `.env.example`, `frontend/.env.example`, and `frontend/.env.production` (empty `VITE_API_BASE_URL=`). Zero real `.env` files committed.
+- **Live Frontend JS Bundle (`index-lkDVCezf.js`):** Confirmed **zero** occurrences of `whsec_aiopen_r2_test`, `AIza`, `GEMINI_API_KEY`, `JWT_SECRET`, or `METRICS_TOKEN`.
+- **Public Evaluation Secret Note:** `src/config/env.ts` line 41 defaults `PAYMENT_WEBHOOK_SECRET` to `whsec_aiopen_r2_test` (required public test secret per `PROBLEM_STATEMENT.md`); `.env.azure` sets it explicitly and non-evaluation deployments should override it.
+- **Reference Repos & Local Paths Check:** `CLEAN` across `src/`, `frontend/src/`, `README.md`, and `*.md`.
+- **Azure Subscription:** `Azure subscription 1` (`Enabled`, promotional credit VM — zero Pay-As-You-Go upgrade or paid extras provisioned).
+- **Resilience:** No destructive VM reboot was performed during final evaluation. Worker recovery relies on durable `pg-boss` jobs, `restart=unless-stopped`, `RESTART_RECOVERY` session cleanup, and the `15s` reconciler.

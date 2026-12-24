@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod/v4';
-import { authenticateRequest } from './guard.js';
+import { requireRoles } from './guard.js';
 import {
   authTokenResponseSchema,
   authUserResponseSchema,
@@ -53,7 +53,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/api/auth/me',
     {
-      preHandler: authenticateRequest,
+      preHandler: requireRoles('customer', 'restaurant', 'rider', 'admin', 'demo_admin'),
       schema: {
         tags: ['Auth'],
         summary: 'Inspect the authenticated actor profile',
@@ -65,6 +65,15 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const claims = req.auth!;
+      if (claims.role === 'demo_admin') {
+        return {
+          id: claims.actorId,
+          role: 'demo_admin' as const,
+          email: null,
+          name: 'Admin Demo Viewer',
+          read_only: true,
+        };
+      }
       const db = getDb();
       const [user] = await db
         .select({

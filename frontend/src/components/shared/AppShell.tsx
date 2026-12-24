@@ -214,7 +214,7 @@ export function AppShell({
               </div>
             )}
 
-            <NotificationBell />
+            {user.role !== 'demo_admin' && <NotificationBell />}
             {headerRight}
 
             <button

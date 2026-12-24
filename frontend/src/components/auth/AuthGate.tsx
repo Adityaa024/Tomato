@@ -43,6 +43,7 @@ export function AuthGate({
   const [restaurantName, setRestaurantName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [startingDemo, setStartingDemo] = useState(false);
+  const [startingAdminDemo, setStartingAdminDemo] = useState(false);
   const [error, setError] = useState<string | null>(expiredMessage ?? null);
   const [serviceReady, setServiceReady] = useState<'checking' | 'online' | 'starting'>('checking');
 
@@ -156,6 +157,23 @@ export function AuthGate({
     }
   }
 
+  async function handleExploreAdminDemo() {
+    setError(null);
+    setStartingAdminDemo(true);
+    try {
+      const res = await api.startDemoAdmin();
+      onAuthenticated(res.token, res.user);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? friendlyErrorMessage(err.code, err.message)
+          : 'Admin Demo is temporarily unavailable. Please try again shortly.',
+      );
+    } finally {
+      setStartingAdminDemo(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[var(--bg-app)] flex flex-col">
       {/* Minimal Header */}
@@ -195,27 +213,46 @@ export function AuthGate({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              size="default"
-              className="h-11 px-6 text-sm font-semibold rounded-xl"
-              disabled={startingDemo}
-              onClick={() => void handleStartDemo()}
-            >
-              {startingDemo ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Setting up demo…
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4 fill-current" /> Start Demo
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </Button>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              No signup required · Switch freely between Customer, Kitchen &amp; Riders
-            </span>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                size="default"
+                className="h-11 px-6 text-sm font-semibold rounded-xl"
+                disabled={startingDemo || startingAdminDemo}
+                onClick={() => void handleStartDemo()}
+              >
+                {startingDemo ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Setting up demo…
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 fill-current" /> Start Demo
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+              <Button
+                size="default"
+                variant="outline"
+                className="h-11 px-5 text-sm font-semibold rounded-xl"
+                disabled={startingDemo || startingAdminDemo}
+                onClick={() => void handleExploreAdminDemo()}
+              >
+                {startingAdminDemo ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Opening preview…
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4 text-[#E23744]" /> Explore Admin Demo
+                  </>
+                )}
+              </Button>
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              No signup required · Switch Customer/Kitchen/Riders or preview live read-only operations (15-min session, no PII)
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">

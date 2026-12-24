@@ -4,11 +4,14 @@ import { getEnv } from '../../config/env.js';
 import type { UserRole } from '../../db/schema.js';
 import { Errors } from '../../infra/errors.js';
 
+export type TokenRole = UserRole | 'demo_admin';
+
 export interface AuthClaims {
   actorId: string;
-  role: UserRole;
+  role: TokenRole;
   riderId?: string;
   restaurantIds?: string[];
+  demoReadOnly?: boolean;
   exp?: number;
 }
 
@@ -25,6 +28,7 @@ export async function signAccessToken(
     role: claims.role,
     ...(claims.riderId ? { rider_id: claims.riderId } : {}),
     ...(claims.restaurantIds ? { restaurant_ids: claims.restaurantIds } : {}),
+    ...(claims.demoReadOnly ? { demo_readonly: true } : {}),
   };
 
   return new SignJWT(payload)
@@ -38,7 +42,25 @@ export async function signAccessToken(
     .sign(getSecretKey());
 }
 
-const VALID_ROLES = new Set<UserRole>(['customer', 'restaurant', 'rider', 'admin']);
+/**
+ * Mints a short-lived (15m), strictly read-only demonstration token using
+ * distinct role 'demo_admin' so EVERY existing requireRoles('admin') route
+ * rejects it fail-closed with 403 FORBIDDEN_ROLE.
+ */
+export async function signDemoAdminToken(expiresIn = '15m'): Promise<{
+  token: string;
+  actorId: string;
+  expiresInSeconds: number;
+}> {
+  const actorId = randomUUID();
+  const token = await signAccessToken(
+    { actorId, role: 'demo_admin', demoReadOnly: true },
+    expiresIn,
+  );
+  return { token, actorId, expiresInSeconds: 900 };
+}
+
+const VALID_ROLES = new Set<TokenRole>(['customer', 'restaurant', 'rider', 'admin', 'demo_admin']);
 
 export async function verifyAccessToken(token: string): Promise<AuthClaims> {
   const env = getEnv();
@@ -54,7 +76,7 @@ export async function verifyAccessToken(token: string): Promise<AuthClaims> {
     if (typeof sub !== 'string' || sub.length === 0) {
       throw Errors.unauthorized('INVALID_TOKEN', 'Token subject is missing');
     }
-    if (typeof role !== 'string' || !VALID_ROLES.has(role as UserRole)) {
+    if (typeof role !== 'string' || !VALID_ROLES.has(role as TokenRole)) {
       throw Errors.unauthorized('INVALID_TOKEN', 'Token role is invalid');
     }
 
@@ -62,12 +84,14 @@ export async function verifyAccessToken(token: string): Promise<AuthClaims> {
     const restaurantIds = Array.isArray(payload.restaurant_ids)
       ? payload.restaurant_ids.filter((x): x is string => typeof x === 'string')
       : undefined;
+    const demoReadOnly = payload.demo_readonly === true || role === 'demo_admin';
 
     return {
       actorId: sub,
-      role: role as UserRole,
+      role: role as TokenRole,
       riderId,
       restaurantIds,
+      ...(demoReadOnly ? { demoReadOnly: true } : {}),
       ...(typeof payload.exp === 'number' ? { exp: payload.exp } : {}),
     };
   } catch (err) {

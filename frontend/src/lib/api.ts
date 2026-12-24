@@ -8,6 +8,11 @@ import type {
   AuthUser,
   DatePreset,
   DemandHeatmapResponse,
+  DemoAdminIncidentItem,
+  DemoAdminOrderItem,
+  DemoAdminRiderItem,
+  DemoAdminSessionResponse,
+  DemoAdminSnapshot,
   IncidentAnalysisResponse,
   IncidentDetailResponse,
   IncidentItem,
@@ -493,4 +498,35 @@ export const api = {
     apiRequest<{ ticket: string; expires_in_seconds: number }>('/api/notifications/ticket', {
       method: 'POST',
     }),
+
+  startDemoAdmin: () =>
+    apiRequest<DemoAdminSessionResponse>('/api/auth/demo-admin', {
+      method: 'POST',
+      auth: false,
+    }),
+
+  getDemoAdminSnapshot: (signal?: AbortSignal) =>
+    apiRequest<DemoAdminSnapshot>('/api/demo-admin/snapshot', { signal }),
+
+  getDemoAdminOrders: (limit = 100, signal?: AbortSignal) =>
+    apiRequest<{ read_only: boolean; orders: DemoAdminOrderItem[] }>(
+      `/api/demo-admin/orders?limit=${limit}`,
+      { signal },
+    ),
+
+  getDemoAdminRiders: (limit = 250, signal?: AbortSignal) =>
+    apiRequest<{ read_only: boolean; riders: DemoAdminRiderItem[] }>(
+      `/api/demo-admin/riders?limit=${limit}`,
+      { signal },
+    ),
+
+  getDemoAdminHeatmap: (signal?: AbortSignal) =>
+    apiRequest<DemandHeatmapResponse>('/api/demo-admin/demand/heatmap', { signal }),
+
+  getDemoAdminIncidents: (limit = 50, signal?: AbortSignal) =>
+    apiRequest<{
+      read_only: boolean;
+      summary: { open: number; critical: number; needs_attention: number; resolved: number };
+      incidents: DemoAdminIncidentItem[];
+    }>(`/api/demo-admin/incidents?limit=${limit}`, { signal }),
 };

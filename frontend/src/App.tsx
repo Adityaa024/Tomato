@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AuthGate } from '@/components/auth/AuthGate';
 import { AdminApp } from '@/components/roles/AdminApp';
+import { DemoAdminApp } from '@/components/roles/DemoAdminApp';
 import { CustomerApp } from '@/components/roles/CustomerApp';
 import { RestaurantApp } from '@/components/roles/RestaurantApp';
 import { RiderApp } from '@/components/roles/RiderApp';
@@ -140,6 +141,19 @@ export default function App() {
         onToggleTheme={toggleTheme}
         evalSandbox={evalSandbox}
         onSwitchEvalActor={(actor) => void handleSwitchEvalActor(actor)}
+        onAuthExpired={handleAuthExpired}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  if (user.role === 'demo_admin') {
+    return (
+      <DemoAdminApp
+        key={user.id}
+        user={user}
+        dark={dark}
+        onToggleTheme={toggleTheme}
         onAuthExpired={handleAuthExpired}
         onSignOut={handleSignOut}
       />

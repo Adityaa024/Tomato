@@ -428,6 +428,9 @@ export async function updateOrderStatus(params: {
       }
 
       // Check ownership first so wrong actors get 403 even if attempting an arbitrary transition
+      if (claims.role === 'demo_admin') {
+        throw Errors.forbidden('DEMO_READ_ONLY', 'Read-only demo sessions cannot modify orders');
+      }
       await assertCanMutateOrder(tx, claims, order, input.status);
 
       // Validate state machine transition, role permission, and payment gate

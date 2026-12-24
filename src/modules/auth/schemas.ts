@@ -22,9 +22,10 @@ export const loginRequestSchema = z.object({
 
 export const authUserResponseSchema = z.object({
   id: z.uuid(),
-  role: userRoleSchema,
+  role: z.enum(['customer', 'restaurant', 'rider', 'admin', 'demo_admin']),
   email: z.string().nullable(),
   name: z.string(),
+  read_only: z.boolean().optional(),
   rider_id: z.uuid().optional(),
   restaurant_ids: z.array(z.uuid()).optional(),
 });

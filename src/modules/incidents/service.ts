@@ -92,6 +92,9 @@ export async function createIncident(params: {
   severity?: IncidentSeverity;
 }) {
   const { claims, orderId, category, description } = params;
+  if (claims.role === 'demo_admin') {
+    throw Errors.forbidden('DEMO_READ_ONLY', 'Read-only demo sessions cannot create incidents');
+  }
   await authorizeTrackingOrder(claims, orderId);
 
   if (!isCategoryAllowedForRole(claims.role, category)) {

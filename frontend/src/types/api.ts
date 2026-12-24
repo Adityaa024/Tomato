@@ -21,15 +21,115 @@ export type DispatchStatus =
   | 'COMPLETED'
   | 'CANCELLED';
 
-export type UserRole = 'customer' | 'restaurant' | 'rider' | 'admin';
+export type UserRole = 'customer' | 'restaurant' | 'rider' | 'admin' | 'demo_admin';
 
 export interface AuthUser {
   id: string;
   role: UserRole;
   email: string | null;
   name: string;
+  read_only?: boolean;
   rider_id?: string;
   restaurant_ids?: string[];
+}
+
+export interface DemoAdminSessionResponse {
+  token: string;
+  expires_in_seconds: number;
+  read_only: boolean;
+  user: AuthUser;
+}
+
+export interface DemoAdminSnapshot {
+  read_only: boolean;
+  metrics: {
+    orders?: {
+      total?: number;
+      by_status?: Record<string, number>;
+      pending_offers?: number;
+    };
+    riders?: {
+      total?: number;
+      online?: number;
+    };
+    invariants?: {
+      double_assignments: number;
+      capacity_violations: number;
+      duplicate_pending_offers: number;
+      reserved_counter_drifts: number;
+      active_counter_drifts: number;
+    };
+  };
+  surge_zones: Array<{
+    zone_id: string;
+    waiting_orders: number;
+    online_riders: number;
+    free_capacity_slots: number;
+    demand_supply_ratio: number;
+    surge_multiplier: number;
+    computed_at: string;
+  }>;
+  active_batches: Array<{
+    id: string;
+    partner_ref: string;
+    state: string;
+    detour_ratio: number;
+    stop_count: number;
+    created_at: string;
+  }>;
+  restaurants: Array<{
+    id: string;
+    name: string;
+    lat: number;
+    lng: number;
+    zone_id: string;
+  }>;
+  timestamp: string;
+}
+
+export interface DemoAdminOrderItem {
+  id: string;
+  order_ref: string;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  dispatch_status: DispatchStatus;
+  total: number;
+  currency: string;
+  restaurant_name: string;
+  restaurant_coords: GeoPoint;
+  approx_dropoff: GeoPoint;
+  partner_ref: string | null;
+  batch_id: string | null;
+  surge_multiplier: number;
+  last_dispatch_reason: string | null;
+  placed_at: string;
+  updated_at: string;
+}
+
+export interface DemoAdminRiderItem {
+  id: string;
+  partner_ref: string;
+  capacity: number;
+  active_count: number;
+  reserved_count: number;
+  accepting_offers: boolean;
+  is_online: boolean;
+  gps_status: string;
+  age_seconds: number | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface DemoAdminIncidentItem {
+  id: string;
+  order_ref: string;
+  category: string;
+  severity: string;
+  state: string;
+  source: string;
+  observation_type: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface AuthTokenResponse {

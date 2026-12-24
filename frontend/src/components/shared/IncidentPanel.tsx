@@ -6,7 +6,7 @@ import { api, ApiError } from '@/lib/api';
 import { friendlyErrorMessage, friendlyOrderRef } from '@/lib/labels';
 import type { IncidentItem, UserRole } from '@/types/api';
 
-const CATEGORIES_BY_ROLE: Record<Exclude<UserRole, 'admin'>, Array<{ value: string; label: string }>> = {
+const CATEGORIES_BY_ROLE: Record<Exclude<UserRole, 'admin' | 'demo_admin'>, Array<{ value: string; label: string }>> = {
   customer: [
     { value: 'ORDER_DELAYED', label: 'Order delayed' },
     { value: 'RIDER_NOT_MOVING', label: 'Delivery partner not moving' },
@@ -43,7 +43,7 @@ export function IncidentReportModal({
   onClose,
 }: {
   orderId: string;
-  role: Exclude<UserRole, 'admin'>;
+  role: Exclude<UserRole, 'admin' | 'demo_admin'>;
   onClose: () => void;
 }) {
   const categories = CATEGORIES_BY_ROLE[role];

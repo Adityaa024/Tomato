@@ -9,6 +9,7 @@ import {
   type WakeNearbyPayload,
 } from '../../infra/queue.js';
 import { getRedis, RedisKeys } from '../../infra/redis.js';
+import { closeStaleRiderSessions } from '../locations/sessions.js';
 import { runReconcilePass } from './reconciler.js';
 import { dispatchOrder, expireOffer, wakeNearbyWaitingOrders } from './service.js';
 
@@ -31,6 +32,9 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
   }
 
   const boss = queue.getRawBoss();
+
+  // Recover sessions left open across VM/process restarts (closed at last_ping_at).
+  void closeStaleRiderSessions(env.RIDER_OFFLINE_SECONDS, 'RESTART_RECOVERY').catch(() => {});
 
   await boss.work<DispatchOrderPayload>(
     QUEUES.dispatchOrder,

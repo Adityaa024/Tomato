@@ -9,6 +9,7 @@ import { getRedis, publishJson, RedisChannels, RedisKeys } from '../../infra/red
 import type { AuthClaims } from '../auth/jwt.js';
 import { EVICT_IF_STALE_LUA, RECORD_PING_LUA } from './geoScripts.js';
 import type { RiderLocationBody, RiderLocationResponse } from './schemas.js';
+import { recordRiderSessionHeartbeat } from './sessions.js';
 
 export interface NearbyRiderCandidate {
   riderId: string;
@@ -157,20 +158,27 @@ export async function recordRiderLocation(params: {
     );
   }
 
-  // Throttled PostgreSQL fallback snapshot (max 1 write per 15s per rider).
+  // Throttled PostgreSQL fallback snapshot + session heartbeat (max 1 write per 15s per rider).
   void redis
     .set(RedisKeys.riderDbFlush(riderId), '1', 'EX', 15, 'NX')
     .then(async (acquired) => {
       if (acquired !== 'OK') return;
-      await getDb()
-        .update(riders)
-        .set({
-          lastLat: input.lat,
-          lastLng: input.lng,
-          lastSeenAt: new Date(nowMs),
-          isOnlineHint: true,
-        })
-        .where(eq(riders.id, riderId));
+      await Promise.all([
+        getDb()
+          .update(riders)
+          .set({
+            lastLat: input.lat,
+            lastLng: input.lng,
+            lastSeenAt: new Date(nowMs),
+            isOnlineHint: true,
+          })
+          .where(eq(riders.id, riderId)),
+        recordRiderSessionHeartbeat({
+          riderId,
+          pingTimeMs: nowMs,
+          offlineSeconds: env.RIDER_OFFLINE_SECONDS,
+        }),
+      ]);
     })
     .catch((err) => {
       logger.warn({ err, riderId }, 'Throttled rider DB snapshot write failed');
@@ -179,6 +187,14 @@ export async function recordRiderLocation(params: {
   // Event-driven wake-up when a previously offline rider comes online.
   const reconnected = !wasOnline;
   if (reconnected) {
+    // Always open/rotate durable session on reconnect even if 15s flush lock was held.
+    void recordRiderSessionHeartbeat({
+      riderId,
+      pingTimeMs: nowMs,
+      offlineSeconds: env.RIDER_OFFLINE_SECONDS,
+    }).catch((err) => {
+      logger.warn({ err, riderId }, 'Failed to record rider session on reconnect');
+    });
     const zoneId = `z_${input.lat.toFixed(2)}_${input.lng.toFixed(2)}`;
     void getDispatchQueue()
       .enqueueWakeNearby(

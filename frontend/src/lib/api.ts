@@ -3,8 +3,10 @@ import type {
   ActorOrder,
   AdminOrder,
   AdminRider,
+  AdminRiderAnalyticsResponse,
   AuthTokenResponse,
   AuthUser,
+  DatePreset,
   DemandHeatmapResponse,
   OpsSnapshot,
   OrderDispatchExplanation,
@@ -14,6 +16,7 @@ import type {
   RiderHistoryResponse,
   RiderHotspotsResponse,
   RiderOfferItem,
+  RiderPerformanceResponse,
   RiderSummary,
   SimStatus,
   SupportAskResponse,
@@ -223,18 +226,91 @@ export const api = {
 
   getRiderHistory: (
     riderId: string,
-    opts?: { filter?: 'all' | 'delivered' | 'batched' | 'cancelled'; search?: string; limit?: number },
+    opts?: {
+      filter?: 'all' | 'delivered' | 'batched' | 'cancelled' | 'reassigned';
+      search?: string;
+      page?: number;
+      limit?: number;
+      preset?: DatePreset;
+      from?: string;
+      to?: string;
+    },
     signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (opts?.filter) params.set('filter', opts.filter);
     if (opts?.search) params.set('search', opts.search);
+    if (opts?.page) params.set('page', String(opts.page));
     if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.preset) params.set('preset', opts.preset);
+    if (opts?.from) params.set('from', opts.from);
+    if (opts?.to) params.set('to', opts.to);
     const qs = params.toString();
     return apiRequest<RiderHistoryResponse>(
       `/api/riders/${riderId}/history${qs ? `?${qs}` : ''}`,
       { signal },
     );
+  },
+
+  getRiderPerformance: (
+    riderId: string,
+    opts?: { preset?: DatePreset; from?: string; to?: string; tz?: 'Asia/Kolkata' | 'UTC' },
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.preset) params.set('preset', opts.preset);
+    if (opts?.from) params.set('from', opts.from);
+    if (opts?.to) params.set('to', opts.to);
+    if (opts?.tz) params.set('tz', opts.tz);
+    const qs = params.toString();
+    return apiRequest<RiderPerformanceResponse>(
+      `/api/riders/${riderId}/performance${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+  },
+
+  getAdminRiderAnalytics: (
+    opts?: {
+      preset?: DatePreset;
+      from?: string;
+      to?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.preset) params.set('preset', opts.preset);
+    if (opts?.from) params.set('from', opts.from);
+    if (opts?.to) params.set('to', opts.to);
+    if (opts?.search) params.set('search', opts.search);
+    if (opts?.page) params.set('page', String(opts.page));
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return apiRequest<AdminRiderAnalyticsResponse>(
+      `/api/admin/riders/analytics${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+  },
+
+  downloadCsv: async (path: string, filename: string): Promise<void> => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, `HTTP_${res.status}`, `Export failed (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   getRiderOffers: (riderId: string, signal?: AbortSignal) =>

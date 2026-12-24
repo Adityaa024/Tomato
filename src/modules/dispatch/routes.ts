@@ -10,6 +10,12 @@ import { z } from 'zod/v4';
 import { REDIS_GEO_MAX_LAT, REDIS_GEO_MIN_LAT } from '../tracking/eta.js';
 import { getRiderHotspots } from './demand.js';
 import {
+  buildCsv,
+  getRiderHistoryPaginated,
+  getRiderPerformance,
+  MAX_CSV_EXPORT_ROWS,
+} from './analytics.js';
+import {
   acceptOfferResponseSchema,
   declineOfferResponseSchema,
   riderAvailabilityBodySchema,
@@ -17,11 +23,11 @@ import {
   riderOfferActionParamSchema,
   riderOffersParamSchema,
   riderOffersResponseSchema,
+  riderPerformanceQuerySchema,
 } from './schemas.js';
 import {
   acceptOffer,
   declineOffer,
-  getRiderHistory,
   listPendingOffersForRider,
   setRiderAvailability,
 } from './service.js';
@@ -176,25 +182,175 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.get(
+    '/api/riders/:id/performance',
+    {
+      preHandler: authenticateRequest,
+      schema: {
+        tags: ['Dispatch'],
+        summary: 'Backend-computed rider performance analytics with IST daily buckets',
+        security: [{ bearerAuth: [] }],
+        params: riderOffersParamSchema,
+        querystring: riderPerformanceQuerySchema,
+      },
+    },
+    async (req) => {
+      return getRiderPerformance({
+        claims: req.auth!,
+        riderId: req.params.id,
+        preset: req.query.preset,
+        from: req.query.from,
+        to: req.query.to,
+        tz: req.query.tz,
+      });
+    },
+  );
+
+  app.get(
+    '/api/riders/:id/performance/export.csv',
+    {
+      preHandler: authenticateRequest,
+      schema: {
+        tags: ['Dispatch'],
+        summary: 'Export rider performance analytics as formula-safe CSV',
+        security: [{ bearerAuth: [] }],
+        params: riderOffersParamSchema,
+        querystring: riderPerformanceQuerySchema,
+      },
+    },
+    async (req, reply) => {
+      const report = await getRiderPerformance({
+        claims: req.auth!,
+        riderId: req.params.id,
+        preset: req.query.preset,
+        from: req.query.from,
+        to: req.query.to,
+        tz: req.query.tz,
+      });
+      const csv = buildCsv(
+        [
+          'date',
+          'timezone',
+          'completed_deliveries',
+          'online_seconds',
+          'accepted_offers',
+          'declined_offers',
+          'expired_offers',
+          'avg_delivery_seconds',
+        ],
+        report.daily.map((d: {
+          date: string;
+          completed_deliveries: number;
+          online_seconds: number;
+          accepted_offers: number;
+          declined_offers: number;
+          expired_offers: number;
+          avg_delivery_seconds: number | null;
+        }) => [
+          d.date,
+          report.range.timezone,
+          d.completed_deliveries,
+          d.online_seconds,
+          d.accepted_offers,
+          d.declined_offers,
+          d.expired_offers,
+          d.avg_delivery_seconds ?? '',
+        ]),
+      );
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header(
+          'Content-Disposition',
+          `attachment; filename="rider-performance-${report.range.from}-to-${report.range.to}.csv"`,
+        )
+        .send(csv);
+    },
+  );
+
+  app.get(
     '/api/riders/:id/history',
     {
       preHandler: authenticateRequest,
       schema: {
         tags: ['Dispatch'],
-        summary: 'Fetch completed/cancelled delivery history and stats for authenticated rider',
+        summary: 'Fetch paginated delivery history and stats for authenticated rider',
         security: [{ bearerAuth: [] }],
         params: riderOffersParamSchema,
         querystring: riderHistoryQuerySchema,
       },
     },
     async (req) => {
-      return getRiderHistory({
+      return getRiderHistoryPaginated({
         claims: req.auth!,
         riderId: req.params.id,
         filter: req.query.filter,
         search: req.query.search,
+        page: req.query.page,
         limit: req.query.limit,
+        preset: req.query.preset,
+        from: req.query.from,
+        to: req.query.to,
+        tz: req.query.tz,
       });
+    },
+  );
+
+  app.get(
+    '/api/riders/:id/history/export.csv',
+    {
+      preHandler: authenticateRequest,
+      schema: {
+        tags: ['Dispatch'],
+        summary: 'Export rider delivery history as formula-safe CSV (bounded, no secrets/PII)',
+        security: [{ bearerAuth: [] }],
+        params: riderOffersParamSchema,
+        querystring: riderHistoryQuerySchema,
+      },
+    },
+    async (req, reply) => {
+      const report = await getRiderHistoryPaginated({
+        claims: req.auth!,
+        riderId: req.params.id,
+        filter: req.query.filter,
+        search: req.query.search,
+        page: 1,
+        limit: MAX_CSV_EXPORT_ROWS,
+        preset: req.query.preset ?? '30d',
+        from: req.query.from,
+        to: req.query.to,
+        tz: req.query.tz,
+      });
+      const csv = buildCsv(
+        [
+          'order_id',
+          'restaurant_name',
+          'status',
+          'assignment_state',
+          'reassigned',
+          'is_batched',
+          'assigned_at_utc',
+          'picked_up_at_utc',
+          'delivered_at_utc',
+          'duration_seconds',
+          'distance_km',
+        ],
+        report.items.map((it) => [
+          it.id,
+          it.restaurant_name,
+          it.status,
+          it.assignment_state,
+          it.reassigned,
+          it.is_batched,
+          it.assigned_at,
+          it.picked_up_at ?? '',
+          it.delivered_at ?? '',
+          it.duration_seconds ?? '',
+          it.distance_km,
+        ]),
+      );
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header('Content-Disposition', 'attachment; filename="rider-delivery-history.csv"')
+        .send(csv);
     },
   );
 

@@ -440,8 +440,89 @@ export interface RiderSummary {
   } | null;
 }
 
+export type DatePreset = 'today' | '7d' | '30d' | 'custom';
+
+export interface RiderPerformanceResponse {
+  rider_id: string;
+  range: {
+    preset: DatePreset;
+    from: string;
+    to: string;
+    timezone: string;
+    start_utc: string;
+    end_utc_exclusive: string;
+  };
+  metrics: {
+    completed_deliveries: number;
+    accepted_offers: number;
+    declined_offers: number;
+    expired_offers: number;
+    acceptance_rate_pct: number | null;
+    avg_pickup_seconds: number | null;
+    avg_delivery_seconds: number | null;
+    batched_deliveries: number;
+    batch_utilization_pct: number | null;
+    online_duration_seconds: number;
+    order_cancelled_count: number;
+    reassigned_count: number;
+  };
+  definitions: {
+    online_duration: string;
+    acceptance_rate: string;
+    avg_pickup_duration: string;
+    avg_delivery_duration: string;
+  };
+  daily: Array<{
+    date: string;
+    completed_deliveries: number;
+    online_seconds: number;
+    accepted_offers: number;
+    declined_offers: number;
+    expired_offers: number;
+    avg_delivery_seconds: number | null;
+  }>;
+  generated_at: string;
+}
+
+export interface AdminRiderAnalyticsItem {
+  rider_id: string;
+  name: string;
+  is_online: boolean;
+  gps_status: GpsStatus;
+  capacity: number;
+  active_count: number;
+  reserved_count: number;
+  completed_deliveries: number;
+  batched_deliveries: number;
+  batch_utilization_pct: number | null;
+  avg_delivery_seconds: number | null;
+  online_duration_seconds: number;
+  accepted_offers: number;
+  declined_offers: number;
+  expired_offers: number;
+  acceptance_rate_pct: number | null;
+  order_cancelled_count: number;
+  reassigned_count: number;
+}
+
+export interface AdminRiderAnalyticsResponse {
+  range: { from: string; to: string; timezone: string; preset: DatePreset };
+  disclaimer: string;
+  items: AdminRiderAnalyticsItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    total_pages: number;
+    has_more: boolean;
+  };
+}
+
 export interface RiderHistoryItem {
   id: string;
+  assignment_id?: string;
+  assignment_state?: string;
+  reassigned?: boolean;
   status: OrderStatus;
   restaurant_name: string;
   total: number;
@@ -450,18 +531,29 @@ export interface RiderHistoryItem {
   is_batched: boolean;
   distance_km: number;
   delivery_address: string | null;
+  assigned_at?: string | null;
   picked_up_at: string | null;
   delivered_at: string | null;
   cancelled_at: string | null;
+  ended_at?: string | null;
   duration_seconds: number | null;
 }
 
 export interface RiderHistoryResponse {
   items: RiderHistoryItem[];
+  pagination?: {
+    page: number;
+    limit: number;
+    total: number;
+    total_pages: number;
+    has_more: boolean;
+  };
+  range?: { from: string; to: string; timezone: string; preset: DatePreset } | null;
   stats: {
     completed_count: number;
     batched_count: number;
     cancelled_count: number;
+    reassigned_count?: number;
     avg_delivery_seconds: number | null;
   };
 }

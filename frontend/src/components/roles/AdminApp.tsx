@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
+  Download,
   ExternalLink,
   Layers,
   LayoutDashboard,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/shared/AppShell';
+import { formatDurationCompact } from '@/components/shared/AnalyticsCharts';
 import { DeliveryMap } from '@/components/shared/DeliveryMap';
 import { OrderAssistantPanel } from '@/components/shared/OrderAssistantPanel';
 import { Badge } from '@/components/ui/badge';
@@ -52,7 +54,9 @@ import { cn, estimateOrderEtaSeconds, formatCountdown, formatEta } from '@/lib/u
 import type { EvalSandboxActor, EvalSandboxSession } from '@/lib/auth';
 import type {
   AdminOrder,
+  AdminRiderAnalyticsResponse,
   AuthUser,
+  DatePreset,
   DemandHeatmapResponse,
   OrderDispatchExplanation,
   RecoveryEventItem,
@@ -119,6 +123,14 @@ export function AdminApp({
   const [explainOrderId, setExplainOrderId] = useState<string | null>(null);
   const [explainData, setExplainData] = useState<OrderDispatchExplanation | null>(null);
   const [explainLoading, setExplainLoading] = useState(false);
+  const [ridersView, setRidersView] = useState<'fleet' | 'analytics'>('fleet');
+  const [analyticsPreset, setAnalyticsPreset] = useState<DatePreset>('7d');
+  const [analyticsFrom, setAnalyticsFrom] = useState('');
+  const [analyticsTo, setAnalyticsTo] = useState('');
+  const [analyticsSearch, setAnalyticsSearch] = useState('');
+  const [analyticsPage, setAnalyticsPage] = useState(1);
+  const [analyticsData, setAnalyticsData] = useState<AdminRiderAnalyticsResponse | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -164,6 +176,35 @@ export function AdminApp({
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [loadPhase8Ops]);
+
+  const loadRiderAnalytics = useCallback(async () => {
+    if (analyticsPreset === 'custom' && (!analyticsFrom || !analyticsTo)) return;
+    setAnalyticsLoading(true);
+    try {
+      const res = await api.getAdminRiderAnalytics({
+        preset: analyticsPreset,
+        from: analyticsPreset === 'custom' ? analyticsFrom : undefined,
+        to: analyticsPreset === 'custom' ? analyticsTo : undefined,
+        search: analyticsSearch.trim() || undefined,
+        page: analyticsPage,
+        limit: 15,
+      });
+      setAnalyticsData(res);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not load rider analytics.',
+      });
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [analyticsPreset, analyticsFrom, analyticsTo, analyticsSearch, analyticsPage]);
+
+  useEffect(() => {
+    if (tab === 'riders' && ridersView === 'analytics') {
+      void loadRiderAnalytics();
+    }
+  }, [tab, ridersView, loadRiderAnalytics]);
 
   async function openDispatchExplanation(orderId: string) {
     setExplainOrderId(orderId);
@@ -998,9 +1039,191 @@ export function AdminApp({
         </div>
       )}
 
-      {/* TAB 4: RIDERS */}
+      {/* TAB 4: RIDERS (Live Fleet | Performance Analytics) */}
       {tab === 'riders' && (
         <div className="max-w-6xl mx-auto space-y-4">
+          <div className="surface-card p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setRidersView('fleet')}
+                className={cn(
+                  'px-3 py-1.5 rounded-md font-medium cursor-pointer',
+                  ridersView === 'fleet'
+                    ? 'bg-[var(--bg-surface)] text-gray-900 dark:text-white shadow-xs'
+                    : 'text-gray-500 hover:text-gray-800 dark:hover:text-white',
+                )}
+              >
+                Live Fleet
+              </button>
+              <button
+                type="button"
+                onClick={() => setRidersView('analytics')}
+                className={cn(
+                  'px-3 py-1.5 rounded-md font-medium cursor-pointer',
+                  ridersView === 'analytics'
+                    ? 'bg-[var(--bg-surface)] text-gray-900 dark:text-white shadow-xs'
+                    : 'text-gray-500 hover:text-gray-800 dark:hover:text-white',
+                )}
+              >
+                Analytics
+              </button>
+            </div>
+
+            {ridersView === 'analytics' && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  const params = new URLSearchParams({ preset: analyticsPreset, tz: 'Asia/Kolkata' });
+                  if (analyticsPreset === 'custom' && analyticsFrom && analyticsTo) {
+                    params.set('from', analyticsFrom);
+                    params.set('to', analyticsTo);
+                  }
+                  if (analyticsSearch.trim()) params.set('search', analyticsSearch.trim());
+                  void api
+                    .downloadCsv(
+                      `/api/admin/riders/analytics/export.csv?${params.toString()}`,
+                      'admin-rider-analytics.csv',
+                    )
+                    .catch(() => setNotice({ tone: 'err', text: 'CSV export failed.' }));
+                }}
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </Button>
+            )}
+          </div>
+
+          {ridersView === 'analytics' ? (
+            <div className="space-y-4">
+              <div className="surface-card p-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={analyticsSearch}
+                      onChange={(e) => {
+                        setAnalyticsSearch(e.target.value);
+                        setAnalyticsPage(1);
+                      }}
+                      placeholder="Search rider name or ID prefix…"
+                      className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'today', label: 'Today' },
+                        { id: '7d', label: '7d' },
+                        { id: '30d', label: '30d' },
+                        { id: 'custom', label: 'Custom' },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setAnalyticsPreset(p.id);
+                          setAnalyticsPage(1);
+                        }}
+                        className={cn(
+                          'rounded-full px-3 py-1 text-xs font-medium border cursor-pointer',
+                          analyticsPreset === p.id
+                            ? 'bg-[#FEF2F2] text-[#E23744] border-[#E23744]/30 dark:bg-red-500/15 dark:text-red-300'
+                            : 'bg-[var(--bg-surface)] text-gray-600 dark:text-gray-300 border-[var(--border-color)]',
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {analyticsPreset === 'custom' && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <input type="date" value={analyticsFrom} onChange={(e) => setAnalyticsFrom(e.target.value)} className="h-8 rounded-md border border-[var(--border-color)] bg-[var(--bg-surface)] px-2" />
+                    <span className="text-gray-400">to</span>
+                    <input type="date" value={analyticsTo} onChange={(e) => setAnalyticsTo(e.target.value)} className="h-8 rounded-md border border-[var(--border-color)] bg-[var(--bg-surface)] px-2" />
+                  </div>
+                )}
+                {analyticsData?.disclaimer && (
+                  <p className="text-[11px] text-gray-500">{analyticsData.disclaimer}</p>
+                )}
+              </div>
+
+              {analyticsLoading ? (
+                <div className="surface-card p-10 text-center text-sm text-gray-500">Loading rider analytics…</div>
+              ) : !analyticsData || analyticsData.items.length === 0 ? (
+                <div className="surface-card p-10 text-center text-sm text-gray-500">No riders matched your filter.</div>
+              ) : (
+                <div className="surface-card overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[820px]">
+                    <thead>
+                      <tr className="border-b border-[var(--border-color)] text-[11px] font-semibold uppercase tracking-wider text-gray-500 bg-[var(--bg-muted)]/60">
+                        <th className="px-4 py-3">Rider</th>
+                        <th className="px-4 py-3">Deliveries</th>
+                        <th className="px-4 py-3">Batch Util.</th>
+                        <th className="px-4 py-3">Avg Delivery</th>
+                        <th className="px-4 py-3">Online Time</th>
+                        <th className="px-4 py-3">Offers (A/D/E)</th>
+                        <th className="px-4 py-3">Accept Rate</th>
+                        <th className="px-4 py-3">Load</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-color)] text-xs font-tabular">
+                      {analyticsData.items.map((r) => (
+                        <tr key={r.rider_id} className="hover:bg-[var(--bg-muted)]/40">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-gray-900 dark:text-white">{friendlyDisplayName(r.name)}</div>
+                            <div className="text-[11px] text-gray-500 flex items-center gap-1.5">
+                              <span>{friendlyPartnerRef(r.rider_id)}</span>
+                              <Badge variant={r.gps_status === 'ONLINE' ? 'emerald' : r.gps_status === 'STALE' ? 'amber' : 'neutral'}>
+                                {r.gps_status}
+                              </Badge>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-gray-900 dark:text-white">{r.completed_deliveries}</td>
+                          <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                            {r.batch_utilization_pct !== null ? `${r.batched_deliveries} (${r.batch_utilization_pct}%)` : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                            {formatDurationCompact(r.avg_delivery_seconds)}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                            {formatDurationCompact(r.online_duration_seconds)}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                            {r.accepted_offers} / {r.declined_offers} / {r.expired_offers}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                            {r.acceptance_rate_pct !== null ? `${r.acceptance_rate_pct}%` : 'Not enough data'}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                            {r.active_count + r.reserved_count}/{r.capacity}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {analyticsData.pagination.total_pages > 1 && (
+                    <div className="px-4 py-3 border-t border-[var(--border-color)] flex items-center justify-between text-xs">
+                      <Button size="xs" variant="outline" disabled={analyticsData.pagination.page <= 1} onClick={() => setAnalyticsPage((p) => Math.max(1, p - 1))}>
+                        Previous
+                      </Button>
+                      <span className="text-gray-500 font-tabular">
+                        Page {analyticsData.pagination.page} of {analyticsData.pagination.total_pages} ({analyticsData.pagination.total} riders)
+                      </span>
+                      <Button size="xs" variant="outline" disabled={!analyticsData.pagination.has_more} onClick={() => setAnalyticsPage((p) => p + 1)}>
+                        Next
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           <div className="surface-card p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex-1 min-w-[220px]">
@@ -1108,6 +1331,8 @@ export function AdminApp({
                 );
               })}
             </div>
+          )}
+            </>
           )}
         </div>
       )}

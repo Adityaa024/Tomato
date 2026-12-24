@@ -41,10 +41,23 @@ export const riderAvailabilityBodySchema = z.object({
   accepting_offers: z.boolean(),
 });
 
+export const dateRangeQueryFields = {
+  preset: z.enum(['today', '7d', '30d', 'custom']).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  tz: z.enum(['Asia/Kolkata', 'UTC']).default('Asia/Kolkata'),
+};
+
 export const riderHistoryQuerySchema = z.object({
-  filter: z.enum(['all', 'delivered', 'batched', 'cancelled']).default('all'),
+  filter: z.enum(['all', 'delivered', 'batched', 'cancelled', 'reassigned']).default('all'),
   search: z.string().max(120).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  ...dateRangeQueryFields,
+});
+
+export const riderPerformanceQuerySchema = z.object({
+  ...dateRangeQueryFields,
 });
 
 export const acceptOfferResponseSchema = z.object({

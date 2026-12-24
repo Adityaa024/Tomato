@@ -5,6 +5,7 @@ import { getDb } from '../../infra/db.js';
 import { logger } from '../../infra/logger.js';
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { sweepStaleRiders } from '../locations/service.js';
+import { closeStaleRiderSessions } from '../locations/sessions.js';
 import { recoverOfflineAssignedOrders } from './recovery.js';
 import { refreshAllZoneSurges } from './surge.js';
 import { checkDispatchInvariants, expireOffer } from './service.js';
@@ -94,12 +95,13 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     }
   }
 
-  // 3. Sweep stale GEO members atomically via Valkey Lua
+  // 3. Sweep stale GEO members atomically via Valkey Lua & close stale durable sessions
   try {
     staleRidersEvicted = await sweepStaleRiders(env.RIDER_OFFLINE_SECONDS);
   } catch (err) {
     logger.warn({ err }, 'Reconciler stale rider sweep skipped due to Valkey error');
   }
+  await closeStaleRiderSessions(env.RIDER_OFFLINE_SECONDS, 'STALE_TIMEOUT');
 
   // 3b. Recover offline assigned riders pre-pickup; flag (never reassign) in-transit offline riders.
   try {

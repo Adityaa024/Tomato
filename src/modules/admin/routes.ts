@@ -18,6 +18,7 @@ import { collectLiveMetrics, formatPrometheusMetrics } from '../../infra/metrics
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
 import { publishJson, RedisChannels } from '../../infra/redis.js';
 import { requireRoles } from '../auth/guard.js';
+import { buildCsv, getAdminRiderAnalytics, MAX_CSV_EXPORT_ROWS } from '../dispatch/analytics.js';
 import { getDemandHeatmap } from '../dispatch/demand.js';
 import { getOrderDispatchExplanation, getRecentRecoveryEvents } from '../dispatch/recovery.js';
 import { refreshAllZoneSurges } from '../dispatch/surge.js';
@@ -240,6 +241,111 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       );
 
       return { riders: list };
+    },
+  );
+
+  app.get(
+    '/api/admin/riders/analytics',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Searchable, paginated rider performance analytics for operations',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          preset: z.enum(['today', '7d', '30d', 'custom']).optional(),
+          from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          tz: z.enum(['Asia/Kolkata', 'UTC']).default('Asia/Kolkata'),
+          search: z.string().max(120).optional(),
+          page: z.coerce.number().int().min(1).default(1),
+          limit: z.coerce.number().int().min(1).max(100).default(20),
+        }),
+      },
+    },
+    async (req) => {
+      return getAdminRiderAnalytics({
+        preset: req.query.preset,
+        from: req.query.from,
+        to: req.query.to,
+        tz: req.query.tz,
+        search: req.query.search,
+        page: req.query.page,
+        limit: req.query.limit,
+      });
+    },
+  );
+
+  app.get(
+    '/api/admin/riders/analytics/export.csv',
+    {
+      preHandler: requireRoles('admin'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'Export filtered rider performance analytics as formula-safe CSV',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          preset: z.enum(['today', '7d', '30d', 'custom']).optional(),
+          from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          tz: z.enum(['Asia/Kolkata', 'UTC']).default('Asia/Kolkata'),
+          search: z.string().max(120).optional(),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const report = await getAdminRiderAnalytics({
+        preset: req.query.preset,
+        from: req.query.from,
+        to: req.query.to,
+        tz: req.query.tz,
+        search: req.query.search,
+        page: 1,
+        limit: MAX_CSV_EXPORT_ROWS,
+      });
+      const csv = buildCsv(
+        [
+          'rider_id',
+          'name',
+          'gps_status',
+          'capacity',
+          'completed_deliveries',
+          'batched_deliveries',
+          'batch_utilization_pct',
+          'avg_delivery_seconds',
+          'online_duration_seconds',
+          'accepted_offers',
+          'declined_offers',
+          'expired_offers',
+          'acceptance_rate_pct',
+          'order_cancelled_count',
+          'reassigned_count',
+        ],
+        report.items.map((r) => [
+          r.rider_id,
+          r.name,
+          r.gps_status,
+          r.capacity,
+          r.completed_deliveries,
+          r.batched_deliveries,
+          r.batch_utilization_pct ?? '',
+          r.avg_delivery_seconds ?? '',
+          r.online_duration_seconds,
+          r.accepted_offers,
+          r.declined_offers,
+          r.expired_offers,
+          r.acceptance_rate_pct ?? '',
+          r.order_cancelled_count,
+          r.reassigned_count,
+        ]),
+      );
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header(
+          'Content-Disposition',
+          `attachment; filename="admin-rider-analytics-${report.range.from}-to-${report.range.to}.csv"`,
+        )
+        .send(csv);
     },
   );
 

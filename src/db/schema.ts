@@ -252,6 +252,7 @@ export const dispatchOffers = pgTable(
       .on(t.expiresAt)
       .where(sql`${t.state} = 'PENDING'`),
     index('idx_offers_order_round').on(t.orderId, t.round),
+    index('idx_offers_rider_offered').on(t.riderId, t.offeredAt),
   ],
 );
 
@@ -279,6 +280,7 @@ export const assignments = pgTable(
     index('idx_assignments_rider_active')
       .on(t.riderId)
       .where(sql`${t.state} = 'ACTIVE'`),
+    index('idx_assignments_rider_accepted').on(t.riderId, t.acceptedAt),
   ],
 );
 
@@ -320,6 +322,35 @@ export const idempotencyKeys = pgTable(
   (t) => [
     uniqueIndex('uq_idempotency_scope').on(t.customerId, t.operation, t.key),
     index('idx_idempotency_expires').on(t.expiresAt),
+  ],
+);
+
+export const riderSessions = pgTable(
+  'rider_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    riderId: uuid('rider_id')
+      .notNull()
+      .references(() => riders.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    lastPingAt: timestamp('last_ping_at', { withTimezone: true }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    endReason: text('end_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    check(
+      'chk_rider_session_end_reason',
+      sql`${t.endReason} IS NULL OR ${t.endReason} IN ('STALE_TIMEOUT','RESTART_RECOVERY','MANUAL_OFFLINE')`,
+    ),
+    check('chk_rider_session_times', sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.startedAt}`),
+    uniqueIndex('uq_one_open_rider_session')
+      .on(t.riderId)
+      .where(sql`${t.endedAt} IS NULL`),
+    index('idx_rider_sessions_rider_started').on(t.riderId, t.startedAt),
+    index('idx_rider_sessions_open_last_ping')
+      .on(t.lastPingAt)
+      .where(sql`${t.endedAt} IS NULL`),
   ],
 );
 

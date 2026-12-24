@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   Bell,
   BellOff,
   Bike,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   History,
   Inbox,
@@ -23,6 +25,12 @@ import {
   UserCircle2,
   XCircle,
 } from 'lucide-react';
+import {
+  DailyBarChart,
+  DurationTrendChart,
+  formatDurationCompact,
+  OfferBreakdownChart,
+} from '@/components/shared/AnalyticsCharts';
 import { AppShell, type NavItem } from '@/components/shared/AppShell';
 import { DeliveryMap } from '@/components/shared/DeliveryMap';
 import { DemoGuideBar } from '@/components/shared/DemoGuideBar';
@@ -44,14 +52,16 @@ import { cn, estimateOrderEtaSeconds, formatCountdown, haversineKm } from '@/lib
 import type {
   ActorOrder,
   AuthUser,
+  DatePreset,
   RiderHistoryItem,
   RiderHotspotItem,
   RiderOfferItem,
+  RiderPerformanceResponse,
   RiderSummary,
 } from '@/types/api';
 
 type RiderTab = 'online' | 'offers' | 'deliveries' | 'history' | 'profile';
-type HistoryFilter = 'all' | 'delivered' | 'batched' | 'cancelled';
+type HistoryFilter = 'all' | 'delivered' | 'batched' | 'cancelled' | 'reassigned';
 
 const DEMO_CITIES = [
   { label: 'Central Delhi', lat: 28.6145, lng: 77.2095 },
@@ -131,7 +141,21 @@ export function RiderApp({
   }>({ completed_count: 0, batched_count: 0, cancelled_count: 0, avg_delivery_seconds: null });
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [historySearch, setHistorySearch] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPagination, setHistoryPagination] = useState({
+    page: 1,
+    limit: 15,
+    total: 0,
+    total_pages: 1,
+    has_more: false,
+  });
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [activityView, setActivityView] = useState<'performance' | 'history'>('performance');
+  const [rangePreset, setRangePreset] = useState<DatePreset>('7d');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [perfData, setPerfData] = useState<RiderPerformanceResponse | null>(null);
+  const [loadingPerf, setLoadingPerf] = useState(false);
   const [hotspots, setHotspots] = useState<RiderHotspotItem[]>([]);
   const [hotspotsAvailable, setHotspotsAvailable] = useState(true);
   const [hotspotsUpdatedAt, setHotspotsUpdatedAt] = useState<string | null>(null);
@@ -224,16 +248,22 @@ export function RiderApp({
 
   const loadHistory = useCallback(async () => {
     if (!riderId) return;
+    if (rangePreset === 'custom' && (!customFrom || !customTo)) return;
     setLoadingHistory(true);
     try {
       const res = await api.getRiderHistory(riderId, {
         filter: historyFilter,
         search: historySearch.trim() || undefined,
-        limit: 50,
+        page: historyPage,
+        limit: 15,
+        preset: rangePreset,
+        from: rangePreset === 'custom' ? customFrom : undefined,
+        to: rangePreset === 'custom' ? customTo : undefined,
       });
       if (!mountedRef.current) return;
       setHistoryItems(res.items);
       setHistoryStats(res.stats);
+      if (res.pagination) setHistoryPagination(res.pagination);
     } catch (err) {
       if (!mountedRef.current) return;
       if (err instanceof ApiError && err.status === 401) {
@@ -247,7 +277,41 @@ export function RiderApp({
     } finally {
       if (mountedRef.current) setLoadingHistory(false);
     }
-  }, [riderId, historyFilter, historySearch, onAuthExpired]);
+  }, [riderId, historyFilter, historySearch, historyPage, rangePreset, customFrom, customTo, onAuthExpired]);
+
+  const loadPerformance = useCallback(async () => {
+    if (!riderId) return;
+    if (rangePreset === 'custom' && (!customFrom || !customTo)) return;
+    setLoadingPerf(true);
+    try {
+      const res = await api.getRiderPerformance(riderId, {
+        preset: rangePreset,
+        from: rangePreset === 'custom' ? customFrom : undefined,
+        to: rangePreset === 'custom' ? customTo : undefined,
+        tz: 'Asia/Kolkata',
+      });
+      if (mountedRef.current) setPerfData(res);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (err instanceof ApiError && err.status === 401) {
+        onAuthExpired();
+        return;
+      }
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message, err.details) : 'Could not load performance analytics.',
+      });
+    } finally {
+      if (mountedRef.current) setLoadingPerf(false);
+    }
+  }, [riderId, rangePreset, customFrom, customTo, onAuthExpired]);
+
+  useEffect(() => {
+    if (tab === 'history') {
+      if (activityView === 'performance') void loadPerformance();
+      else void loadHistory();
+    }
+  }, [tab, activityView, loadPerformance, loadHistory]);
 
   useEffect(() => {
     void loadAll();
@@ -508,7 +572,7 @@ export function RiderApp({
     { id: 'online', label: 'Go Online', Icon: Power },
     { id: 'offers', label: 'Deliveries', Icon: Inbox, badge: offers.length },
     { id: 'deliveries', label: 'My Deliveries', Icon: Bike, badge: activeDeliveries.length },
-    { id: 'history', label: 'History', Icon: History },
+    { id: 'history', label: 'Activity', Icon: BarChart3 },
     { id: 'profile', label: 'Profile', Icon: UserCircle2 },
   ];
 
@@ -520,7 +584,7 @@ export function RiderApp({
         : tab === 'deliveries'
           ? 'Active Deliveries'
           : tab === 'history'
-            ? 'Delivery History'
+            ? 'Performance & History'
             : 'Profile';
 
   const statusBadge = (() => {
@@ -1237,102 +1301,363 @@ export function RiderApp({
           </div>
         )}
 
-        {/* TAB 4: DELIVERY HISTORY (Backed by GET /api/riders/:id/history) */}
+        {/* TAB 4: PERFORMANCE & PAGINATED DELIVERY HISTORY */}
         {tab === 'history' && (
           <div className="space-y-4">
-            <section className="grid grid-cols-3 gap-3">
-              <div className="surface-card p-3.5 text-center">
-                <span className="text-[11px] text-gray-500 block">Completed</span>
-                <span className="text-xl font-bold text-gray-900 dark:text-white font-tabular">
-                  {historyStats.completed_count}
-                </span>
+            {/* Sub-view Switcher & Export */}
+            <div className="surface-card p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setActivityView('performance')}
+                  className={cn(
+                    'px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors',
+                    activityView === 'performance'
+                      ? 'bg-[var(--bg-surface)] text-gray-900 dark:text-white shadow-xs'
+                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-white',
+                  )}
+                >
+                  Performance
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivityView('history')}
+                  className={cn(
+                    'px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors',
+                    activityView === 'history'
+                      ? 'bg-[var(--bg-surface)] text-gray-900 dark:text-white shadow-xs'
+                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-white',
+                  )}
+                >
+                  Delivery History
+                </button>
               </div>
-              <div className="surface-card p-3.5 text-center">
-                <span className="text-[11px] text-gray-500 block">Shared Routes</span>
-                <span className="text-xl font-bold text-blue-600 dark:text-blue-400 font-tabular">
-                  {historyStats.batched_count}
-                </span>
-              </div>
-              <div className="surface-card p-3.5 text-center">
-                <span className="text-[11px] text-gray-500 block">Avg Trip</span>
-                <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-tabular">
-                  {formatDurationShort(historyStats.avg_delivery_seconds)}
-                </span>
-              </div>
-            </section>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  const params = new URLSearchParams({ preset: rangePreset, tz: 'Asia/Kolkata' });
+                  if (rangePreset === 'custom' && customFrom && customTo) {
+                    params.set('from', customFrom);
+                    params.set('to', customTo);
+                  }
+                  if (activityView === 'history' && historyFilter !== 'all') {
+                    params.set('filter', historyFilter);
+                  }
+                  const ep =
+                    activityView === 'performance'
+                      ? `/api/riders/${riderId}/performance/export.csv?${params.toString()}`
+                      : `/api/riders/${riderId}/history/export.csv?${params.toString()}`;
+                  const fn =
+                    activityView === 'performance' ? 'rider-performance.csv' : 'rider-history.csv';
+                  void api.downloadCsv(ep, fn).catch(() =>
+                    setNotice({ tone: 'err', text: 'Could not export CSV report.' }),
+                  );
+                }}
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </Button>
+            </div>
 
-            <section className="surface-card p-4 space-y-3">
-              <div className="relative">
-                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Search by order ID, restaurant, or area…"
-                  className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'delivered', label: 'Delivered' },
-                    { id: 'batched', label: 'Shared Route' },
-                    { id: 'cancelled', label: 'Cancelled' },
-                  ] as const
-                ).map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => setHistoryFilter(chip.id)}
-                    className={cn(
-                      'rounded-full px-3 py-1 text-xs font-medium border cursor-pointer transition-colors',
-                      historyFilter === chip.id
-                        ? 'bg-[#FEF2F2] text-[#E23744] border-[#E23744]/30 dark:bg-red-500/15 dark:text-red-300'
-                        : 'bg-[var(--bg-surface)] text-gray-600 dark:text-gray-300 border-[var(--border-color)]',
-                    )}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {loadingHistory ? (
-              <div className="surface-card p-8 text-center text-sm text-gray-500">Loading history…</div>
-            ) : historyItems.length === 0 ? (
-              <div className="surface-card p-10 text-center space-y-2">
-                <History className="h-8 w-8 text-gray-300 mx-auto" />
-                <p className="text-sm font-medium text-gray-700 dark:text-gray-200">No matching deliveries</p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {historyItems.map((item) => (
-                  <article key={item.id} className="surface-card p-4 flex items-center justify-between gap-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-gray-900 dark:text-white truncate">
-                          {friendlyDisplayName(item.restaurant_name)}
-                        </span>
-                        <Badge variant={statusBadgeVariant(item.status)}>{friendlyStatus(item.status)}</Badge>
-                        {item.is_batched && <Badge variant="blue">Batched</Badge>}
-                      </div>
-                      <p className="text-xs text-gray-500 font-tabular">
-                        {friendlyOrderRef(item.id)} · {item.distance_km.toFixed(1)} km
-                        {item.duration_seconds !== null ? ` · ${formatDurationShort(item.duration_seconds)}` : ''}
-                        {item.delivered_at ? ` · ${new Date(item.delivered_at).toLocaleString()}` : ''}
-                      </p>
-                      {item.delivery_address && (
-                        <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                          Drop-off: {item.delivery_address}
-                        </p>
+            {/* Shared IST Date Range Filter */}
+            <div className="surface-card p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'today', label: 'Today' },
+                      { id: '7d', label: 'Last 7 days' },
+                      { id: '30d', label: 'Last 30 days' },
+                      { id: 'custom', label: 'Custom' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setRangePreset(p.id);
+                        setHistoryPage(1);
+                      }}
+                      className={cn(
+                        'rounded-full px-3 py-1 text-xs font-medium border cursor-pointer',
+                        rangePreset === p.id
+                          ? 'bg-[#FEF2F2] text-[#E23744] border-[#E23744]/30 dark:bg-red-500/15 dark:text-red-300'
+                          : 'bg-[var(--bg-surface)] text-gray-600 dark:text-gray-300 border-[var(--border-color)]',
                       )}
-                    </div>
-                    <span className="text-sm font-semibold text-gray-900 dark:text-white font-tabular shrink-0">
-                      {friendlyCurrency(item.total, item.currency)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-gray-400">Timezone: Asia/Kolkata (IST)</span>
+              </div>
+              {rangePreset === 'custom' && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <input
+                    type="date"
+                    value={customFrom}
+                    onChange={(e) => {
+                      setCustomFrom(e.target.value);
+                      setHistoryPage(1);
+                    }}
+                    className="h-8 rounded-md border border-[var(--border-color)] bg-[var(--bg-surface)] px-2"
+                    aria-label="Start date"
+                  />
+                  <span className="text-gray-400">to</span>
+                  <input
+                    type="date"
+                    value={customTo}
+                    onChange={(e) => {
+                      setCustomTo(e.target.value);
+                      setHistoryPage(1);
+                    }}
+                    className="h-8 rounded-md border border-[var(--border-color)] bg-[var(--bg-surface)] px-2"
+                    aria-label="End date"
+                  />
+                </div>
+              )}
+            </div>
+
+            {activityView === 'performance' ? (
+              loadingPerf ? (
+                <div className="surface-card p-10 text-center text-sm text-gray-500">
+                  Loading performance analytics…
+                </div>
+              ) : !perfData ? (
+                <div className="surface-card p-10 text-center text-sm text-gray-500">
+                  Select a valid date range to inspect your performance metrics.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Backend-computed KPI Grid */}
+                  <section className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {[
+                      { label: 'Completed Deliveries', value: String(perfData.metrics.completed_deliveries) },
+                      {
+                        label: 'Offer Acceptance Rate',
+                        value:
+                          perfData.metrics.acceptance_rate_pct !== null
+                            ? `${perfData.metrics.acceptance_rate_pct}%`
+                            : 'Not enough data',
+                      },
+                      {
+                        label: 'Online Duration',
+                        value: formatDurationCompact(perfData.metrics.online_duration_seconds),
+                      },
+                      {
+                        label: 'Avg Pickup Time',
+                        value: formatDurationCompact(perfData.metrics.avg_pickup_seconds),
+                      },
+                      {
+                        label: 'Avg Delivery Time',
+                        value: formatDurationCompact(perfData.metrics.avg_delivery_seconds),
+                      },
+                      {
+                        label: 'Batched Deliveries',
+                        value:
+                          perfData.metrics.batch_utilization_pct !== null
+                            ? `${perfData.metrics.batched_deliveries} (${perfData.metrics.batch_utilization_pct}%)`
+                            : String(perfData.metrics.batched_deliveries),
+                      },
+                    ].map((kpi) => (
+                      <div key={kpi.label} className="surface-card p-3.5 space-y-1">
+                        <span className="text-[11px] text-gray-500 block">{kpi.label}</span>
+                        <span
+                          className={cn(
+                            'text-base sm:text-lg font-bold font-tabular block',
+                            kpi.value === 'Not enough data'
+                              ? 'text-gray-400 text-sm font-medium'
+                              : 'text-gray-900 dark:text-white',
+                          )}
+                        >
+                          {kpi.value}
+                        </span>
+                      </div>
+                    ))}
+                  </section>
+
+                  {/* Cancellation & Reassignment Breakdown */}
+                  <section className="surface-card p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="text-gray-500">
+                      Cancelled orders: <strong className="text-gray-900 dark:text-white font-tabular">{perfData.metrics.order_cancelled_count}</strong>
                     </span>
-                  </article>
-                ))}
+                    <span className="text-gray-500">
+                      Reassigned pre-pickup: <strong className="text-gray-900 dark:text-white font-tabular">{perfData.metrics.reassigned_count}</strong>
+                    </span>
+                    <span className="text-gray-500">
+                      Accepted / Declined / Expired:{' '}
+                      <strong className="text-gray-900 dark:text-white font-tabular">
+                        {perfData.metrics.accepted_offers} / {perfData.metrics.declined_offers} / {perfData.metrics.expired_offers}
+                      </strong>
+                    </span>
+                  </section>
+
+                  {/* Real-Data Charts */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <DailyBarChart
+                      title="Deliveries Completed by Day"
+                      subtitle={`${perfData.range.from} to ${perfData.range.to} (IST)`}
+                      data={perfData.daily.map((d) => ({ date: d.date, value: d.completed_deliveries }))}
+                    />
+                    <DailyBarChart
+                      title="Online Activity by Day"
+                      subtitle="Durable server-verified session time"
+                      colorClass="fill-emerald-500"
+                      data={perfData.daily.map((d) => ({ date: d.date, value: d.online_seconds }))}
+                      formatValue={(v) => formatDurationCompact(v)}
+                    />
+                    <OfferBreakdownChart
+                      accepted={perfData.metrics.accepted_offers}
+                      declined={perfData.metrics.declined_offers}
+                      expired={perfData.metrics.expired_offers}
+                    />
+                    <DurationTrendChart
+                      data={perfData.daily.map((d) => ({ date: d.date, value: d.avg_delivery_seconds }))}
+                    />
+                  </div>
+
+                  {/* Metric Definitions & Fairness Note */}
+                  <section className="surface-card p-4 space-y-1.5 text-[11px] text-gray-500">
+                    <p className="font-semibold text-gray-700 dark:text-gray-200">How these metrics are calculated</p>
+                    <p>• <strong>Online Duration:</strong> {perfData.definitions.online_duration}</p>
+                    <p>• <strong>Acceptance Rate:</strong> {perfData.definitions.acceptance_rate}</p>
+                    <p>• <strong>Pickup / Delivery Time:</strong> {perfData.definitions.avg_pickup_duration} {perfData.definitions.avg_delivery_duration}</p>
+                  </section>
+                </div>
+              )
+            ) : (
+              <div className="space-y-4">
+                <section className="grid grid-cols-3 gap-3">
+                  <div className="surface-card p-3.5 text-center">
+                    <span className="text-[11px] text-gray-500 block">Completed</span>
+                    <span className="text-xl font-bold text-gray-900 dark:text-white font-tabular">
+                      {historyStats.completed_count}
+                    </span>
+                  </div>
+                  <div className="surface-card p-3.5 text-center">
+                    <span className="text-[11px] text-gray-500 block">Shared Routes</span>
+                    <span className="text-xl font-bold text-blue-600 dark:text-blue-400 font-tabular">
+                      {historyStats.batched_count}
+                    </span>
+                  </div>
+                  <div className="surface-card p-3.5 text-center">
+                    <span className="text-[11px] text-gray-500 block">Avg Trip</span>
+                    <span className="text-sm sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 font-tabular">
+                      {formatDurationCompact(historyStats.avg_delivery_seconds)}
+                    </span>
+                  </div>
+                </section>
+
+                <section className="surface-card p-4 space-y-3">
+                  <div className="relative">
+                    <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={historySearch}
+                      onChange={(e) => {
+                        setHistorySearch(e.target.value);
+                        setHistoryPage(1);
+                      }}
+                      placeholder="Search by order ID, restaurant, or area…"
+                      className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'delivered', label: 'Delivered' },
+                        { id: 'batched', label: 'Shared Route' },
+                        { id: 'cancelled', label: 'Cancelled' },
+                        { id: 'reassigned', label: 'Reassigned' },
+                      ] as const
+                    ).map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => {
+                          setHistoryFilter(chip.id);
+                          setHistoryPage(1);
+                        }}
+                        className={cn(
+                          'rounded-full px-3 py-1 text-xs font-medium border cursor-pointer transition-colors',
+                          historyFilter === chip.id
+                            ? 'bg-[#FEF2F2] text-[#E23744] border-[#E23744]/30 dark:bg-red-500/15 dark:text-red-300'
+                            : 'bg-[var(--bg-surface)] text-gray-600 dark:text-gray-300 border-[var(--border-color)]',
+                        )}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {loadingHistory ? (
+                  <div className="surface-card p-8 text-center text-sm text-gray-500">Loading history…</div>
+                ) : historyItems.length === 0 ? (
+                  <div className="surface-card p-10 text-center space-y-2">
+                    <History className="h-8 w-8 text-gray-300 mx-auto" />
+                    <p className="text-sm font-medium text-gray-700 dark:text-gray-200">No matching deliveries</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {historyItems.map((item) => (
+                      <article key={item.assignment_id ?? item.id} className="surface-card p-4 flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                              {friendlyDisplayName(item.restaurant_name)}
+                            </span>
+                            <Badge variant={item.reassigned ? 'amber' : statusBadgeVariant(item.status)}>
+                              {item.reassigned ? 'Reassigned' : friendlyStatus(item.status)}
+                            </Badge>
+                            {item.is_batched && !item.reassigned && <Badge variant="blue">Batched</Badge>}
+                          </div>
+                          <p className="text-xs text-gray-500 font-tabular">
+                            {friendlyOrderRef(item.id)} · {item.distance_km.toFixed(1)} km
+                            {item.duration_seconds !== null ? ` · ${formatDurationShort(item.duration_seconds)}` : ''}
+                          </p>
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 font-tabular">
+                            {item.assigned_at ? `Assigned ${new Date(item.assigned_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+                            {item.delivered_at ? ` · Done ${new Date(item.delivered_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+                          </p>
+                          {item.delivery_address && (
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                              Drop-off: {item.delivery_address}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-sm font-semibold text-gray-900 dark:text-white font-tabular shrink-0">
+                          {friendlyCurrency(item.total, item.currency)}
+                        </span>
+                      </article>
+                    ))}
+
+                    {historyPagination.total_pages > 1 && (
+                      <div className="flex items-center justify-between pt-2 text-xs">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={historyPagination.page <= 1}
+                          onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                        >
+                          Previous
+                        </Button>
+                        <span className="text-gray-500 font-tabular">
+                          Page {historyPagination.page} of {historyPagination.total_pages} ({historyPagination.total} records)
+                        </span>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={!historyPagination.has_more}
+                          onClick={() => setHistoryPage((p) => p + 1)}
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

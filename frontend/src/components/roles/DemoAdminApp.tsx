@@ -108,12 +108,12 @@ export function DemoAdminApp({
     return () => window.clearInterval(id);
   }, [loadAll]);
 
-  const byStatus = snapshot?.metrics?.orders?.by_status ?? {};
+  const byStatus = snapshot?.metrics?.ordersByStatus ?? {};
   const activeOrdersCount =
     (byStatus.PLACED ?? 0) + (byStatus.ACCEPTED ?? 0) + (byStatus.READY ?? 0) + (byStatus.PICKED_UP ?? 0);
-  const onlineRidersCount = snapshot?.metrics?.riders?.online ?? 0;
-  const totalRidersCount = snapshot?.metrics?.riders?.total ?? 0;
-  const pendingOffersCount = snapshot?.metrics?.orders?.pending_offers ?? 0;
+  const onlineRidersCount = snapshot?.metrics?.ridersOnline ?? 0;
+  const totalRidersCount = snapshot?.metrics?.ridersTotal ?? 0;
+  const pendingOffersCount = snapshot?.metrics?.pendingOffers ?? 0;
   const deliveredCount = byStatus.DELIVERED ?? 0;
   const invariants = snapshot?.metrics?.invariants;
 
@@ -246,10 +246,10 @@ export function DemoAdminApp({
               </h2>
               {invariants ? (
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Double Assignments</span><span className="font-semibold font-tabular">{invariants.double_assignments}</span></div>
-                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Capacity Violations</span><span className="font-semibold font-tabular">{invariants.capacity_violations}</span></div>
-                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Reserved Drifts</span><span className="font-semibold font-tabular">{invariants.reserved_counter_drifts}</span></div>
-                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Active Drifts</span><span className="font-semibold font-tabular">{invariants.active_counter_drifts}</span></div>
+                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Double Assignments</span><span className="font-semibold font-tabular">{invariants.doubleAssignments}</span></div>
+                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Capacity Violations</span><span className="font-semibold font-tabular">{invariants.capacityViolations}</span></div>
+                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Reserved Drifts</span><span className="font-semibold font-tabular">{invariants.reservedCounterDrifts}</span></div>
+                  <div className="rounded-lg bg-[var(--bg-muted)] p-2.5 flex justify-between"><span>Active Drifts</span><span className="font-semibold font-tabular">{invariants.activeCounterDrifts}</span></div>
                 </div>
               ) : (
                 <p className="text-xs text-gray-500">Loading invariants…</p>

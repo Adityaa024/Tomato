@@ -43,21 +43,20 @@ export interface DemoAdminSessionResponse {
 export interface DemoAdminSnapshot {
   read_only: boolean;
   metrics: {
-    orders?: {
-      total?: number;
-      by_status?: Record<string, number>;
-      pending_offers?: number;
-    };
-    riders?: {
-      total?: number;
-      online?: number;
-    };
-    invariants?: {
-      double_assignments: number;
-      capacity_violations: number;
-      duplicate_pending_offers: number;
-      reserved_counter_drifts: number;
-      active_counter_drifts: number;
+    ordersByStatus: Record<string, number>;
+    waitingReadyOrders: number;
+    pendingOffers: number;
+    activeAssignments: number;
+    activeBatches: number;
+    ridersTotal: number;
+    ridersOnline: number;
+    ridersOffline: number;
+    invariants: {
+      doubleAssignments: number;
+      capacityViolations: number;
+      duplicatePendingOffers: number;
+      reservedCounterDrifts: number;
+      activeCounterDrifts: number;
     };
   };
   surge_zones: Array<{

@@ -6,6 +6,24 @@ export const CUSTOMER_INCIDENT_CATEGORIES = [
   'RIDER_UNREACHABLE',
   'STATUS_CONCERN',
   'OTHER_DELIVERY_ISSUE',
+  // Extended Phase E multimodal food-quality & refund categories
+  'SPOILED_FOOD',
+  'FOREIGN_OBJECT',
+  'WRONG_ITEM',
+  'MISSING_ITEM',
+  'FOOD_SPILLAGE',
+  'DAMAGED_PACKAGING',
+  'COLD_FOOD',
+  'VEG_NONVEG_MISMATCH',
+  'ALLERGY_CONCERN',
+  'ORDER_NOT_DELIVERED',
+  'DELIVERY_DELAY',
+  'PAYMENT_FAILURE',
+  'DUPLICATE_PAYMENT',
+  'REFUND_NOT_RECEIVED',
+  'RESTAURANT_CANCELLATION',
+  'INCORRECT_DELIVERY_ADDRESS',
+  'OTHER',
 ] as const;
 
 export const RESTAURANT_INCIDENT_CATEGORIES = [
@@ -55,14 +73,27 @@ export function isCategoryAllowedForRole(role: UserRole, category: string): bool
 }
 
 export function defaultSeverityForCategory(category: string, orderStatus?: string): IncidentSeverity {
-  if (category === 'VEHICLE_BREAKDOWN' || category === 'ASSISTANCE_REQUIRED') return 'CRITICAL';
+  if (
+    category === 'VEHICLE_BREAKDOWN' ||
+    category === 'ASSISTANCE_REQUIRED' ||
+    category === 'FOREIGN_OBJECT' ||
+    category === 'ALLERGY_CONCERN' ||
+    category === 'VEG_NONVEG_MISMATCH' ||
+    category === 'SPOILED_FOOD'
+  ) {
+    return 'CRITICAL';
+  }
   if (category === 'RIDER_OFFLINE_ASSIGNED') {
     return orderStatus === 'PICKED_UP' ? 'CRITICAL' : 'HIGH';
   }
   if (
     category === 'NO_ELIGIBLE_RIDER' ||
     category === 'ORDER_UNAVAILABLE' ||
-    category === 'REPEATED_OFFER_EXPIRATIONS'
+    category === 'REPEATED_OFFER_EXPIRATIONS' ||
+    category === 'WRONG_ITEM' ||
+    category === 'MISSING_ITEM' ||
+    category === 'ORDER_NOT_DELIVERED' ||
+    category === 'DUPLICATE_PAYMENT'
   ) {
     return 'HIGH';
   }

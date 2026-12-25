@@ -46,6 +46,8 @@ const envSchema = z.object({
   REQUIRE_FRESH_ON_ACCEPT: booleanString.default(true),
   DISPATCH_RADII_KM: csvNumbers([2, 4, 7, 10]),
   MAX_DELIVERY_DISTANCE_KM: z.coerce.number().min(1).max(500).default(50),
+  DEFAULT_SERVICE_RADIUS_KM: z.coerce.number().min(1).max(50).default(8),
+  DEFAULT_DELIVERY_FEE_MINOR: z.coerce.number().int().min(0).max(50000).default(3000),
   DISPATCH_BACKOFF_SECONDS: csvNumbers([5, 10, 20, 30]),
   RECONCILER_INTERVAL_SECONDS: z.coerce.number().int().min(2).max(300).default(15),
   WORKER_DISPATCH_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
@@ -86,6 +88,11 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().default('*'),
   DEFAULT_CURRENCY: z.string().length(3).default('INR'),
   METRICS_TOKEN: z.string().optional(),
+
+  EVIDENCE_STORAGE_DIR: z.string().min(1).default('data/evidence'),
+  EVIDENCE_MAX_BYTES: z.coerce.number().int().min(10240).max(10_485_760).default(5_242_880),
+  REFUND_AUTO_APPROVE_MAX_MINOR: z.coerce.number().int().min(0).max(500_000).default(40_000),
+  REFUND_COMPLAINT_WINDOW_HOURS: z.coerce.number().int().min(1).max(720).default(48),
 });
 
 export type AppEnv = z.infer<typeof envSchema> & {

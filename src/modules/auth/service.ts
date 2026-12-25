@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { getEnv } from '../../config/env.js';
 import { getDb, getSqlState } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { restaurants, riders, users, type UserRole } from '../../db/schema.js';
@@ -48,16 +49,30 @@ export async function registerUser(input: RegisterRequest) {
       }
 
       if (input.role === 'restaurant') {
-        const lat = input.lat ?? 28.6139;
-        const lng = input.lng ?? 77.209;
+        if (input.lat === undefined || input.lng === undefined) {
+          throw Errors.unprocessable(
+            'RESTAURANT_LOCATION_REQUIRED',
+            'Restaurants must provide verified latitude and longitude coordinates during registration',
+          );
+        }
+        const env = getEnv();
+        const lat = input.lat;
+        const lng = input.lng;
         const [restaurant] = await tx
           .insert(restaurants)
           .values({
             ownerUserId: created.id,
             name: input.restaurant_name?.trim() || `${created.name} Kitchen`,
+            address: input.restaurant_address?.trim() || null,
+            city: input.restaurant_city?.trim() || null,
+            cuisinesJson: input.cuisines ?? [],
             lat,
             lng,
             zoneId: zoneIdForCoords(lat, lng),
+            serviceRadiusKm: input.service_radius_km ?? env.DEFAULT_SERVICE_RADIUS_KM,
+            deliveryFeeMinor: BigInt(env.DEFAULT_DELIVERY_FEE_MINOR),
+            isOpen: true,
+            isDemo: false,
           })
           .returning();
         if (restaurant) restaurantIds = [restaurant.id];

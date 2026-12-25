@@ -1,5 +1,6 @@
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
@@ -25,9 +26,11 @@ import { dispatchRoutes } from './modules/dispatch/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { incidentRoutes } from './modules/incidents/routes.js';
 import { locationRoutes } from './modules/locations/routes.js';
+import { marketplaceRoutes } from './modules/marketplace/routes.js';
 import { observabilityRoutes } from './modules/observability/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentWebhookRoutes } from './modules/payments/routes.js';
+import { multimodalSupportRoutes } from './modules/support/multimodalRoutes.js';
 import { supportRoutes } from './modules/support/routes.js';
 import { trackingRoutes } from './modules/tracking/routes.js';
 
@@ -64,6 +67,14 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   await app.register(helmet, {
     contentSecurityPolicy: false, // Allows Swagger UI inline assets at /docs cleanly
+  });
+
+  await app.register(multipart, {
+    limits: {
+      fileSize: env.EVIDENCE_MAX_BYTES,
+      files: 1,
+      fields: 10,
+    },
   });
 
   await app.register(swagger, {
@@ -210,11 +221,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(evalRoutes);
   }
   await app.register(orderRoutes);
+  await app.register(marketplaceRoutes);
   await app.register(locationRoutes);
   await app.register(dispatchRoutes);
   await app.register(paymentWebhookRoutes);
   await app.register(trackingRoutes);
   await app.register(supportRoutes);
+  await app.register(multimodalSupportRoutes);
   await app.register(incidentRoutes);
   await app.register(adminRoutes);
   await app.register(adminDemoRoutes);

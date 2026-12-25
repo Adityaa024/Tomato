@@ -4,14 +4,18 @@ import { getEnv } from '../../config/env.js';
 import {
   assignments,
   batches,
+  customerAddresses,
   dispatchOffers,
   idempotencyKeys,
+  menuItems,
   orderEvents,
   orders,
   restaurants,
   riders,
   users,
+  type MenuAddon,
   type OrderItem,
+  type OrderItemAddonSnapshot,
   type OrderStatus,
 } from '../../db/schema.js';
 import { getDb, getSqlState, withDeadlockRetry, type DbTransaction } from '../../infra/db.js';
@@ -36,6 +40,11 @@ export function serializeOrder(row: OrderRow): OrderResponse {
     status: row.status,
     total: minorToMajor(row.totalMinor),
     total_minor: row.totalMinor.toString(),
+    subtotal: row.subtotalMinor !== null && row.subtotalMinor !== undefined ? minorToMajor(row.subtotalMinor) : null,
+    subtotal_minor: row.subtotalMinor !== null && row.subtotalMinor !== undefined ? row.subtotalMinor.toString() : null,
+    delivery_fee: minorToMajor(row.deliveryFeeMinor ?? 0n),
+    delivery_fee_minor: (row.deliveryFeeMinor ?? 0n).toString(),
+    is_marketplace_order: Boolean(row.isMarketplaceOrder),
     currency: row.currency,
     payment_status: row.paymentStatus,
     dispatch_status: row.dispatchStatus,
@@ -49,6 +58,8 @@ export function serializeOrder(row: OrderRow): OrderResponse {
       lng: row.deliveryLng,
       address: row.deliveryAddress ?? null,
     },
+    delivery_instructions: row.deliveryInstructions ?? null,
+    cooking_instructions: row.cookingInstructions ?? null,
     note: row.note ?? null,
     version: row.version,
     dispatch_round: row.dispatchRound,
@@ -154,11 +165,11 @@ export async function createOrder(params: {
     );
   }
 
-  const { totalMinor, normalizedItems } = resolveTotalMinor(input);
+  const isMarketplaceOrder = Boolean(input.menu_items && input.menu_items.length > 0);
   const currency = (input.currency ?? env.DEFAULT_CURRENCY).toUpperCase();
 
-  // Fetch restaurant and customer default coordinates for fallback delivery coordinates.
-  const [[restaurant], [customer]] = await Promise.all([
+  // Fetch restaurant, customer default coordinates, and optional saved address in parallel.
+  const [[restaurant], [customer], savedAddressRow] = await Promise.all([
     db.select().from(restaurants).where(eq(restaurants.id, input.restaurant_id)).limit(1),
     db
       .select({
@@ -169,6 +180,18 @@ export async function createOrder(params: {
       .from(users)
       .where(eq(users.id, claims.actorId))
       .limit(1),
+    input.address_id
+      ? db
+          .select()
+          .from(customerAddresses)
+          .where(
+            and(
+              eq(customerAddresses.id, input.address_id),
+              eq(customerAddresses.userId, claims.actorId),
+            ),
+          )
+          .limit(1)
+      : Promise.resolve([]),
   ]);
 
   if (!restaurant || !restaurant.isActive) {
@@ -177,19 +200,39 @@ export async function createOrder(params: {
   if (!customer) {
     throw Errors.unauthorized('USER_NOT_FOUND', 'Authenticated user does not exist');
   }
+  if (input.address_id && !savedAddressRow[0]) {
+    throw Errors.notFound('ADDRESS_NOT_FOUND', 'Saved delivery address not found');
+  }
 
-  if (input.delivery === undefined && (input.delivery_lat === undefined) !== (input.delivery_lng === undefined)) {
+  if (isMarketplaceOrder && !restaurant.isOpen) {
+    throw Errors.conflict('RESTAURANT_CLOSED', `${restaurant.name} is currently closed and not accepting orders`);
+  }
+
+  if (
+    !input.address_id &&
+    input.delivery === undefined &&
+    (input.delivery_lat === undefined) !== (input.delivery_lng === undefined)
+  ) {
     throw Errors.unprocessable(
       'INVALID_DELIVERY_COORDS',
       'Both delivery_lat and delivery_lng must be provided together',
     );
   }
 
+  const addr = savedAddressRow[0];
   const deliveryLat =
-    input.delivery?.lat ?? input.delivery_lat ?? customer.defaultLat ?? restaurant.lat;
+    addr?.lat ?? input.delivery?.lat ?? input.delivery_lat ?? customer.defaultLat ?? restaurant.lat;
   const deliveryLng =
-    input.delivery?.lng ?? input.delivery_lng ?? customer.defaultLng ?? restaurant.lng;
-  const deliveryAddress = input.delivery?.address ?? input.delivery_address ?? null;
+    addr?.lng ?? input.delivery?.lng ?? input.delivery_lng ?? customer.defaultLng ?? restaurant.lng;
+  const deliveryAddress =
+    (addr
+      ? [addr.houseFlat, addr.formattedAddress, addr.landmark ? `Near ${addr.landmark}` : null]
+          .filter(Boolean)
+          .join(', ')
+      : null) ??
+    input.delivery?.address ??
+    input.delivery_address ??
+    null;
 
   const deliveryDistanceKm = haversineKm(
     restaurant.lat,
@@ -197,25 +240,139 @@ export async function createOrder(params: {
     deliveryLat,
     deliveryLng,
   );
-  if (deliveryDistanceKm > env.MAX_DELIVERY_DISTANCE_KM) {
+
+  // Enforce strict configurable restaurant service radius for marketplace orders BEFORE payment.
+  // Preserve MAX_DELIVERY_DISTANCE_KM (default 50 km) for legacy evaluator total-only requests.
+  const effectiveMaxKm = isMarketplaceOrder
+    ? Math.max(1, restaurant.serviceRadiusKm || env.DEFAULT_SERVICE_RADIUS_KM)
+    : env.MAX_DELIVERY_DISTANCE_KM;
+
+  if (deliveryDistanceKm > effectiveMaxKm) {
     throw Errors.unprocessable(
       'DELIVERY_OUT_OF_RANGE',
-      `Delivery location is ${deliveryDistanceKm.toFixed(1)} km from the restaurant (maximum allowed is ${env.MAX_DELIVERY_DISTANCE_KM} km)`,
+      isMarketplaceOrder
+        ? `This restaurant delivers within ${effectiveMaxKm} km. Your selected location is ${deliveryDistanceKm.toFixed(1)} km away.`
+        : `Delivery location is ${deliveryDistanceKm.toFixed(1)} km from the restaurant (maximum allowed is ${effectiveMaxKm} km)`,
       {
         distance_km: Number(deliveryDistanceKm.toFixed(2)),
-        max_distance_km: env.MAX_DELIVERY_DISTANCE_KM,
+        max_distance_km: effectiveMaxKm,
+        service_radius_km: restaurant.serviceRadiusKm,
       },
     );
   }
 
+  let totalMinor: bigint;
+  let subtotalMinor: bigint | null = null;
+  let deliveryFeeMinor = 0n;
+  let normalizedItems: OrderItem[];
+
+  if (isMarketplaceOrder) {
+    const requestedMenuIds = Array.from(new Set(input.menu_items!.map((i) => i.menu_item_id)));
+    const dbItems = await db
+      .select()
+      .from(menuItems)
+      .where(inArray(menuItems.id, requestedMenuIds));
+    const dbItemMap = new Map(dbItems.map((m) => [m.id, m]));
+
+    let computedSubtotal = 0n;
+    const snapshots: OrderItem[] = [];
+
+    for (const reqItem of input.menu_items!) {
+      const dbItem = dbItemMap.get(reqItem.menu_item_id);
+      if (!dbItem || dbItem.restaurantId !== restaurant.id || dbItem.isArchived) {
+        throw Errors.unprocessable(
+          'INVALID_MENU_ITEM',
+          'One or more selected menu items do not belong to this restaurant or are no longer listed',
+          { menu_item_id: reqItem.menu_item_id },
+        );
+      }
+      if (!dbItem.isAvailable) {
+        throw Errors.conflict(
+          'MENU_ITEM_UNAVAILABLE',
+          `"${dbItem.name}" is currently unavailable`,
+          { menu_item_id: dbItem.id, item_name: dbItem.name },
+        );
+      }
+
+      const availableAddons = new Map<string, MenuAddon>(
+        (dbItem.addonsJson ?? []).map((a) => [a.id, a]),
+      );
+      const uniqueAddonIds = Array.from(new Set(reqItem.addon_ids ?? []));
+      let addonsUnitMinor = 0n;
+      const addonSnapshots: OrderItemAddonSnapshot[] = [];
+
+      for (const addonId of uniqueAddonIds) {
+        const addon = availableAddons.get(addonId);
+        if (!addon || !addon.is_available) {
+          throw Errors.unprocessable(
+            'INVALID_MENU_ADDON',
+            `Selected add-on "${addonId}" is not available for "${dbItem.name}"`,
+            { menu_item_id: dbItem.id, addon_id: addonId },
+          );
+        }
+        const addonMinor = BigInt(addon.price_minor);
+        addonsUnitMinor += addonMinor;
+        addonSnapshots.push({
+          id: addon.id,
+          name: addon.name,
+          price_minor: addon.price_minor,
+          price: minorToMajor(addonMinor),
+        });
+      }
+
+      const unitTotalMinor = dbItem.priceMinor + addonsUnitMinor;
+      const lineTotalMinor = unitTotalMinor * BigInt(reqItem.qty);
+      computedSubtotal += lineTotalMinor;
+
+      snapshots.push({
+        menu_item_id: dbItem.id,
+        name: dbItem.name,
+        qty: reqItem.qty,
+        price: minorToMajor(unitTotalMinor),
+        price_minor: dbItem.priceMinor.toString(),
+        line_total_minor: lineTotalMinor.toString(),
+        is_veg: dbItem.isVeg,
+        addons: addonSnapshots,
+        cooking_instructions: reqItem.cooking_instructions?.trim() || null,
+      });
+    }
+
+    subtotalMinor = computedSubtotal;
+    deliveryFeeMinor = restaurant.deliveryFeeMinor ?? BigInt(env.DEFAULT_DELIVERY_FEE_MINOR);
+    totalMinor = subtotalMinor + deliveryFeeMinor;
+    normalizedItems = snapshots;
+
+    if (input.total !== undefined) {
+      const suppliedMinor = majorToMinor(input.total);
+      if (suppliedMinor !== totalMinor) {
+        throw Errors.unprocessable(
+          'ORDER_TOTAL_MISMATCH',
+          'Supplied total does not match server-calculated menu total',
+          {
+            computed_total: minorToMajor(totalMinor),
+            supplied_total: minorToMajor(suppliedMinor),
+          },
+        );
+      }
+    }
+  } else {
+    const resolved = resolveTotalMinor(input);
+    totalMinor = resolved.totalMinor;
+    normalizedItems = resolved.normalizedItems;
+  }
+
   const requestHash = computeRequestHash({
     restaurant_id: input.restaurant_id,
+    is_marketplace_order: isMarketplaceOrder,
+    menu_items: isMarketplaceOrder ? input.menu_items : undefined,
     items: normalizedItems,
     total_minor: totalMinor.toString(),
     currency,
     delivery_lat: deliveryLat,
     delivery_lng: deliveryLng,
     delivery_address: deliveryAddress,
+    delivery_instructions: input.delivery_instructions ?? null,
+    cooking_instructions: input.cooking_instructions ?? null,
     note: input.note ?? null,
   });
 
@@ -279,11 +436,16 @@ export async function createOrder(params: {
         paymentStatus: 'PENDING',
         dispatchStatus: 'NOT_STARTED',
         totalMinor,
+        subtotalMinor,
+        deliveryFeeMinor,
+        isMarketplaceOrder,
         currency,
         itemsJson: normalizedItems,
         deliveryLat,
         deliveryLng,
         deliveryAddress,
+        deliveryInstructions: input.delivery_instructions?.trim() || null,
+        cookingInstructions: input.cooking_instructions?.trim() || null,
         note: input.note ?? null,
         version: 1,
       })
@@ -324,15 +486,23 @@ export async function createOrder(params: {
   });
 
   if (!txResult.replayed) {
-    await publishJson(RedisChannels.order(txResult.order.id), {
+    const evt = {
       type: 'status',
       order_id: txResult.order.id,
+      restaurant_id: txResult.order.restaurant_id,
       status: txResult.order.status,
       payment_status: txResult.order.payment_status,
       dispatch_status: txResult.order.dispatch_status,
       version: txResult.order.version,
       timestamp: txResult.order.updated_at,
-    });
+    };
+    await Promise.all([
+      publishJson(RedisChannels.order(txResult.order.id), evt),
+      publishJson(RedisChannels.restaurantOrders(txResult.order.restaurant_id), {
+        ...evt,
+        type: 'order_created',
+      }),
+    ]);
   }
 
   return txResult;
@@ -712,15 +882,23 @@ export async function updateOrderStatus(params: {
     await invalidateRiderActiveOrdersCache(updated.assigned_rider_id);
   }
 
-  await publishJson(RedisChannels.order(updated.id), {
+  const statusEvt = {
     type: 'status',
     order_id: updated.id,
+    restaurant_id: updated.restaurant_id,
     status: updated.status,
     payment_status: updated.payment_status,
     dispatch_status: updated.dispatch_status,
     version: updated.version,
     timestamp: updated.updated_at,
-  });
+  };
+  await Promise.all([
+    publishJson(RedisChannels.order(updated.id), statusEvt),
+    publishJson(RedisChannels.restaurantOrders(updated.restaurant_id), {
+      ...statusEvt,
+      type: 'order_updated',
+    }),
+  ]);
 
   return updated;
 }

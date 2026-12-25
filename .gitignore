@@ -7,5 +7,6 @@ coverage/
 .env.*.local
 *.log
 tmp/
+data/
 .DS_Store
 Thumbs.db

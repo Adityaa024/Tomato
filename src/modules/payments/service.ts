@@ -233,6 +233,7 @@ export async function processPaymentWebhook(params: {
 
           return {
             kind: 'publish' as const,
+            restaurantId: order.restaurantId,
             orderVersion: order.version + 1,
             orderStatus: 'CANCELLED',
             dispatchStatus: order.dispatchStatus,
@@ -314,6 +315,7 @@ export async function processPaymentWebhook(params: {
 
         return {
           kind: 'publish' as const,
+          restaurantId: order.restaurantId,
           orderVersion: nextVersion,
           orderStatus: order.status,
           dispatchStatus: order.dispatchStatus,
@@ -354,6 +356,7 @@ export async function processPaymentWebhook(params: {
 
         return {
           kind: 'publish' as const,
+          restaurantId: order.restaurantId,
           orderVersion: nextVersion,
           orderStatus: order.status,
           dispatchStatus: order.dispatchStatus,
@@ -400,15 +403,23 @@ export async function processPaymentWebhook(params: {
   }
 
   if (txResult.kind === 'publish') {
-    await publishJson(RedisChannels.order(txResult.response.order_id), {
+    const payEvt = {
       type: 'status',
       order_id: txResult.response.order_id,
+      restaurant_id: txResult.restaurantId,
       status: txResult.orderStatus,
       payment_status: txResult.paymentStatus,
       dispatch_status: txResult.dispatchStatus,
       version: txResult.orderVersion,
       timestamp: new Date().toISOString(),
-    });
+    };
+    await Promise.all([
+      publishJson(RedisChannels.order(txResult.response.order_id), payEvt),
+      publishJson(RedisChannels.restaurantOrders(txResult.restaurantId), {
+        ...payEvt,
+        type: 'order_updated',
+      }),
+    ]);
   }
 
   return txResult.response;

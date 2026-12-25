@@ -31,6 +31,7 @@ import { AppShell, type NavItem } from '@/components/shared/AppShell';
 import { formatDurationCompact } from '@/components/shared/AnalyticsCharts';
 import { DeliveryMap } from '@/components/shared/DeliveryMap';
 import { OrderAssistantPanel } from '@/components/shared/OrderAssistantPanel';
+import { RefundReviewPanel } from '@/components/shared/RefundReviewPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useNowTicker } from '@/hooks/useNowTicker';
@@ -1473,6 +1474,7 @@ export function AdminApp({
       {/* TAB 4b: INCIDENTS */}
       {tab === 'incidents' && (
         <div className="max-w-6xl mx-auto space-y-4">
+          <RefundReviewPanel />
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               { label: 'Open Incidents', val: incidentSummary.open, cls: 'text-amber-600' },

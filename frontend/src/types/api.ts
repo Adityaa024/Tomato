@@ -460,11 +460,35 @@ export interface SimStatus {
   };
 }
 
+export interface OrderItemAddonSnapshot {
+  id: string;
+  name: string;
+  price_minor: string;
+  price: number;
+}
+
+export interface OrderItem {
+  name: string;
+  qty: number;
+  price: number;
+  menu_item_id?: string;
+  price_minor?: string;
+  line_total_minor?: string;
+  is_veg?: boolean;
+  addons?: OrderItemAddonSnapshot[];
+  cooking_instructions?: string | null;
+}
+
 export interface ActorOrder {
   id: string;
   status: OrderStatus;
   total: number;
   total_minor: string;
+  subtotal?: number | null;
+  subtotal_minor?: string | null;
+  delivery_fee?: number;
+  delivery_fee_minor?: string;
+  is_marketplace_order?: boolean;
   currency: string;
   payment_status: PaymentStatus;
   dispatch_status: DispatchStatus;
@@ -474,12 +498,15 @@ export interface ActorOrder {
   zone_id: string;
   assigned_rider_id: string | null;
   batch_id: string | null;
+  items?: OrderItem[];
   pickup: GeoPoint;
   delivery: {
     lat: number;
     lng: number;
     address: string | null;
   };
+  delivery_instructions?: string | null;
+  cooking_instructions?: string | null;
   note?: string | null;
   version: number;
   dispatch_round: number;
@@ -748,3 +775,122 @@ export interface NotificationItem {
 }
 
 export type StreamConnectionState = 'connecting' | 'live' | 'reconnecting' | 'disconnected';
+
+export interface MenuAddonItem {
+  id: string;
+  name: string;
+  price: number;
+  price_minor: string;
+  is_veg: boolean;
+  is_available: boolean;
+}
+
+export interface MenuItemRecord {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  description: string;
+  category: string;
+  price: number;
+  price_minor: string;
+  image_url: string | null;
+  is_veg: boolean;
+  is_available: boolean;
+  is_archived: boolean;
+  prep_minutes: number;
+  addons: MenuAddonItem[];
+  sort_order: number;
+}
+
+export interface MarketplaceRestaurant {
+  id: string;
+  name: string;
+  description: string | null;
+  cuisines: string[];
+  address: string | null;
+  city: string | null;
+  lat: number;
+  lng: number;
+  zone_id: string;
+  is_open: boolean;
+  is_demo: boolean;
+  image_url: string | null;
+  avg_prep_minutes: number;
+  delivery_fee: number;
+  delivery_fee_minor: string;
+  service_radius_km: number;
+  distance_km: number | null;
+  is_serviceable: boolean;
+  is_favourite: boolean;
+  menu_item_count?: number;
+  starting_price?: number | null;
+  avg_rating: number | null;
+  review_count: number;
+  matching_dishes?: Array<{ id: string; name: string; price: number; is_veg: boolean }>;
+}
+
+export interface CustomerAddress {
+  id: string;
+  label: 'HOME' | 'WORK' | 'OTHER';
+  custom_label: string | null;
+  house_flat: string | null;
+  landmark: string | null;
+  formatted_address: string;
+  lat: number;
+  lng: number;
+  is_default: boolean;
+}
+
+export interface OrderReceipt {
+  receipt_number: string;
+  order_id: string;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  currency: string;
+  restaurant: { id: string; name: string; address: string | null };
+  items: OrderItem[];
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  delivery_address: string | null;
+  delivery_instructions: string | null;
+  cooking_instructions: string | null;
+  placed_at: string;
+  delivered_at: string | null;
+  is_simulated_payment: boolean;
+  review: {
+    restaurant_rating: number;
+    delivery_rating: number | null;
+    comment: string | null;
+    created_at: string;
+  } | null;
+}
+
+export interface ReorderValidationResponse {
+  restaurant: {
+    id: string;
+    name: string;
+    is_open: boolean;
+    delivery_fee: number;
+    service_radius_km: number;
+  };
+  available_items: Array<{
+    menu_item_id: string;
+    name: string;
+    qty: number;
+    current_price: number;
+    previous_price: number;
+    price_changed: boolean;
+    is_veg: boolean;
+    cooking_instructions: string | null;
+  }>;
+  unavailable_items: Array<{ name: string; reason: string }>;
+}
+
+export interface CartEntry {
+  key: string;
+  menuItem: MenuItemRecord;
+  qty: number;
+  selectedAddonIds: string[];
+  cookingInstructions: string;
+}

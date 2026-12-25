@@ -66,6 +66,7 @@ export const RedisChannels = {
   order: (orderId: string) => `channel:order:${orderId}`,
   rider: (riderId: string) => `channel:rider:${riderId}`,
   opsDispatch: () => 'channel:ops:dispatch',
+  restaurantOrders: (restaurantId: string) => `channel:restaurant:${restaurantId}`,
   userNotifications: (userId: string) => `channel:notif:user:${userId}`,
   adminNotifications: () => 'channel:notif:admin',
 };
@@ -77,6 +78,7 @@ export const RedisKeys = {
   riderDbFlush: (riderId: string) => `riders:last_db_flush:${riderId}`,
   riderActiveOrders: (riderId: string) => `riders:active_orders:${riderId}`,
   sseTicket: (ticket: string) => `sse:ticket:${ticket}`,
+  restaurantSseTicket: (ticket: string) => `sse:restaurant_ticket:${ticket}`,
   notifTicket: (ticket: string) => `notif:ticket:${ticket}`,
   surgeZone: (zoneId: string) => `surge:zone:${zoneId}`,
   demandHeatmap: (windowMin: number) => `demand:heatmap:v1:${windowMin}`,

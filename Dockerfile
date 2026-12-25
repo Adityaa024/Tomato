@@ -20,6 +20,7 @@ RUN pnpm install --prod --frozen-lockfile
 
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/src/db/migrations ./src/db/migrations
+RUN mkdir -p /app/data/evidence && chown -R node:node /app/data
 
 USER node
 EXPOSE 3000

@@ -89,14 +89,14 @@ export function friendlyEtaText(seconds: number | null | undefined, status?: Ord
 
 export function friendlyDisplayName(name: string | null | undefined): string {
   if (!name) return '';
-  const kMatch = /^Eval Kitchen [0-9a-f]+-(\d+)$/i.exec(name.trim());
-  if (kMatch) return `Tomato Kitchen #${kMatch[1]}`;
-  const cMatch = /^Eval Customer [0-9a-f]+-(\d+)$/i.exec(name.trim());
-  if (cMatch) return `Demo Customer #${cMatch[1]}`;
-  const roMatch = /^Eval Restaurant Owner [0-9a-f]+-(\d+)$/i.exec(name.trim());
-  if (roMatch) return `Kitchen Manager #${roMatch[1]}`;
-  const rMatch = /^Eval Rider [0-9a-f]+-(\d+)$/i.exec(name.trim());
-  if (rMatch) return `Delivery Partner #${rMatch[1]}`;
+  const kMatch = /^Eval Kitchen ([0-9a-f]+)-(\d+)$/i.exec(name.trim());
+  if (kMatch) return `Demo Kitchen ${kMatch[1]!.slice(0, 4).toUpperCase()}-${kMatch[2]}`;
+  const cMatch = /^Eval Customer ([0-9a-f]+)-(\d+)$/i.exec(name.trim());
+  if (cMatch) return `Demo Customer ${cMatch[1]!.slice(0, 4).toUpperCase()}-${cMatch[2]}`;
+  const roMatch = /^Eval Restaurant Owner ([0-9a-f]+)-(\d+)$/i.exec(name.trim());
+  if (roMatch) return `Kitchen Manager ${roMatch[1]!.slice(0, 4).toUpperCase()}-${roMatch[2]}`;
+  const rMatch = /^Eval Rider ([0-9a-f]+)-(\d+)$/i.exec(name.trim());
+  if (rMatch) return `Delivery Partner ${rMatch[1]!.slice(0, 4).toUpperCase()}-${rMatch[2]}`;
   return name;
 }
 

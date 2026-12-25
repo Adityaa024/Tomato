@@ -56,10 +56,31 @@ export type AssignmentState = (typeof ASSIGNMENT_STATES)[number];
 export const BATCH_STATES = ['ACTIVE', 'COMPLETED', 'CANCELLED'] as const;
 export type BatchState = (typeof BATCH_STATES)[number];
 
+export interface MenuAddon {
+  id: string;
+  name: string;
+  price_minor: string;
+  is_veg: boolean;
+  is_available: boolean;
+}
+
+export interface OrderItemAddonSnapshot {
+  id: string;
+  name: string;
+  price_minor: string;
+  price: number;
+}
+
 export interface OrderItem {
   name: string;
   qty: number;
   price: number;
+  menu_item_id?: string;
+  price_minor?: string;
+  line_total_minor?: string;
+  is_veg?: boolean;
+  addons?: OrderItemAddonSnapshot[];
+  cooking_instructions?: string | null;
 }
 
 export interface RouteStop {
@@ -92,10 +113,20 @@ export const restaurants = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
+    description: text('description'),
+    cuisinesJson: jsonb('cuisines_json').$type<string[]>().notNull().default([]),
+    address: text('address'),
+    city: text('city'),
     lat: doublePrecision('lat').notNull(),
     lng: doublePrecision('lng').notNull(),
     zoneId: text('zone_id').notNull(),
     isActive: boolean('is_active').default(true).notNull(),
+    isOpen: boolean('is_open').default(true).notNull(),
+    isDemo: boolean('is_demo').default(false).notNull(),
+    imageUrl: text('image_url'),
+    avgPrepMinutes: integer('avg_prep_minutes').default(20).notNull(),
+    deliveryFeeMinor: bigint('delivery_fee_minor', { mode: 'bigint' }).default(3000n).notNull(),
+    serviceRadiusKm: doublePrecision('service_radius_km').default(8).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -169,11 +200,16 @@ export const orders = pgTable(
     paymentStatus: text('payment_status').$type<PaymentStatus>().notNull().default('PENDING'),
     dispatchStatus: text('dispatch_status').$type<DispatchStatus>().notNull().default('NOT_STARTED'),
     totalMinor: bigint('total_minor', { mode: 'bigint' }).notNull(),
+    subtotalMinor: bigint('subtotal_minor', { mode: 'bigint' }),
+    deliveryFeeMinor: bigint('delivery_fee_minor', { mode: 'bigint' }).notNull().default(0n),
+    isMarketplaceOrder: boolean('is_marketplace_order').notNull().default(false),
     currency: text('currency').notNull().default('INR'),
     itemsJson: jsonb('items_json').$type<OrderItem[]>().notNull().default([]),
     deliveryLat: doublePrecision('delivery_lat').notNull(),
     deliveryLng: doublePrecision('delivery_lng').notNull(),
     deliveryAddress: text('delivery_address'),
+    deliveryInstructions: text('delivery_instructions'),
+    cookingInstructions: text('cooking_instructions'),
     note: text('note'),
     dispatchRound: integer('dispatch_round').notNull().default(1),
     dispatchAttempt: integer('dispatch_attempt').notNull().default(0),
@@ -464,4 +500,278 @@ export const notifications = pgTable(
     index('idx_notifications_user_created').on(t.recipientUserId, t.createdAt),
     index('idx_notifications_role_created').on(t.recipientRole, t.createdAt),
   ],
+);
+
+export const menuItems = pgTable(
+  'menu_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    restaurantId: uuid('restaurant_id')
+      .notNull()
+      .references(() => restaurants.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    category: text('category').notNull(),
+    priceMinor: bigint('price_minor', { mode: 'bigint' }).notNull(),
+    imageUrl: text('image_url'),
+    isVeg: boolean('is_veg').notNull().default(true),
+    isAvailable: boolean('is_available').notNull().default(true),
+    isArchived: boolean('is_archived').notNull().default(false),
+    prepMinutes: integer('prep_minutes').notNull().default(15),
+    addonsJson: jsonb('addons_json').$type<MenuAddon[]>().notNull().default([]),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    check('chk_menu_item_price_nonneg', sql`${t.priceMinor} >= 0`),
+    index('idx_menu_items_restaurant').on(t.restaurantId, t.isArchived, t.category),
+  ],
+);
+
+export const customerAddresses = pgTable(
+  'customer_addresses',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    customLabel: text('custom_label'),
+    houseFlat: text('house_flat'),
+    landmark: text('landmark'),
+    formattedAddress: text('formatted_address').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    check('chk_customer_address_label', sql`${t.label} IN ('HOME','WORK','OTHER')`),
+    index('idx_customer_addresses_user').on(t.userId, t.createdAt),
+  ],
+);
+
+export const favouriteRestaurants = pgTable(
+  'favourite_restaurants',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    restaurantId: uuid('restaurant_id')
+      .notNull()
+      .references(() => restaurants.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_favourite_user_restaurant').on(t.userId, t.restaurantId),
+    index('idx_favourite_user').on(t.userId),
+  ],
+);
+
+export const orderReviews = pgTable(
+  'order_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .unique()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    restaurantId: uuid('restaurant_id')
+      .notNull()
+      .references(() => restaurants.id, { onDelete: 'cascade' }),
+    riderId: uuid('rider_id').references(() => riders.id, { onDelete: 'set null' }),
+    restaurantRating: integer('restaurant_rating').notNull(),
+    deliveryRating: integer('delivery_rating'),
+    comment: text('comment'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    check('chk_review_rest_rating', sql`${t.restaurantRating} BETWEEN 1 AND 5`),
+    check('chk_review_delivery_rating', sql`${t.deliveryRating} IS NULL OR ${t.deliveryRating} BETWEEN 1 AND 5`),
+    index('idx_order_reviews_restaurant').on(t.restaurantId, t.createdAt),
+  ],
+);
+
+export const COMPLAINT_CATEGORIES = [
+  'SPOILED_FOOD',
+  'FOREIGN_OBJECT',
+  'WRONG_ITEM',
+  'MISSING_ITEM',
+  'FOOD_SPILLAGE',
+  'DAMAGED_PACKAGING',
+  'COLD_FOOD',
+  'VEG_NONVEG_MISMATCH',
+  'ALLERGY_CONCERN',
+  'ORDER_NOT_DELIVERED',
+  'DELIVERY_DELAY',
+  'RIDER_UNREACHABLE',
+  'PAYMENT_FAILURE',
+  'DUPLICATE_PAYMENT',
+  'REFUND_NOT_RECEIVED',
+  'RESTAURANT_CANCELLATION',
+  'INCORRECT_DELIVERY_ADDRESS',
+  'OTHER',
+] as const;
+export type ComplaintCategory = (typeof COMPLAINT_CATEGORIES)[number];
+
+export const REFUND_STATUSES = [
+  'REQUESTED',
+  'UNDER_REVIEW',
+  'APPROVED',
+  'PROCESSING',
+  'REFUNDED',
+  'REJECTED',
+] as const;
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
+
+export const REFUND_TYPES = ['FULL', 'PARTIAL_ITEM', 'CANCELLATION'] as const;
+export type RefundType = (typeof REFUND_TYPES)[number];
+
+export interface EvidenceAnalysis {
+  complaint_type: string;
+  visible_findings: string[];
+  evidence_assessment:
+    | 'SUPPORTS_COMPLAINT'
+    | 'NO_CLEAR_VISIBLE_EVIDENCE'
+    | 'INCONCLUSIVE'
+    | 'ELEVATED_FOOD_SAFETY_CONCERN';
+  requires_manual_review: boolean;
+  safety_disclaimer: string;
+  provider?: string;
+}
+
+export const supportConversations = pgTable(
+  'support_conversations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_support_conv_order_customer').on(t.orderId, t.customerId),
+    index('idx_support_conv_customer').on(t.customerId, t.updatedAt),
+  ],
+);
+
+export const complaintEvidence = pgTable(
+  'complaint_evidence',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    incidentId: uuid('incident_id').references(() => incidents.id, { onDelete: 'set null' }),
+    uploaderUserId: uuid('uploader_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    complaintCategory: text('complaint_category').notNull(),
+    affectedItemName: text('affected_item_name'),
+    affectedMenuItemId: uuid('affected_menu_item_id'),
+    storagePath: text('storage_path').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    sha256: text('sha256').notNull(),
+    exifStripped: boolean('exif_stripped').notNull().default(true),
+    aiStatus: text('ai_status').notNull().default('PENDING'),
+    aiAnalysisJson: jsonb('ai_analysis_json').$type<EvidenceAnalysis | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_evidence_order').on(t.orderId, t.createdAt),
+    index('idx_evidence_incident').on(t.incidentId),
+  ],
+);
+
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => supportConversations.id, { onDelete: 'cascade' }),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    evidenceId: uuid('evidence_id').references(() => complaintEvidence.id, { onDelete: 'set null' }),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('idx_support_msgs_conv').on(t.conversationId, t.createdAt)],
+);
+
+export const refunds = pgTable(
+  'refunds',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    incidentId: uuid('incident_id').references(() => incidents.id, { onDelete: 'set null' }),
+    evidenceId: uuid('evidence_id').references(() => complaintEvidence.id, { onDelete: 'set null' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    paymentAmountMinor: bigint('payment_amount_minor', { mode: 'bigint' }).notNull(),
+    amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
+    refundType: text('refund_type').$type<RefundType>().notNull().default('PARTIAL_ITEM'),
+    affectedItemsJson: jsonb('affected_items_json').$type<Array<{ name: string; qty: number; amount_minor: string }>>().notNull().default([]),
+    complaintCategory: text('complaint_category').notNull(),
+    status: text('status').$type<RefundStatus>().notNull().default('REQUESTED'),
+    policyDecision: text('policy_decision').notNull(),
+    reason: text('reason').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    reviewNote: text('review_note'),
+    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    isSimulated: boolean('is_simulated').notNull().default(true),
+    escalated: boolean('escalated').notNull().default(false),
+    appealNote: text('appeal_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('chk_refund_amount_pos', sql`${t.amountMinor} > 0`),
+    check('chk_refund_within_payment', sql`${t.amountMinor} <= ${t.paymentAmountMinor}`),
+    check(
+      'chk_refund_status',
+      sql`${t.status} IN ('REQUESTED','UNDER_REVIEW','APPROVED','PROCESSING','REFUNDED','REJECTED')`,
+    ),
+    check('chk_refund_type', sql`${t.refundType} IN ('FULL','PARTIAL_ITEM','CANCELLATION')`),
+    uniqueIndex('uq_refund_order_idempotency').on(t.orderId, t.idempotencyKey),
+    index('idx_refunds_order').on(t.orderId, t.createdAt),
+    index('idx_refunds_status').on(t.status, t.createdAt),
+    index('idx_refunds_customer').on(t.customerId, t.createdAt),
+  ],
+);
+
+export const refundEvents = pgTable(
+  'refund_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    refundId: uuid('refund_id')
+      .notNull()
+      .references(() => refunds.id, { onDelete: 'cascade' }),
+    fromStatus: text('from_status'),
+    toStatus: text('to_status').notNull(),
+    actorId: uuid('actor_id'),
+    actorRole: text('actor_role').notNull(),
+    message: text('message').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('idx_refund_events_refund').on(t.refundId, t.id)],
 );

@@ -8,8 +8,12 @@ export const registerRequestSchema = z.object({
   password: z.string().min(8).max(128),
   name: z.string().min(1).max(120),
   role: z.enum(['customer', 'restaurant', 'rider']).default('customer'),
-  // Optional profile defaults
+  // Optional profile defaults (lat/lng required for role === 'restaurant')
   restaurant_name: z.string().min(1).max(120).optional(),
+  restaurant_address: z.string().min(1).max(500).optional(),
+  restaurant_city: z.string().min(1).max(120).optional(),
+  cuisines: z.array(z.string().min(1).max(40)).max(8).optional(),
+  service_radius_km: z.number().finite().min(1).max(25).optional(),
   lat: z.number().min(REDIS_GEO_MIN_LAT).max(REDIS_GEO_MAX_LAT).optional(),
   lng: z.number().min(-180).max(180).optional(),
   rider_capacity: z.number().int().min(1).max(10).optional(),

@@ -207,7 +207,6 @@ export function useOpsStream(enabled: boolean, onAuthExpired: () => void): OpsDa
               hasSnapshotRef.current = true;
             }
           } else if (frame.event === 'ops') {
-          } else if (frame.event === 'ops') {
             // Incremental rider location ping -> update marker position immediately without extra API call!
             const riderId = typeof payload.rider_id === 'string' ? payload.rider_id : null;
             const lat = typeof payload.lat === 'number' ? payload.lat : null;

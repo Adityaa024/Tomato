@@ -61,6 +61,9 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = useCallback((token: string, authUser: AuthUser) => {
+    // Always clear any prior demo sandbox so unrelated sessions can never switch into old demo actors.
+    clearEvalSandbox();
+    setEvalSandbox(null);
     saveSession(token, authUser);
     setUser(authUser);
     setExpiredMessage(null);

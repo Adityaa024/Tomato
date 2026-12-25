@@ -12,6 +12,7 @@ import {
   Sun,
   User,
 } from 'lucide-react';
+import { AddressPicker, type SelectedLocation } from '@/components/shared/AddressPicker';
 import { TomatoLogo } from '@/components/shared/TomatoLogo';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api';
@@ -41,6 +42,8 @@ export function AuthGate({
   const [name, setName] = useState('');
   const [role, setRole] = useState<'customer' | 'restaurant' | 'rider'>('customer');
   const [restaurantName, setRestaurantName] = useState('');
+  const [restaurantLocation, setRestaurantLocation] = useState<SelectedLocation | null>(null);
+  const [restaurantCuisines, setRestaurantCuisines] = useState('North Indian');
   const [submitting, setSubmitting] = useState(false);
   const [startingDemo, setStartingDemo] = useState(false);
   const [startingAdminDemo, setStartingAdminDemo] = useState(false);
@@ -92,6 +95,10 @@ export function AuthGate({
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (role === 'restaurant' && !restaurantLocation) {
+      setError('Please search for your restaurant location or place a pin on the map.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await api.register({
@@ -99,8 +106,19 @@ export function AuthGate({
         password,
         name: name.trim(),
         role,
-        ...(role === 'restaurant'
-          ? { restaurant_name: restaurantName.trim() || `${name.trim()}'s Kitchen`, lat: 28.6139, lng: 77.209 }
+        ...(role === 'restaurant' && restaurantLocation
+          ? {
+              restaurant_name: restaurantName.trim() || `${name.trim()}'s Kitchen`,
+              restaurant_address: restaurantLocation.formattedAddress,
+              restaurant_city: restaurantLocation.city,
+              cuisines: restaurantCuisines
+                .split(',')
+                .map((c) => c.trim())
+                .filter(Boolean)
+                .slice(0, 5),
+              lat: restaurantLocation.lat,
+              lng: restaurantLocation.lng,
+            }
           : {}),
         ...(role === 'rider' ? { rider_capacity: 2 } : {}),
       });
@@ -430,14 +448,40 @@ export function AuthGate({
                 </div>
 
                 {role === 'restaurant' && (
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Restaurant name</label>
-                    <input
-                      value={restaurantName}
-                      onChange={(e) => setRestaurantName(e.target.value)}
-                      placeholder="Spice Garden Kitchen"
-                      className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
-                    />
+                  <div className="space-y-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-muted)]/50 p-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Restaurant name</label>
+                      <input
+                        required
+                        value={restaurantName}
+                        onChange={(e) => setRestaurantName(e.target.value)}
+                        placeholder="Spice Garden Kitchen"
+                        className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Cuisines (comma separated)</label>
+                      <input
+                        value={restaurantCuisines}
+                        onChange={(e) => setRestaurantCuisines(e.target.value)}
+                        placeholder="North Indian, Biryani, Tandoor"
+                        className="w-full h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E23744]/25 focus:border-[#E23744]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        Restaurant address &amp; map pin <span className="text-[#E23744]">*</span>
+                      </label>
+                      <AddressPicker
+                        dark={dark}
+                        value={restaurantLocation}
+                        onChange={setRestaurantLocation}
+                        placeholder="Search restaurant street, locality, city…"
+                        compact
+                        heightClass="h-40"
+                        showDevCoords={false}
+                      />
+                    </div>
                   </div>
                 )}
 

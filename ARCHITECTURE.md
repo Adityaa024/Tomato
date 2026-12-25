@@ -140,7 +140,7 @@ Every multi-row dispatch, accept, decline, expire, cancel, and reassign transact
 - Ignores stale (`< -60s`), duplicate, and out-of-order `client_timestamp_ms` packets (`200 accepted: false`) **without** touching `GEOADD`, heartbeat, DB snapshots, or SSE events.
 - Throttles durable PostgreSQL fallback snapshots to `<= 1` write per `15s` per rider.
 
-### G. Route-Aware 2-Order Batching Eligibility (`src/modules/dispatch/batching.ts`)
+### F. Route-Aware 2-Order Batching Eligibility (`src/modules/dispatch/batching.ts`)
 When `ENABLE_BATCHING=true` and a rider (`capacity >= 2`) already holds one `ACTIVE` order `A`, a `READY` candidate order `B` is eligible only if:
 1. Pickup proximity between `A` and `B` is `<= BATCH_MAX_PICKUP_KM` (default `0.5 km`).
 2. Strict pickup-before-dropoff precedence holds across legal stop permutations (`3` permutations when `A` is already `PICKED_UP`, `6` permutations when both pickups are pending).
@@ -149,7 +149,7 @@ When `ENABLE_BATCHING=true` and a rider (`capacity >= 2`) already holds one `ACT
 
 Incompatible candidates are rejected (`BATCH_INCOMPATIBLE`) and dispatch proceeds to the next nearest eligible rider. Existing batching and dispatch selection algorithms are strictly preserved.
 
-### H. Realtime SSE Delivery
+### G. Realtime SSE Delivery
 - Subscribe-before-snapshot eliminates race windows between initial HTTP snapshot and live updates.
 - Ref-counted Valkey Pub/Sub keeps one upstream subscription per active order channel across multiple listeners.
 - Reconnects emit an authoritative current snapshot hydrated from PostgreSQL + Valkey rather than replaying historical events.

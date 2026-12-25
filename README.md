@@ -8,14 +8,14 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![Deployed Commit](https://img.shields.io/badge/Deployed_Commit-337715d-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/337715d)
+[![Deployed Commit](https://img.shields.io/badge/Deployed_Commit-264804a-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/264804a)
 [![Tests](https://img.shields.io/badge/Vitest-27%2F27_Files_%7C_103%2F103_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Valkey 8](https://img.shields.io/badge/Valkey-8-FF4438?style=flat-square)](https://valkey.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-gray?style=flat-square)](LICENSE)
 
-[**Live Application**](https://tomato-live.centralindia.cloudapp.azure.com) · [**Swagger UI (`/docs`)**](https://tomato-live.centralindia.cloudapp.azure.com/docs) · [**OpenAPI JSON**](https://tomato-live.centralindia.cloudapp.azure.com/openapi.json) · [**Health (`/ready`)**](https://tomato-live.centralindia.cloudapp.azure.com/ready) · [**Walkthrough**](WALKTHROUGH.md) · [**Stabilization Report**](FINAL_STABILIZATION_REPORT.md)
+[**Live Application**](https://tomato-live.centralindia.cloudapp.azure.com) · [**Swagger UI (`/docs`)**](https://tomato-live.centralindia.cloudapp.azure.com/docs) · [**OpenAPI JSON**](https://tomato-live.centralindia.cloudapp.azure.com/openapi.json) · [**Health (`/ready`)**](https://tomato-live.centralindia.cloudapp.azure.com/ready) · [**Architecture**](ARCHITECTURE.md) · [**Walkthrough**](WALKTHROUGH.md) · [**Stabilization Report**](FINAL_STABILIZATION_REPORT.md)
 
 <br />
 
@@ -31,7 +31,7 @@
 
 | Metric | Verified Result | Commit / Run Attribution |
 | --- | ---: | --- |
-| **Live Production Status** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) | `337715d` · bundle `index-B0Ar7x8Q.js` |
+| **Live Production Status** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths, `IDEMPOTENCY_KEY_CONFLICT` aligned) | `264804a` · bundle `index-B0Ar7x8Q.js` |
 | **Automated Test Suite** | **`27 / 27` files · `103 / 103` tests** *(unit, contract, race, isolation, multimodal)* | `337715d` (local isolated run; see note below) |
 | **Targeted Live Azure QA** | **`17 / 17` live checks passed** · **`0`** HTTP `5xx` · **`0`** abandoned fixtures | `337715d` (Coimbatore isolated E2E) |
 | **Official-Scale Workload** | **`100` riders · `300` orders · `300 / 300` delivered** (`129.71s` total drain) | `c1857a6` · `run_1798134505302_765e179a` |
@@ -70,6 +70,20 @@
 | **One-Click Interactive Demo** | Click **Start Demo** or **Explore Admin Demo** on the live homepage | **Start Demo** provisions an isolated Gurugram sandbox (`Place Quick Sandbox Order` or `Browse 8 Demo Kitchens`). **Explore Admin Demo** opens a read-only, zero-PII live operations view. |
 
 > **Compatibility Guarantee:** The original **total-based evaluator API** (`POST /api/orders` with `total` + `Idempotency-Key`) and the newer **menu-based customer marketplace** (`menu_items` with server-side pricing and service radius) operate side-by-side without adding any mandatory fields, cart IDs, or city IDs for automated evaluators.
+
+### Test Logins & All 4 JWT Roles (`M1`)
+
+No owner assistance or hardcoded personal passwords are needed to evaluate the platform:
+
+| Role | How to Access / Provision on Live Deployment | Access Scope |
+| --- | --- | --- |
+| **`customer`** | `POST /api/eval/actors` · **Start Demo** button · `POST /api/auth/register` | Own orders, cart/checkout, SSE tracking, addresses, AI support, private photo evidence, mock refunds |
+| **`restaurant`** | `POST /api/eval/actors` · **Start Demo** button · `POST /api/auth/register` *(requires `lat`/`lng`)* | Own menu/settings, owner-scoped live order SSE, `ACCEPTED` / `READY` / pre-pickup `CANCELLED` |
+| **`rider`** | `POST /api/eval/actors` · **Start Demo** button · `POST /api/auth/register` | Own GPS pings, pending offers, accept/decline, assigned `PICKED_UP` / `DELIVERED` |
+| **`demo_admin`** *(public read-only preview)* | Click **Explore Admin Demo** on the landing page (or `POST /api/auth/demo-admin`) | Short-lived 15-min token serving sanitized, zero-PII metrics, coarse (~100m) fleet map, orders, riders & alerts. **All mutating/privileged `/api/admin/*` routes strictly return `403`.** |
+| **`admin`** *(privileged)* | Private CLI only: `scripts/create-admin.ts` | Full operations, reassignment, incident resolution, and refund review. Public signup blocks `role: "admin"` (`422`), and `/api/eval/actors` **never** returns admin tokens. |
+
+> **Why no public unrestricted `admin` credentials are published:** Genuine privileged `admin` access operates across shared live records without tenant isolation, so publishing admin credentials would expose production data and destructive actions. The original automated evaluation runs completely without `admin` access, while real `admin` RBAC/mutations are verified in `tests/integration/phase4.test.ts` and `tests/integration/demo-admin.test.ts`. No private JWTs, passwords, or API keys are committed anywhere in this repository.
 
 ### Complete 12-Step Evaluator API Walkthrough (`curl`)
 
@@ -482,8 +496,23 @@ See [`.env.example`](.env.example) for the complete template (never commit `.env
 
 ---
 
+## Honest AI Usage Log
+
+In accordance with the competition rules (*"Any stack, any AI tool. You must understand every line you ship."*), AI coding assistants (**Google Antigravity / Gemini** and IDE code assistants) were used transparently during this 5-day solo build:
+
+| Area | How AI Was Used | Human Verification & Ownership |
+| --- | --- | --- |
+| **Architecture & Backend (`src/`)** | Drafted modular Fastify 5 + Zod 4 + Drizzle ORM + Valkey Lua + `pg-boss` v12 boilerplate and iterated on concurrency edge cases (lock order, `clock_timestamp()` expiry, anti-stale Lua, raw-`Buffer` HMAC, `BigInt` serialization fix). | Reviewed line-by-line, enforced partial unique indexes and `CHECK` constraints, and verified against live PostgreSQL + Valkey integration & race tests (`27/27` files). |
+| **Frontend (`frontend/`)** | Assisted with React 19 + Tailwind CSS + MapLibre GL workspace layouts, responsive mobile QA, and UX refinements (`AddressPicker`, Start Demo flow, Demo Admin map layout). | Visually inspected real Playwright captures across desktop/mobile and light/dark modes; fixed discovered UI overlaps and stale-bundle/empty-state issues. |
+| **Testing, Simulation & QA** | Helped author integration/race tests, `scripts/simulate.ts`, Playwright E2E scripts, and live black-box verification checks (catching the `BigInt` `500` bug and `IDEMPOTENCY_KEY_CONFLICT` OpenAPI mismatch). | Re-ran suites cleanly against local and Azure deployments; audited database invariants directly in `tomato-postgres` (`0/0/0/0/0`). |
+| **Documentation** | Assisted structuring `README.md`, `ARCHITECTURE.md`, and Mermaid diagrams from verified source files and JSON benchmark logs. | Verified every link, diagram, command, and metric against exact commits and run IDs; no fabricated claims or synthetic stats. |
+| **Runtime AI Feature (M7)** | Integrated `@google/genai` (`gemini-3.5-flash-lite`) for tool-calling support & Vision evidence analysis. | Bounded strictly to 13 ownership-checked read-only tools, post-generation grounding guard, EXIF stripping, prompt-injection defense, and deterministic fallback. |
+
+---
+
 ## Supporting Documentation & License
 
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system architecture, complete PostgreSQL/Valkey data model, concurrency invariants, and technical trade-offs
 - [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md) — original competition brief
 - [WALKTHROUGH.md](WALKTHROUGH.md) — code-linked technical walkthrough
 - [FINAL_STABILIZATION_REPORT.md](FINAL_STABILIZATION_REPORT.md) — bodyless POST, anti-stale GPS, OpenAPI 3.1, unified freshness, `100r/300o` evidence

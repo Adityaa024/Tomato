@@ -139,6 +139,9 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/api/support/conversations/:orderId/messages',
     {
       onRequest: authenticateRequest,
+      config: {
+        rateLimit: { max: 20, timeWindow: '1 minute' },
+      },
       schema: {
         tags: ['Support'],
         summary: 'Send a conversational support message with complaint detection and grounded AI tools',
@@ -221,6 +224,9 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/api/support/orders/:orderId/evidence',
     {
       onRequest: authenticateRequest,
+      config: {
+        rateLimit: { max: 15, timeWindow: '1 minute' },
+      },
       schema: {
         tags: ['Support'],
         summary: 'Upload food/packaging photo evidence (EXIF stripped, validated, analyzed by Gemini Vision)',

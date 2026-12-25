@@ -107,7 +107,7 @@ erDiagram
 - **`riders:geo`** (`GEO`): Longitude-first live coordinates queried via `GEOSEARCH` (`2 → 4 → 7 → 10 km` expanding radius).
 - **`riders:heartbeat`** (`ZSET`): Server-time epoch scores driving `≤30s ONLINE`, `31–60s STALE`, `>60s OFFLINE` detection.
 - **`riders:meta:<id>`** (`HASH`): Last accepted `client_timestamp_ms`, speed, heading, and snapshot metadata (prevents out-of-order overwrites atomically inside `RECORD_PING_LUA`).
-- **Rate-limit keys:** Atomic per-actor sliding/window counters shared across requests (`429` without penalizing other actors on the same IP).
+- **Rate-limit keys:** Atomic per-actor sliding/window counters shared across requests (`600/min` global + route-specific caps: `30/min` `/api/auth/login` & `/api/auth/register`, `60/min` `/api/eval/actors`, `20/min` `/api/support/ask` & `/messages`, `15/min` `/evidence`; returns `429` without penalizing other actors on the same IP).
 - **Pub/Sub channels:** Ref-counted per-order tracking, per-restaurant live orders, notifications, and admin operations streams.
 
 ---
@@ -140,7 +140,16 @@ Every multi-row dispatch, accept, decline, expire, cancel, and reassign transact
 - Ignores stale (`< -60s`), duplicate, and out-of-order `client_timestamp_ms` packets (`200 accepted: false`) **without** touching `GEOADD`, heartbeat, DB snapshots, or SSE events.
 - Throttles durable PostgreSQL fallback snapshots to `<= 1` write per `15s` per rider.
 
-### F. Realtime SSE Delivery
+### G. Route-Aware 2-Order Batching Eligibility (`src/modules/dispatch/batching.ts`)
+When `ENABLE_BATCHING=true` and a rider (`capacity >= 2`) already holds one `ACTIVE` order `A`, a `READY` candidate order `B` is eligible only if:
+1. Pickup proximity between `A` and `B` is `<= BATCH_MAX_PICKUP_KM` (default `0.5 km`).
+2. Strict pickup-before-dropoff precedence holds across legal stop permutations (`3` permutations when `A` is already `PICKED_UP`, `6` permutations when both pickups are pending).
+3. Combined route detour ratio vs. separate solo trips is `<= BATCH_MAX_DETOUR_RATIO` (default `1.35`).
+4. Extra ETA delay added to existing order `A` is `<= BATCH_MAX_EXTRA_DELAY_SECONDS` (default `600s`).
+
+Incompatible candidates are rejected (`BATCH_INCOMPATIBLE`) and dispatch proceeds to the next nearest eligible rider. Existing batching and dispatch selection algorithms are strictly preserved.
+
+### H. Realtime SSE Delivery
 - Subscribe-before-snapshot eliminates race windows between initial HTTP snapshot and live updates.
 - Ref-counted Valkey Pub/Sub keeps one upstream subscription per active order channel across multiple listeners.
 - Reconnects emit an authoritative current snapshot hydrated from PostgreSQL + Valkey rather than replaying historical events.
@@ -168,6 +177,6 @@ Authentication runs in Fastify **`onRequest`** before schema validation so unaut
 | **PostgreSQL 17 + `pg-boss` v12** | Kafka / RabbitMQ / SQS | Single ACID transaction atomically persists state changes *and* dispatch jobs (`fromDrizzle(tx)`) without dual-write failure modes or extra broker ops. Trade-off: lower ceiling than Kafka at millions of events/sec, more than sufficient for 50k orders/day. |
 | **Valkey GEO + Lua** | PostGIS on every GPS ping | Sub-millisecond in-memory `GEOADD` / `GEOSEARCH` + atomic anti-stale Lua avoids hot-row PostgreSQL bloat at `5s` ping cadence. Trade-off: requires 15s-throttled DB snapshots and reconciler rebuild on Valkey flush. |
 | **Server-Sent Events (SSE)** | WebSockets | Unidirectional server→client updates fit order tracking natively over HTTPS/HTTP2 with standard Bearer/ticket auth and Caddy `flush_interval -1`. Trade-off: snapshot-on-reconnect instead of durable historical event replay. |
-| **Haversine × Road Factor ETA** | OSRM / Google Directions API | Zero external paid dependencies, deterministic, fast, and updated live on every rider ping (`method: "haversine_road_factor"`). Trade-off: not live turn-by-turn road traffic prediction. |
+| **Haversine × Road Factor ETA** | OSRM / Google Directions API | Zero external paid dependencies, deterministic, fast, and updated live on every rider ping (`ETA_ROAD_FACTOR=1.25`, `ETA_SPEED_KMH=20`, `method: "haversine_road_factor"`). Trade-off: not live turn-by-turn road traffic prediction. |
 | **Single-Region Azure VM (`Standard_D2s_v5`)** | Managed Kubernetes / Multi-region HA | Low-cost, predictable Docker Compose footprint running separate `api`/`worker` containers that delivered `300/300` orders cleanly in `129.71s`. Trade-off: single point of failure without multi-VM HA. |
 | **Simulated Payments & Refunds** | Live PSP (Razorpay/Stripe) | Safe, auditable competition demo using HMAC-SHA256 webhook verification (`whsec_aiopen_r2_test`) and `FOR UPDATE` mock refunds. Trade-off: no real money settlement. |

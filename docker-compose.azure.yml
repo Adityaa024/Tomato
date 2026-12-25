@@ -82,7 +82,7 @@ services:
       REDIS_URL: redis://valkey:6379
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       METRICS_TOKEN: ${METRICS_TOKEN:?METRICS_TOKEN is required}
-      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-false}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}

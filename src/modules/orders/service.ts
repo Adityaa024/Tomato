@@ -572,9 +572,12 @@ async function assertCanMutateOrder(
       throw Errors.forbidden('FORBIDDEN_RIDER_ACCESS', 'Rider profile missing from token');
     }
     if (order.assignedRiderId !== claims.riderId) {
+      const canRiderPerformTarget = targetStatus === 'PICKED_UP' || targetStatus === 'DELIVERED';
       throw Errors.forbidden(
         'FORBIDDEN_RIDER_ACCESS',
-        `Only the assigned rider may transition this order to ${targetStatus}`,
+        canRiderPerformTarget
+          ? `Only the assigned rider may transition this order to ${targetStatus}`
+          : `Role 'rider' is not authorized to transition this order to ${targetStatus}`,
       );
     }
   }

@@ -56,7 +56,7 @@ services:
       DATABASE_DIRECT_URL: postgres://tomato:tomato@postgres:5432/tomato_live
       REDIS_URL: redis://valkey:6379
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-64-char-random-secret-before-deploying-live}
-      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-false}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}

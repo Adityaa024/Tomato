@@ -178,7 +178,7 @@ Official competition rubric weights (shown separately from evaluation results): 
 | **G2** Simulator (`200+` orders / `100` riders) | Configurable concurrent HTTPS simulator with monotonic latencies, run-scoped order ID manifest, and `5s` rider GPS loops | [`scripts/simulate.ts`](scripts/simulate.ts), [`LIVE_BENCHMARK_REPORT.md`](LIVE_BENCHMARK_REPORT.md) | **VERIFIED** |
 | **B1** Route-Aware 2-Order Batching | Evaluates detour ratio & SLA bounds before pairing two compatible orders on one rider; prunes/completes superseded batches atomically | [`src/modules/dispatch/batching.ts`](src/modules/dispatch/batching.ts), `tests/unit/batching.test.ts`, `phase4.test.ts` | **VERIFIED** |
 | **B2** Surge-Aware Assignment | Computes dynamic zone demand/supply multipliers (`waiting_orders`, `online_riders`, `free_capacity_slots`) without violating mandatory nearest eligible rider ordering | [`src/modules/dispatch/surge.ts`](src/modules/dispatch/surge.ts), `nearest-rider-dispatch.test.ts` (H & I), `phase4.test.ts` | **VERIFIED** |
-| **B3** Rate Limiting | Shared Valkey atomic per-actor rate limiting returning HTTP `429` without penalizing other actors on the same IP | [`src/app.ts`](src/app.ts), `tests/integration/phase4.test.ts` | **VERIFIED** |
+| **B3** Rate Limiting | Shared Valkey atomic per-actor rate limiting (`600/min` global + route-specific caps: `30/min` login/register, `60/min` eval actors, `20/min` AI support chat, `15/min` image evidence upload) returning HTTP `429` without penalizing other actors on the same IP | [`src/infra/rateLimit.ts`](src/infra/rateLimit.ts), `tests/integration/phase4.test.ts` | **VERIFIED** |
 
 ---
 
@@ -369,8 +369,8 @@ stateDiagram-v2
 | **Idempotent orders & webhooks** | `Idempotency-Key` + canonical SHA-256 request hash prevents silent duplicate orders (`409` on payload mismatch). Webhooks dedup by `event_id` + body hash. | [`src/modules/orders/service.ts`](src/modules/orders/service.ts), [`src/modules/payments/service.ts`](src/modules/payments/service.ts) |
 | **Active & reserved capacity** | `PENDING` offers increment `reserved_count`; accept moves `reserved → active`; expire/decline/cancel decrement `reserved_count`; deliver/cancel post-pickup decrement `active_count`. Enforced by `CHECK (active_count + reserved_count <= capacity)`. | [`src/modules/dispatch/service.ts`](src/modules/dispatch/service.ts) |
 | **Unified freshness semantics** | Single `classifyRiderFreshness()` shared by rider summary, tracking SSE, admin dashboards, AI tools, and delay classifier (`≤30s ONLINE`, `31–60s STALE`, `>60s OFFLINE`). | [`src/modules/locations/service.ts`](src/modules/locations/service.ts) |
-| **ETA estimation** | Haversine distance × road factor (`1.4`) ÷ nominal city speed (`22 km/h`) + dropoff buffer; labeled `method: "haversine_road_factor"`. | [`src/modules/tracking/eta.ts`](src/modules/tracking/eta.ts) |
-| **Route-aware batching** | Checks pickup proximity, detour ratio, and SLA limits before assigning a second order to a rider. | [`src/modules/dispatch/batching.ts`](src/modules/dispatch/batching.ts) |
+| **ETA estimation** | Haversine distance × road factor (`1.25`) ÷ nominal city speed (`20 km/h`) + dropoff buffer (`60s`); labeled `method: "haversine_road_factor"`. | [`src/modules/tracking/eta.ts`](src/modules/tracking/eta.ts) |
+| **Route-aware batching** | Pairs at most one `READY` candidate order B with one existing `ACTIVE` order A held by a rider (`capacity >= 2`) only when pickup distance `<= BATCH_MAX_PICKUP_KM` (`0.5 km`), route detour ratio `<= BATCH_MAX_DETOUR_RATIO` (`1.35`), and added ETA delay on order A `<= BATCH_MAX_EXTRA_DELAY_SECONDS` (`600s`) across all legal pickup-before-dropoff stop permutations. | [`src/modules/dispatch/batching.ts`](src/modules/dispatch/batching.ts) |
 | **Grounded AI & concurrent refunds** | LLM only calls `13` read-only ownership-bound tools; `groundingGuard.ts` blocks fabricated statuses. Refund requests lock `orders` `FOR UPDATE` so `reserved + refunded <= payment_amount_minor`. | [`src/modules/support/groundingGuard.ts`](src/modules/support/groundingGuard.ts), [`src/modules/refunds/service.ts`](src/modules/refunds/service.ts) |
 
 <details>
@@ -450,7 +450,7 @@ pnpm -C frontend exec tsc --noEmit && pnpm -C frontend build
 pnpm exec vitest run --fileParallelism=false
 
 # Concurrent simulator (local or staging)
-pnpm simulate -- --target http://localhost:3000 --riders 100 --orders 300 --submit-window 120
+pnpm simulate -- --base-url=http://localhost:3000 --riders=100 --orders=300 --submit-window-sec=120
 ```
 
 ### 3. Docker Compose (Local or Production Azure)
@@ -474,7 +474,7 @@ See [`.env.example`](.env.example) for the complete template (never commit `.env
 | `DATABASE_URL` / `DATABASE_DIRECT_URL` | `postgres://tomato:tomato@localhost:5432/tomato_live` | PostgreSQL pool & direct `pg-boss` `LISTEN/NOTIFY` URL |
 | `REDIS_URL` | `redis://localhost:6379` | Valkey 8 / Redis 7+ connection |
 | `JWT_SECRET` | *(required, ≥32 chars)* | HS256 signing secret |
-| `ENABLE_EVAL_HOOKS` | `false` | Enables `POST /api/eval/actors` (`true` for evaluation deployment) |
+| `ENABLE_EVAL_HOOKS` | `false` *(default in templates)* | Enables `POST /api/eval/actors` (explicitly `true` only on the dedicated evaluation deployment) |
 | `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | Public evaluation test fixture HMAC secret |
 | `OFFER_TTL_SECONDS` / `RIDER_OFFLINE_SECONDS` | `30` / `60` | Offer acceptance deadline & offline threshold |
 | `DEFAULT_SERVICE_RADIUS_KM` / `DEFAULT_DELIVERY_FEE_MINOR` | `8` / `3000` | Marketplace radius & default ₹30 delivery fee |
@@ -488,7 +488,7 @@ See [`.env.example`](.env.example) for the complete template (never commit `.env
 
 ## Known Limitations
 
-- **ETA model:** Uses Haversine straight-line distance × road factor (`1.4`) ÷ nominal city speed (`22 km/h`) rather than live turn-by-turn road routing or traffic feeds.
+- **ETA model:** Uses Haversine straight-line distance × road factor (`1.25`) ÷ nominal city speed (`20 km/h`) rather than live turn-by-turn road routing or traffic feeds.
 - **SSE reconnect behavior:** Reconnects emit an authoritative current snapshot hydrated from PostgreSQL + Valkey rather than replaying a durable historical event log.
 - **Simulated payments & refunds:** All payments and refunds are mock demonstration records — no real money is charged or refunded.
 - **AI vision & provider limits:** Photographs cannot establish bacterial contamination, allergens, or food poisoning; food-safety and uncertain complaints always escalate to human review. Free-tier rate limits fall back transparently to `deterministic-fallback`.

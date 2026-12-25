@@ -86,7 +86,6 @@ export async function getOrderRefundSummary(orderId: string) {
     reserved_or_refunded: minorToMajor(reservedOrRefundedMinor),
     completed_refunded_minor: completedRefundedMinor.toString(),
     completed_refunded: minorToMajor(completedRefundedMinor),
-    raw_reserved_minor: reservedOrRefundedMinor,
   };
 }
 

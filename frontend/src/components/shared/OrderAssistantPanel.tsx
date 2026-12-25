@@ -297,7 +297,7 @@ export function OrderAssistantPanel({
           type="button"
           disabled={!activeOrderId}
           onClick={() => setShowPhotoBox((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-full border border-[#E23744]/40 bg-[#FEF2F2] dark:bg-red-500/10 px-3 py-1 text-[11px] font-medium text-[#E23744] cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-full border border-[#E23744]/40 bg-[#FEF2F2] dark:bg-red-500/10 px-3 py-1 text-[11px] font-medium text-[#E23744] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Camera className="h-3 w-3" /> Attach Photo
         </button>
@@ -338,7 +338,7 @@ export function OrderAssistantPanel({
       </div>
 
       {/* Photo Evidence Upload Panel */}
-      {showPhotoBox && (
+      {showPhotoBox && activeOrderId && (
         <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 p-3.5 space-y-2.5 text-xs">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">

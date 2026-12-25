@@ -188,7 +188,13 @@ export const marketplaceRoutes: FastifyPluginAsyncZod = async (app) => {
         if (favOnlyBool && !favSet.has(r.id)) continue;
 
         const rItems = itemsByRest.get(r.id) ?? [];
-        // Hide pure legacy eval kitchens that have no menu items when searching by dish/cuisine/veg/price
+        const isLegacyEmptyEvalKitchen =
+          !r.isDemo && rItems.length === 0 && r.cuisinesJson.length === 0 && /^Eval Kitchen\b/i.test(r.name);
+        // Hide pure legacy eval kitchens (0 menu items, no cuisines) from customer marketplace discovery/search
+        // so customers don't hit empty "No dishes" screens. Evaluator order APIs remain completely untouched.
+        if (isLegacyEmptyEvalKitchen) {
+          continue;
+        }
         if ((vegOnlyBool || maxPriceMinor !== null || cuisineLower) && rItems.length === 0 && !r.cuisinesJson.length) {
           continue;
         }

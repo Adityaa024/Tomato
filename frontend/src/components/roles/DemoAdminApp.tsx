@@ -306,23 +306,27 @@ export function DemoAdminApp({
       )}
 
       {tab === 'map' && (
-        <div className="relative h-[calc(100vh-11rem)] w-full">
-          <div className="absolute top-3 left-3 z-10 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-lg px-3 py-1.5 shadow-sm text-xs">
-            <span className="font-semibold">{onlineRidersCount} online</span>
-            <span className="text-gray-400">·</span>
-            <span>Coarse coordinates (~100m)</span>
+        <div className="flex flex-col h-[calc(100vh-11rem)] w-full">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] border-b border-[var(--border-color)] px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-gray-900 dark:text-white">{onlineRidersCount} online</span>
+              <span className="text-gray-400">·</span>
+              <span className="text-gray-600 dark:text-gray-300">Coarse coordinates (~100m)</span>
+            </div>
             <Button size="xs" variant={showHeatmap ? 'default' : 'outline'} onClick={() => setShowHeatmap((v) => !v)}>
               {showHeatmap ? 'Heatmap On' : 'Heatmap Off'}
             </Button>
           </div>
-          <DeliveryMap
-            dark={dark}
-            className="h-full w-full"
-            riders={mapRiders}
-            restaurants={(snapshot?.restaurants ?? []).map((r) => ({ id: r.id, name: r.name, lat: r.lat, lng: r.lng, zone_id: r.zone_id }))}
-            demandZones={heatmap?.zones ?? []}
-            showHeatmap={showHeatmap}
-          />
+          <div className="relative flex-1 min-h-0 w-full">
+            <DeliveryMap
+              dark={dark}
+              className="h-full w-full"
+              riders={mapRiders}
+              restaurants={(snapshot?.restaurants ?? []).map((r) => ({ id: r.id, name: r.name, lat: r.lat, lng: r.lng, zone_id: r.zone_id }))}
+              demandZones={heatmap?.zones ?? []}
+              showHeatmap={showHeatmap}
+            />
+          </div>
         </div>
       )}
 

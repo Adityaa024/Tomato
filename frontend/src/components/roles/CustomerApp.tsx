@@ -503,6 +503,38 @@ export function CustomerApp({
     }
   }
 
+  async function handleQuickSandboxOrder() {
+    const restActor = evalSandbox?.actors.find((a) => a.role === 'restaurant');
+    if (!restActor || !evalSandbox?.near) return;
+    setBusy('quick-demo');
+    try {
+      const created = await api.createOrder(`demo-${crypto.randomUUID()}`, {
+        restaurant_id: restActor.id,
+        total: 499,
+        delivery: {
+          lat: evalSandbox.near.lat + 0.008,
+          lng: evalSandbox.near.lng + 0.006,
+          address: 'Demo Delivery Pin (Gurugram Sandbox)',
+        },
+        note: 'Guided Demo Order',
+      });
+      await loadOrders();
+      setSelectedOrderId(created.id);
+      setNotice({
+        tone: 'ok',
+        text: `Demo ${friendlyOrderRef(created.id)} placed! Click Confirm Payment next.`,
+      });
+      setTab('orders');
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof ApiError ? friendlyErrorMessage(err.code, err.message) : 'Could not place demo order.',
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function handleOpenReceipt(orderId: string) {
     try {
       const res = await api.getOrderReceipt(orderId);
@@ -556,7 +588,7 @@ export function CustomerApp({
 
   const pageTitle =
     tab === 'explore'
-      ? activeRest ? activeRest.name : 'Order Food'
+      ? activeRest ? friendlyDisplayName(activeRest.name) : 'Order Food'
       : tab === 'cart'
         ? 'Cart & Checkout'
         : tab === 'orders'
@@ -779,15 +811,41 @@ export function CustomerApp({
               ))}
             </div>
           ) : restaurants.length === 0 ? (
-            <div className="surface-card p-12 text-center space-y-2">
+            <div className="surface-card p-12 text-center space-y-3">
               <Store className="h-8 w-8 text-gray-300 mx-auto" />
-              <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">No serviceable restaurants found nearby</p>
-              <p className="text-xs text-gray-500 max-w-md mx-auto">
-                Change your delivery location (our 8 demonstration kitchens are seeded around Connaught Place, New Delhi) or clear filters.
+              <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                {evalSandbox ? 'Your isolated sandbox is ready' : 'No serviceable restaurants found nearby'}
               </p>
-              <Button size="sm" variant="outline" onClick={() => { setSearchQ(''); setCuisineFilter('All'); setVegOnly(false); setFavOnly(false); setMaxPrice(undefined); setDeliveryLoc(DEFAULT_DELIVERY_LOC); }}>
-                Reset to Demo Region
-              </Button>
+              <p className="text-xs text-gray-500 max-w-md mx-auto">
+                {evalSandbox
+                  ? 'Place a quick ₹499 demo order to test the live Gurugram restaurant → rider dispatch loop, or browse our 8 stocked demo restaurants in Connaught Place.'
+                  : 'Change your delivery location (our 8 demonstration kitchens are seeded around Connaught Place, New Delhi) or clear filters.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {evalSandbox && (
+                  <Button
+                    size="sm"
+                    disabled={busy === 'quick-demo'}
+                    onClick={() => void handleQuickSandboxOrder()}
+                  >
+                    {busy === 'quick-demo' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Place Quick Sandbox Order (₹499)'}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearchQ('');
+                    setCuisineFilter('All');
+                    setVegOnly(false);
+                    setFavOnly(false);
+                    setMaxPrice(undefined);
+                    setDeliveryLoc(DEFAULT_DELIVERY_LOC);
+                  }}
+                >
+                  {evalSandbox ? 'Browse 8 Demo Kitchens (Connaught Place)' : 'Reset to Demo Region'}
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -820,6 +878,7 @@ export function CustomerApp({
                       {r.is_demo && <Badge variant="neutral">Demo Catalog</Badge>}
                       {!r.is_open && <Badge variant="red">Closed</Badge>}
                       {!r.is_serviceable && <Badge variant="amber">Out of Range</Badge>}
+                      {r.menu_item_count === 0 && <Badge variant="neutral">No menu yet</Badge>}
                     </div>
                   </div>
                   <div className="p-4 flex-1 flex flex-col justify-between gap-2">
@@ -885,7 +944,24 @@ export function CustomerApp({
           {menuLoading ? (
             <div className="surface-card p-8 text-center text-sm text-gray-500">Loading menu…</div>
           ) : groupedMenu.length === 0 ? (
-            <div className="surface-card p-8 text-center text-sm text-gray-500">No dishes match the current filter.</div>
+            <div className="surface-card p-8 text-center space-y-2">
+              <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                {activeMenu.length === 0
+                  ? 'This restaurant hasn’t added any dishes yet.'
+                  : vegOnly
+                    ? 'No vegetarian dishes match the current filter.'
+                    : 'No dishes match the current filter.'}
+              </p>
+              {activeMenu.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  Add dishes from the Restaurant Dashboard → Menu, or go back to browse our 8 stocked demo restaurants.
+                </p>
+              ) : vegOnly ? (
+                <Button size="xs" variant="outline" onClick={() => setVegOnly(false)}>
+                  Clear Veg Filter
+                </Button>
+              ) : null}
+            </div>
           ) : (
             groupedMenu.map(([category, items]) => (
               <section key={category} className="space-y-2.5">

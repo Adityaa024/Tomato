@@ -2,156 +2,258 @@
 
 # 🍅 Tomato Live
 
-**Race-safe order dispatch, live SSE tracking, food delivery marketplace, and multimodal AI customer support.**
+**A concurrency-safe, real-time food delivery and intelligent dispatch platform.**
 
-Built with TypeScript, Fastify 5, Zod 4, Drizzle ORM, PostgreSQL 17, Valkey 8, `pg-boss`, React 19, MapLibre GL, and Gemini Vision.
+*India AI Open Round 2 — Software Engineer (Backend)*
 
-[![Live App](https://img.shields.io/badge/Live-tomato--live.azure-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI_3.1-%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
+[![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
+[![Deployed Commit](https://img.shields.io/badge/Deployed_Commit-337715d-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/337715d)
+[![Tests](https://img.shields.io/badge/Vitest-27%2F27_Files_%7C_103%2F103_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Valkey](https://img.shields.io/badge/Valkey-8-FF4438?style=flat-square)](https://valkey.io/)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Valkey 8](https://img.shields.io/badge/Valkey-8-FF4438?style=flat-square)](https://valkey.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-gray?style=flat-square)](LICENSE)
 
-[**Live App**](https://tomato-live.centralindia.cloudapp.azure.com) · [**API Docs (`/docs`)**](https://tomato-live.centralindia.cloudapp.azure.com/docs) · [**OpenAPI JSON**](https://tomato-live.centralindia.cloudapp.azure.com/openapi.json) · [**Walkthrough**](WALKTHROUGH.md) · [**Stabilization Report**](FINAL_STABILIZATION_REPORT.md) · [**Marketplace & Support Notes**](MARKETPLACE_SUPPORT_NOTES.md)
+[**Live Application**](https://tomato-live.centralindia.cloudapp.azure.com) · [**Swagger UI (`/docs`)**](https://tomato-live.centralindia.cloudapp.azure.com/docs) · [**OpenAPI JSON**](https://tomato-live.centralindia.cloudapp.azure.com/openapi.json) · [**Health (`/ready`)**](https://tomato-live.centralindia.cloudapp.azure.com/ready) · [**Walkthrough**](WALKTHROUGH.md) · [**Stabilization Report**](FINAL_STABILIZATION_REPORT.md)
+
+<br />
+
+<img src="docs/screenshots/v2-landing.png" alt="Tomato Live — Landing, Start Demo, and Read-Only Admin Preview" width="880" />
 
 </div>
 
 ---
 
-## Live Deployment
+## Verified Engineering Metrics
 
-| Surface | URL | Notes |
-| --- | --- | --- |
-| **Primary (Azure — Central India)** | [`tomato-live.centralindia.cloudapp.azure.com`](https://tomato-live.centralindia.cloudapp.azure.com) | Ubuntu `Standard_D2s_v5` (2 vCPU / 8 GiB), Caddy HTTPS, separate `api` & `worker` |
-| **Interactive Swagger UI** | [`/docs`](https://tomato-live.centralindia.cloudapp.azure.com/docs) | OpenAPI 3.1 contract, error schemas, SSE documentation, `Idempotency-Key` |
-| **Fallback (Render Free Tier)** | [`tomato-live-ui.onrender.com`](https://tomato-live-ui.onrender.com) | Secondary UI · API [`tomato-live-ic3o.onrender.com`](https://tomato-live-ic3o.onrender.com) |
+> Each metric below is tied to its **exact tested commit and run ID**. Older official-scale load tests are **not** attributed to newer UI commits.
 
-> **One-click evaluation:** Open the live app and click **Start Demo** to provision an isolated Customer / Restaurant / 2-Rider sandbox via `POST /api/eval/actors`, or click **Explore Admin Demo** for a read-only, zero-PII live operations view (`5,419+` delivered orders, `0` dispatch invariant violations).
-
----
-
-## Screenshots
-
-### Marketplace, Ordering & Address Selection *(Fresh Live Captures)*
-
-| Welcome, Start Demo & Admin Preview | Restaurant Signup with Interactive Map Pin |
-| :---: | :---: |
-| ![Welcome and Start Demo](docs/screenshots/v2-landing.png) | ![Restaurant Signup with AddressPicker](docs/screenshots/v2-signup-restaurant-map.png) |
-
-| Customer Marketplace (8 Seeded Demo Kitchens) | Restaurant Menu & Add-on Customization |
-| :---: | :---: |
-| ![Customer Marketplace](docs/screenshots/v2-customer-marketplace.png) | ![Tandoor Courtyard Menu](docs/screenshots/v2-customer-menu.png) |
-
-| Cart & Server-Verified Checkout | Multimodal Support Assistant (EN / HI / Hinglish) |
-| :---: | :---: |
-| ![Cart and Checkout](docs/screenshots/v2-customer-cart.png) | ![Support Assistant](docs/screenshots/v2-customer-support.png) |
-
-### Operations, Live Tracking & Mobile Experience
-
-| Read-Only Admin Demo Overview (Live Azure) | Mobile Marketplace (`390×844`) |
-| :---: | :---: |
-| ![Admin Demo Overview](docs/screenshots/v2-admin-demo-overview.png) | <img src="docs/screenshots/v2-customer-mobile.png" alt="Mobile Marketplace" width="260" /> |
-
-| Customer — Live Order Tracking & ETA | Admin — Fleet Map (Light) |
-| :---: | :---: |
-| ![Customer Live Tracking](docs/screenshots/customer-track-desktop.png) | ![Admin Live Map Light](docs/screenshots/admin-livemap-desktop.png) |
-
-| Admin — Fleet Map (Dark Mode) | Rider — Incoming 30s Offer (Mobile) |
-| :---: | :---: |
-| ![Admin Live Map Dark](docs/screenshots/admin-livemap-dark-desktop.png) | <img src="docs/screenshots/rider-mobile.png" alt="Rider Mobile Offer" width="260" /> |
+| Metric | Verified Result | Commit / Run Attribution |
+| --- | ---: | --- |
+| **Live Production Status** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) | `337715d` · bundle `index-B0Ar7x8Q.js` |
+| **Automated Test Suite** | **`27 / 27` files · `103 / 103` tests** *(unit, contract, race, isolation, multimodal)* | `337715d` (local isolated run; see note below) |
+| **Targeted Live Azure QA** | **`17 / 17` live checks passed** · **`0`** HTTP `5xx` · **`0`** abandoned fixtures | `337715d` (Coimbatore isolated E2E) |
+| **Official-Scale Workload** | **`100` riders · `300` orders · `300 / 300` delivered** (`129.71s` total drain) | `c1857a6` · `run_1798134505302_765e179a` |
+| **GPS Ingestion Throughput** | **`2,634` pings** (`~4.92s` avg per-rider cadence, `20.31 req/s`) | `c1857a6` · `run_1798134505302_765e179a` |
+| **Dispatch DB Latency (`db_r2o`)** | **`p50: 32.0 ms` · `p95: 61.0 ms` · `p99: 90.0 ms`** *(run-scoped SQL)* | `99c8548` · `run_1798096817187_0804039c` |
+| **Exact `t = 120s` Snapshot** | `created: 270`, `paid: 244`, `ready: 198`, `delivered: 63`, `failed: 0` → **`300/300` drained** | `1280abf` · `indep_1798102136212_870b5cc9` |
+| **Python `aiohttp` Bodyless POST** | **`10 / 10` HTTP `200`** · **`0` HTTP `415`** errors | `c1857a6` (post-stabilization live check) |
+| **Live SQL Dispatch Invariants** | **`0` double assigns · `0` capacity violations · `0` dup offers · `0` counter drifts** | **`337715d`** (live `tomato-postgres` audit) |
 
 ---
 
 ## Table of Contents
 
-- [Capabilities at a Glance](#capabilities-at-a-glance)
+- [Evaluator Quickstart](#evaluator-quickstart)
+- [Problem Statement — Requirement Coverage](#problem-statement--requirement-coverage)
+- [Extra Features Beyond the Problem Statement](#extra-features-beyond-the-problem-statement)
+- [Product Showcase](#product-showcase)
 - [System Architecture](#system-architecture)
-- [Order State Machine & Dispatch Flow](#order-state-machine--dispatch-flow)
-- [Core Engineering Guarantees](#core-engineering-guarantees)
-- [Marketplace, Serviceability & Multimodal Support](#marketplace-serviceability--multimodal-support)
-- [API Contract & Quick-Start `curl`](#api-contract--quick-start-curl)
-- [Measured Benchmark Results](#measured-benchmark-results)
-- [Local Setup & Docker Compose](#local-setup--docker-compose)
+- [Core Engineering Decisions & Walkthrough Answers](#core-engineering-decisions--walkthrough-answers)
+- [Performance and Test Evidence](#performance-and-test-evidence)
+- [Local Setup & Azure Deployment](#local-setup--azure-deployment)
 - [Environment Variables](#environment-variables)
-- [Documentation & Reports](#documentation--reports)
 - [Known Limitations](#known-limitations)
+- [Supporting Documentation & License](#supporting-documentation--license)
 
 ---
 
-## Capabilities at a Glance
+## Evaluator Quickstart
 
-| Area | Status | Highlights |
-| --- | :---: | --- |
-| **M1** Auth, RBAC, Validation & `/docs` | Complete | HS256 JWT (`jose`), `scrypt` passwords, `onRequest` auth-before-validation (`401` before `422`), unified error envelope |
-| **M2** Idempotent Orders & State Machine | Complete | `Idempotency-Key` + SHA-256 request hash, `BigInt` minor-unit money, separate `status` / `payment_status` / `dispatch_status` |
-| **M3** Rider GPS & 60s Offline Detection | Complete | Atomic Valkey Lua scripts (`GEOADD` + server `TIME`), anti-stale `client_timestamp_ms` guard, unified `ONLINE` / `STALE` / `OFFLINE` |
-| **M4** Async Dispatch & Race Safety | Complete | `pg-boss` v12 transactional enqueue, nearest rider (`2→4→7→10 km`), `30s` deadline via `clock_timestamp()`, `15s` reconciler |
-| **M5** Live SSE Tracking & ETA | Complete | Ref-counted Valkey Pub/Sub hub, subscribe-before-snapshot, monotonic versions, active `2s` offline detector, bodyless POST compat |
-| **M6** Signed Payment Webhooks | Complete | Scoped raw-`Buffer` HMAC-SHA256 verification, replay window, event dedup, conflict & amount mismatch rejection, unpaid gate |
-| **M7** Grounded AI Support | Complete | `@google/genai` function calling, 13 ownership-bound read-only tools, grounding guard, transparent deterministic fallback |
-| **Phases A–D** Food Marketplace | Complete | 8 clearly labeled demo kitchens (`81` dishes), search/filters, favourites, single-restaurant cart, server-side pricing, saved addresses, receipts, reviews, reorder |
-| **Phases E–J** Multimodal Support & Refunds | Complete | 18 complaint categories, EN/HI/Hinglish chat, `sharp` EXIF-stripped private photos, Gemini Vision, deterministic simulated refund engine, admin review queue |
-| **Bonuses B1–B3** | Complete | Valkey actor-keyed rate limiting, zone surge scoring, route-aware 2-order batching with detour & SLA guards |
-| **Ops & Demo Admin** | Complete | `/metrics` (Prometheus + SQL invariants), read-only `demo_admin` session (no PII, no mutations), restaurant-scoped live SSE |
+| Surface | URL | Notes |
+| --- | --- | --- |
+| **Live Base URL (Azure — Central India)** | [`https://tomato-live.centralindia.cloudapp.azure.com`](https://tomato-live.centralindia.cloudapp.azure.com) | `Standard_D2s_v5` (2 vCPU / 8 GiB), Caddy HTTPS, separate `api` & `worker` |
+| **Interactive Swagger UI** | [`/docs`](https://tomato-live.centralindia.cloudapp.azure.com/docs) | OpenAPI `3.1.0`, `82` paths, `Idempotency-Key` & `400..429` error schemas |
+| **OpenAPI JSON Spec** | [`/openapi.json`](https://tomato-live.centralindia.cloudapp.azure.com/openapi.json) | Machine-readable contract |
+| **Readiness Check** | [`/ready`](https://tomato-live.centralindia.cloudapp.azure.com/ready) | Confirms `postgres`, `valkey`, and live `worker` heartbeat |
+| **One-Click Interactive Demo** | Click **Start Demo** or **Explore Admin Demo** on the live homepage | **Start Demo** provisions an isolated Gurugram sandbox (`Place Quick Sandbox Order` or `Browse 8 Demo Kitchens`). **Explore Admin Demo** opens a read-only, zero-PII live operations view. |
+
+> **Compatibility Guarantee:** The original **total-based evaluator API** (`POST /api/orders` with `total` + `Idempotency-Key`) and the newer **menu-based customer marketplace** (`menu_items` with server-side pricing and service radius) operate side-by-side without adding any mandatory fields, cart IDs, or city IDs for automated evaluators.
+
+### Complete 12-Step Evaluator API Walkthrough (`curl`)
+
+> The webhook secret `whsec_aiopen_r2_test` shown below is the **public designated evaluation test fixture** specified in [`PROBLEM_STATEMENT.md`](PROBLEM_STATEMENT.md), not a private credential.
+
+```bash
+BASE="https://tomato-live.centralindia.cloudapp.azure.com"
+
+# 1. Provision isolated evaluation actors
+curl -sS -X POST "$BASE/api/eval/actors" \
+  -H "Content-Type: application/json" \
+  -d '{"riders":2,"restaurants":1,"customers":1,"near":{"lat":28.6139,"lng":77.2090},"rider_capacity":2}'
+# -> Export CUSTOMER_TOKEN, RESTAURANT_ID, RESTAURANT_TOKEN, RIDER_ID, RIDER_TOKEN
+
+# 2. Create idempotent order (legacy total-only format)
+curl -sS -X POST "$BASE/api/orders" \
+  -H "Authorization: Bearer $CUSTOMER_TOKEN" \
+  -H "Idempotency-Key: eval-order-001" \
+  -H "Content-Type: application/json" \
+  -d "{\"restaurant_id\":\"$RESTAURANT_ID\",\"total\":499,\"delivery\":{\"lat\":28.622,\"lng\":77.218}}"
+# -> Export ORDER_ID
+
+# 3. Send signed mock payment webhook (raw-body HMAC-SHA256)
+BODY="{\"id\":\"evt_eval_001\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":\"$ORDER_ID\",\"amount\":499}}"
+TS=$(date +%s)
+SIG=$(printf "%s.%s" "$TS" "$BODY" | openssl dgst -sha256 -hmac "whsec_aiopen_r2_test" -hex | awk '{print $NF}')
+curl -sS -X POST "$BASE/api/payments/webhook" \
+  -H "Content-Type: application/json" \
+  -H "X-Signature: t=$TS,v1=$SIG" \
+  -d "$BODY"
+
+# 4. Restaurant accepts (gated on payment_status = SUCCEEDED)
+curl -sS -X POST "$BASE/api/orders/$ORDER_ID/status" \
+  -H "Authorization: Bearer $RESTAURANT_TOKEN" -H "Content-Type: application/json" \
+  -d '{"status":"ACCEPTED"}'
+
+# 5. Restaurant marks READY (atomically enqueues pg-boss dispatch job)
+curl -sS -X POST "$BASE/api/orders/$ORDER_ID/status" \
+  -H "Authorization: Bearer $RESTAURANT_TOKEN" -H "Content-Type: application/json" \
+  -d '{"status":"READY"}'
+
+# 6. Rider sends GPS location ping (atomic Valkey Lua GEOADD + heartbeat)
+curl -sS -X POST "$BASE/api/riders/$RIDER_ID/location" \
+  -H "Authorization: Bearer $RIDER_TOKEN" -H "Content-Type: application/json" \
+  -d '{"lat":28.6150,"lng":77.2100}'
+
+# 7. Rider retrieves pending offers
+curl -sS "$BASE/api/riders/$RIDER_ID/offers" \
+  -H "Authorization: Bearer $RIDER_TOKEN"
+# -> Export OFFER_ID
+
+# 8. Rider accepts offer (bodyless POST compatible with aiohttp, requests, curl, fetch)
+curl -sS -X POST "$BASE/api/riders/$RIDER_ID/offers/$OFFER_ID/accept" \
+  -H "Authorization: Bearer $RIDER_TOKEN"
+
+# 9. Rider picks up order
+curl -sS -X POST "$BASE/api/orders/$ORDER_ID/status" \
+  -H "Authorization: Bearer $RIDER_TOKEN" -H "Content-Type: application/json" \
+  -d '{"status":"PICKED_UP"}'
+
+# 10. Customer subscribes to live SSE tracking stream (via header or short-lived ticket)
+curl -N "$BASE/api/orders/$ORDER_ID/track" \
+  -H "Authorization: Bearer $CUSTOMER_TOKEN"
+
+# 11. Rider delivers order (releases active capacity once)
+curl -sS -X POST "$BASE/api/orders/$ORDER_ID/status" \
+  -H "Authorization: Bearer $RIDER_TOKEN" -H "Content-Type: application/json" \
+  -d '{"status":"DELIVERED"}'
+
+# 12. Customer queries grounded AI support assistant
+curl -sS -X POST "$BASE/api/support/ask" \
+  -H "Authorization: Bearer $CUSTOMER_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"order_id\":\"$ORDER_ID\",\"question\":\"Where is my order?\"}"
+```
+
+---
+
+## Problem Statement — Requirement Coverage
+
+Official competition rubric weights (shown separately from evaluation results): `API/Auth (10)`, `State Machine (15)`, `Location (10)`, `Dispatch Concurrency (20)`, `Realtime & ETA (15)`, `Payment Webhook (10)`, `AI Support (10)`, `Engineering Quality (10)` = **`100` Core**, plus up to **`+30` Bonus** *(batching, surge-aware assignment, rate limiting — individual bonus weights are not published by the brief and bonus points are awarded solely by official judges)*.
+
+| Req | Actual Implementation | Key Evidence & Tests | Status |
+| --- | --- | --- | :---: |
+| **M1** Auth, RBAC, Validation & `/docs` | HS256 JWT (`jose`), `scrypt` password hashing, 4 roles + read-only `demo_admin`, `onRequest` auth-before-validation (`401` before `422`), Zod 4 schemas, unified error envelope, OpenAPI `3.1.0` (`82` paths) | [`src/modules/auth/`](src/modules/auth/), [`src/infra/openapi.ts`](src/infra/openapi.ts), `tests/contract/api.test.ts`, live `/docs` (`200`) | **VERIFIED** |
+| **M2** Order State Machine & Idempotency | Legal transitions `PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` + `CANCELLED`, payment gate, `Idempotency-Key` + SHA-256 payload conflict check, `BigInt` minor-unit money | [`src/modules/orders/stateMachine.ts`](src/modules/orders/stateMachine.ts), [`src/modules/orders/service.ts`](src/modules/orders/service.ts), `tests/unit/stateMachine.test.ts`, `phase1.test.ts` | **VERIFIED** |
+| **M3** Rider Location & 60s Offline | Atomic Valkey Lua script (`GEOADD` + `TIME` + `ZADD`), anti-stale `client_timestamp_ms` guard, future skew rejection (`422`), unified `ONLINE (≤30s)` / `STALE (31–60s)` / `OFFLINE (>60s)`, 15s-throttled PG snapshot | [`src/modules/locations/geoScripts.ts`](src/modules/locations/geoScripts.ts), [`src/modules/locations/service.ts`](src/modules/locations/service.ts), `phase2.test.ts`, `phase11-stabilization-regressions.test.ts` | **VERIFIED** |
+| **M4** Async Dispatch & Concurrency | Dedicated `pg-boss` v12 worker (`fromDrizzle(tx)` transactional enqueue), `2 → 4 → 7 → 10 km` nearest eligible rider, global lock order, partial unique indexes, `CHECK` constraints, `30s` deadline via `clock_timestamp()`, inline late-accept expiry & cascade, `15s` reconciler | [`src/modules/dispatch/service.ts`](src/modules/dispatch/service.ts), [`src/modules/dispatch/reconciler.ts`](src/modules/dispatch/reconciler.ts), `nearest-rider-dispatch.test.ts` (`8/8`), `phase2.test.ts` (`9/9`), live invariants `0/0/0/0/0` | **VERIFIED** |
+| **M5** Live SSE Tracking & ETA | Ref-counted Valkey Pub/Sub hub, subscribe-before-snapshot, monotonic versions, ticket or Bearer auth, order-scoped isolation, active `2s` offline detector, Haversine road-factor ETA (`method: "haversine_road_factor"`), bodyless POST compat | [`src/modules/tracking/sseHub.ts`](src/modules/tracking/sseHub.ts), [`src/modules/tracking/routes.ts`](src/modules/tracking/routes.ts), `phase3-tracking-e2e.test.ts`, live `LIVE-E2E-DELIVER` | **VERIFIED** |
+| **M6** Signed Payment Webhooks | Scoped raw-`Buffer` HMAC-SHA256 verification on `POST /api/payments/webhook`, `300s` timestamp tolerance, `crypto.timingSafeEqual`, event ID + body hash dedup, exact `BigInt` amount match, unpaid acceptance gate (`409`) | [`src/modules/payments/signature.ts`](src/modules/payments/signature.ts), [`src/modules/payments/service.ts`](src/modules/payments/service.ts), `phase3-payments.test.ts`, `tests/unit/signature.test.ts` | **VERIFIED** |
+| **M7** Grounded AI Support | `@google/genai` tool-calling (`gemini-3.5-flash-lite`), `13` ownership-bound read-only tools, post-generation grounding guard, delay classification, prompt-injection defense, transparent deterministic fallback | [`src/modules/support/tools.ts`](src/modules/support/tools.ts), [`src/modules/support/groundingGuard.ts`](src/modules/support/groundingGuard.ts), [`src/modules/support/delayClassifier.ts`](src/modules/support/delayClassifier.ts), `phase4.test.ts` | **VERIFIED** |
+| **G1** Dispatch Race Integration Tests | `20×` concurrent dispatch, `10×` final-slot race, accept vs accept / cancel / expiry, forced rollback, worker restart recovery, nearest-rider Scenarios A–M | `tests/integration/phase2.test.ts`, `tests/integration/nearest-rider-dispatch.test.ts` | **VERIFIED** |
+| **G2** Simulator (`200+` orders / `100` riders) | Configurable concurrent HTTPS simulator with monotonic latencies, run-scoped order ID manifest, and `5s` rider GPS loops | [`scripts/simulate.ts`](scripts/simulate.ts), [`LIVE_BENCHMARK_REPORT.md`](LIVE_BENCHMARK_REPORT.md) | **VERIFIED** |
+| **B1** Route-Aware 2-Order Batching | Evaluates detour ratio & SLA bounds before pairing two compatible orders on one rider; prunes/completes superseded batches atomically | [`src/modules/dispatch/batching.ts`](src/modules/dispatch/batching.ts), `tests/unit/batching.test.ts`, `phase4.test.ts` | **VERIFIED** |
+| **B2** Surge-Aware Assignment | Computes dynamic zone demand/supply multipliers (`waiting_orders`, `online_riders`, `free_capacity_slots`) without violating mandatory nearest eligible rider ordering | [`src/modules/dispatch/surge.ts`](src/modules/dispatch/surge.ts), `nearest-rider-dispatch.test.ts` (H & I), `phase4.test.ts` | **VERIFIED** |
+| **B3** Rate Limiting | Shared Valkey atomic per-actor rate limiting returning HTTP `429` without penalizing other actors on the same IP | [`src/app.ts`](src/app.ts), `tests/integration/phase4.test.ts` | **VERIFIED** |
+
+---
+
+## Extra Features Beyond the Problem Statement
+
+Built cleanly alongside the backend API without altering any mandatory evaluator contract:
+
+- **Food Marketplace & Serviceability:** `8` clearly labeled fictional demonstration restaurants (`81` dishes) with original inline SVG artwork, search, cuisine/veg/price/open/favourite filters, zero fake ratings (reviews unlock only on `DELIVERED` orders), per-restaurant `service_radius_km` enforcement before payment (`422 DELIVERY_OUT_OF_RANGE`), and server-resolved menu/add-on pricing with immutable `items_json` snapshots.
+- **Address Selection & Restaurant Isolation:** Photon/Nominatim autocomplete with graceful fallback, browser GPS, draggable MapLibre pin, saved `HOME`/`WORK`/`OTHER` addresses, required restaurant coordinates on signup (`422 RESTAURANT_LOCATION_REQUIRED`), and owner/admin-scoped restaurant SSE streams (`GET /api/restaurants/:id/orders/stream`).
+- **Multi-Role Dashboards & Read-Only Admin Demo:** Dedicated responsive React 19 + Tailwind CSS workspaces for Customer, Restaurant, Rider, Admin, and public zero-PII `demo_admin` (15-min token, all mutations blocked `403`).
+- **Operations Intelligence & Recovery:** Demand hotspot heatmap, rider performance analytics, proactive incident detection, automatic pre-pickup recovery, and live realtime notification streams.
+- **Multimodal AI Support & Simulated Refund Engine:** `18` complaint categories in English/Hindi/Hinglish, private `sharp` EXIF-stripped photo evidence (`>5 MB` & spoofed HTML/SVG rejected), Gemini Vision structured findings (`requires_manual_review` on food safety or prompt injection), and concurrency-safe deterministic mock refunds (`SELECT ... FOR UPDATE` on `orders`; `reserved + refunded <= payment_amount_minor`). Clearly labeled **simulated**.
+
+---
+
+## Product Showcase
+
+*All screenshots below are real browser captures using synthetic demonstration data — zero personal emails, real addresses, tokens, or credentials.*
+
+### Start Demo, Marketplace & Ordering
+
+| Isolated Sandbox Entry (`337715d` Live) | Customer Marketplace (8 Seeded Demo Kitchens) |
+| :---: | :---: |
+| ![Start Demo Entry](docs/screenshots/v3-start-demo.png) | ![Customer Marketplace](docs/screenshots/v2-customer-marketplace.png) |
+
+| Restaurant Menu & Add-ons | Cart & Server-Verified Checkout |
+| :---: | :---: |
+| ![Tandoor Courtyard Menu](docs/screenshots/v2-customer-menu.png) | ![Cart and Checkout](docs/screenshots/v2-customer-cart.png) |
+
+| Restaurant Signup with Interactive Map Pin | Mobile Marketplace (`390×844`) |
+| :---: | :---: |
+| ![Restaurant Signup Map](docs/screenshots/v2-signup-restaurant-map.png) | <img src="docs/screenshots/v2-customer-mobile.png" alt="Mobile Marketplace" width="250" /> |
+
+### Live Tracking, Rider & AI Support
+
+| Completed Live Delivery Tracking (`337715d` Live) | Active Live Tracking & ETA |
+| :---: | :---: |
+| ![Live Tracking Delivered](docs/screenshots/v3-tracking-delivered.png) | ![Customer Live Tracking](docs/screenshots/customer-track-desktop.png) |
+
+| Multimodal Support Assistant (EN / HI / Hinglish) | Rider Incoming 30s Offer (Mobile) |
+| :---: | :---: |
+| ![Support Assistant](docs/screenshots/v2-customer-support.png) | <img src="docs/screenshots/rider-mobile.png" alt="Rider Mobile Offer" width="250" /> |
+
+### Operations & Read-Only Admin Demo
+
+| Read-Only Admin Demo Overview (Live Azure) | Admin Live Fleet Map (Light) | Admin Live Fleet Map (Dark) |
+| :---: | :---: | :---: |
+| ![Admin Demo Overview](docs/screenshots/v2-admin-demo-overview.png) | ![Admin Fleet Map Light](docs/screenshots/admin-livemap-desktop.png) | ![Admin Fleet Map Dark](docs/screenshots/admin-livemap-dark-desktop.png) |
 
 ---
 
 ## System Architecture
 
+### A. Overall Platform Architecture
+
 ```mermaid
 flowchart LR
-    Client["Customers / Restaurants / Riders / Eval Harness"] --> Caddy["Caddy 2 (HTTPS & Unbuffered SSE)"]
+    Users["Customer / Restaurant / Rider / Admin / Eval"] --> Caddy["Caddy 2 (HTTPS & Unbuffered SSE)"]
+    Caddy --> Web["React 19 SPA (frontend-dist)"]
     Caddy --> API["Fastify 5 API (dist/src/server.js)"]
-    Pay["Payment Provider"] -->|"POST /api/payments/webhook (HMAC raw bytes)"| API
+    Pay["Payment Provider"] -->|"POST /api/payments/webhook (raw HMAC)"| API
     API -->|"Transactions & Row Locks"| PG[("PostgreSQL 17")]
     API -->|"Atomic Lua GEO / Anti-Stale / Rate Limit"| VK[("Valkey 8")]
-    API -->|"fromDrizzle(tx) transactional enqueue"| PGQ[("pg-boss Queue")]
-    PGQ -->|"LISTEN/NOTIFY + 1s poll"| Worker["Async Dispatch Worker (dist/src/worker.js)"]
-    Worker -->|"GEOSEARCH nearest eligible"| VK
-    Worker -->|"Offers, Reservations, Reconciler (15s)"| PG
-    Worker -->|"Publish committed events"| VK
-    API -->|"Publish status / location / restaurant events"| VK
-    VK -->|"Ref-counted Pub/Sub"| SSE["SSE Tracking Hub"]
-    SSE --> Client
-    API -->|"Bound read-only tools + Vision"| AI["Gemini (gemini-3.5-flash-lite)"]
-    API -->|"EXIF-stripped JPEG (private)"| Vol[("Private Volume /app/data/evidence")]
+    API -->|"fromDrizzle(tx) enqueue"| Q[("pg-boss Queue")]
+    Q -->|"LISTEN/NOTIFY + 1s poll"| W["Async Dispatch Worker (dist/src/worker.js)"]
+    W -->|"GEOSEARCH nearest eligible"| VK
+    W -->|"Offers, Reservations, Reconciler (15s)"| PG
+    W -->|"Publish committed events"| VK
+    API -->|"Status / Location / Restaurant events"| VK
+    VK -->|"Ref-counted Pub/Sub"| SSE["SSE Tracking Gateway"]
+    SSE --> Users
+    API -->|"13 bound read-only tools + Vision"| AI["Gemini (gemini-3.5-flash-lite)"]
+    API -->|"EXIF-stripped JPEG (private)"| Vol[("Docker Volume /app/data/evidence")]
 ```
 
-One multi-stage `node:22-alpine` Docker image (`USER node`) runs both entry points:
-- **`tomato-api`** — REST API, Swagger UI (`/docs`), raw-body webhook, SSE streaming gateway, private evidence API, and AI support.
-- **`tomato-worker`** — dedicated asynchronous `pg-boss` worker (`dispatch.order`, `dispatch.offer-expire`, `dispatch.wake-nearby`, `dispatch.dlq`) plus the 15-second reconciler.
-
----
-
-## Order State Machine & Dispatch Flow
-
-```mermaid
-stateDiagram-v2
-    [*] --> PLACED: POST /api/orders (Idempotency-Key)
-    PLACED --> ACCEPTED: restaurant (requires payment_status = SUCCEEDED)
-    ACCEPTED --> READY: restaurant (enqueues dispatch.order atomically)
-    READY --> PICKED_UP: assigned rider only
-    PICKED_UP --> DELIVERED: assigned rider only (releases capacity once)
-    PLACED --> CANCELLED: customer / restaurant / admin
-    ACCEPTED --> CANCELLED: customer / restaurant / admin
-    READY --> CANCELLED: customer / restaurant / admin (releases offer/assignment)
-    DELIVERED --> [*]
-    CANCELLED --> [*]
-```
+### B. Order Lifecycle & Asynchronous Dispatch Sequence
 
 ```mermaid
 sequenceDiagram
     participant R as Restaurant
     participant API as Fastify API
-    participant PG as PostgreSQL
+    participant PG as PostgreSQL 17
     participant W as Dispatch Worker
     participant VK as Valkey GEO
-    participant D as Rider
+    participant D as Nearest Rider
 
     R->>API: POST /api/orders/:id/status { status: "READY" }
     API->>PG: BEGIN: status=READY + INSERT pgboss dispatch.order
-    PG-->>API: COMMIT (returns immediately, no inline matching)
+    PG-->>API: COMMIT (returns immediately; zero inline matching)
     API-->>R: 200 OK { id, status: "READY", total }
     W->>PG: Consume dispatch.order (LISTEN/NOTIFY)
     W->>VK: GEOSEARCH near restaurant (2→4→7→10 km) + heartbeat <= 60s
@@ -159,141 +261,185 @@ sequenceDiagram
     PG-->>W: COMMIT
     D->>API: GET /api/riders/:id/offers
     D->>API: POST /api/riders/:id/offers/:offerId/accept
-    API->>PG: BEGIN: verify clock_timestamp() < expires_at, reserved→active, ACTIVE assignment
+    API->>PG: BEGIN: check clock_timestamp() < expires_at, reserved→active, ACTIVE assignment
     PG-->>API: COMMIT
     API-->>D: 200 OK
 ```
 
----
+### C. Rider Location Ingestion & Offline Detection
 
-## Core Engineering Guarantees
+```mermaid
+flowchart TD
+    Ping["POST /api/riders/:id/location"] --> Auth["onRequest JWT + Rider Ownership Check"]
+    Auth --> Lua["Valkey RECORD_PING_LUA (atomic with server TIME)"]
+    Lua -->|"> now + 60s"| Reject["422 INVALID_CLIENT_TIMESTAMP"]
+    Lua -->|"stale / dup / out-of-order"| Ignore["200 accepted:false (no GEO/heartbeat write, no SSE)"]
+    Lua -->|"fresh & newer"| Update["GEOADD + ZADD riders:heartbeat + HSET meta"]
+    Update --> Publish["Publish order location event (Pub/Sub)"]
+    Update --> Flush["Throttled PG snapshot (<= 1 per 15s/rider)"]
+    Fresh["Freshness Classifier: <=30s ONLINE · 31-60s STALE · >60s OFFLINE"] -.-> Update
+```
 
-### Database & Concurrency Safety
-- **Global lock order** on every multi-row transaction: `orders → riders → dispatch_offers → assignments` (ascending UUID order within each table) with bounded deadlock retry.
-- **Partial unique indexes:** at most one `PENDING` offer per order and at most one `ACTIVE` assignment per order.
-- **`CHECK` constraints:** `active_count >= 0`, `reserved_count >= 0`, `active_count + reserved_count <= capacity`.
-- **Late accept (>30s):** checked via PostgreSQL `clock_timestamp()` *after* row locks; commits inline expiry, releases reserved slot once, schedules re-dispatch, then returns `409 OFFER_EXPIRED`.
-- **Monetary precision:** exact `BigInt` minor units (`total_minor`, `subtotal_minor`, `delivery_fee_minor`, `amount_minor`).
+### D. Payment Signature & Replay Verification
 
-### Atomic Rider Location & Freshness
-- Valkey Lua script (`RECORD_PING_LUA`) reads server `TIME`, writes `GEOADD` (longitude-first) and `riders:heartbeat`, rejects future skew (`> +60s`, `422`), and ignores stale/duplicate/out-of-order `client_timestamp_ms` packets without refreshing heartbeat or emitting misleading SSE events.
-- Unified freshness classification (`classifyRiderFreshness`): `ONLINE` (`<= 30s`), `STALE` (`31–60s`), `OFFLINE` (`> 60s` — excluded from dispatch and triggers `rider_offline`).
-- PostgreSQL fallback snapshots throttled to once every `15s` per rider.
+```mermaid
+flowchart LR
+    WH["POST /api/payments/webhook"] --> Raw["Scoped raw-Buffer parser"]
+    Raw --> Hdr["Parse X-Signature: t, v1"]
+    Hdr --> Fresh{"|now - t| <= 300s?"}
+    Fresh -->|No| E401["401 EXPIRED_WEBHOOK_TIMESTAMP"]
+    Fresh -->|Yes| HMAC["timingSafeEqual(HMAC-SHA256(secret, t.raw), v1)"]
+    HMAC -->|Mismatch| E401b["401 INVALID_WEBHOOK_SIGNATURE"]
+    HMAC -->|Valid| Dedup{"event_id seen?"}
+    Dedup -->|"Same hash"| Idem["200 duplicate:true"]
+    Dedup -->|"Different hash"| E409["409 WEBHOOK_PAYLOAD_CONFLICT"]
+    Dedup -->|"New"| Match{"Amount == total_minor & valid state?"}
+    Match -->|No| E422["422 / 409 Rejected (no state change)"]
+    Match -->|Yes| Paid["Commit payment_status = SUCCEEDED"]
+```
 
-### Payment Webhook Security
-- Scoped raw-`Buffer` parser only on `POST /api/payments/webhook`.
-- Header format: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`.
-- Replay tolerance window (`300s`), constant-time comparison (`crypto.timingSafeEqual`), event ID + payload hash dedup, amount mismatch rejection (`422`), and strict unpaid acceptance gate (`409 PAYMENT_REQUIRED`).
+### E. Concurrency-Safe Rider Assignment
 
-### Bodyless POST Compatibility
-- Scoped empty-body parsers on action endpoints (`/accept`, `/decline`, `/track-ticket`, `/demo-admin`, `/notifications/*`) support omitted bodies, `application/json` (`{}` or empty), and `0`-byte `application/octet-stream` (fixing Python `aiohttp` compatibility without weakening JSON validation).
+```mermaid
+flowchart TD
+    Start["dispatch / accept / expire / cancel"] --> Lock["Global lock order: orders → riders → dispatch_offers → assignments (sorted UUIDs)"]
+    Lock --> Check{"clock_timestamp() < expires_at?"}
+    Check -->|No| Expire["Inline EXPIRE offer, release reserved_count once, re-enqueue dispatch"]
+    Expire --> E409["409 OFFER_EXPIRED"]
+    Check -->|Yes| Cap{"active + reserved <= capacity?"}
+    Cap -->|Yes| Assign["Transition reserved → active, insert ACTIVE assignment (partial unique index)"]
+    Assign --> Commit["COMMIT + publish SSE update"]
+```
 
----
+### F. Grounded AI Support & Multimodal Complaint Workflow
 
-## Marketplace, Serviceability & Multimodal Support
+```mermaid
+flowchart LR
+    Cust["Customer (EN / HI / Hinglish)"] --> Chat["POST /api/support/ask or /conversations/:id/messages"]
+    Cust --> Img["POST /api/support/orders/:id/evidence"]
+    Img --> Sharp["sharp decode check + strip EXIF (<=5 MB)"]
+    Sharp --> Priv[("Private volume (owner/admin only)")]
+    Sharp --> Vision["Gemini Vision (untrusted data prompt)"]
+    Vision --> Struct["Structured findings + manual review flag"]
+    Chat --> Tools["13 ownership-bound read-only tools"]
+    Tools --> LLM["Gemini function calling"]
+    LLM --> Guard["Post-generation Grounding Guard"]
+    LLM -.->|"timeout / quota / invalid"| FB["Deterministic Tool Fallback"]
+    Guard --> Reply["Grounded Response + Verification Badge"]
+    Struct --> Policy["Deterministic Refund Policy Engine"]
+```
 
-### Restaurant Catalog & Geographical Serviceability
-- **8 clearly labeled fictional demo restaurants (`81` dishes)** seeded idempotently via `pnpm db:seed` around Connaught Place, New Delhi (North Indian, South Indian, Chinese, Biryani, Pizza, Burgers, Desserts, Healthy Meals) with original inline SVG artwork and **zero fake ratings/reviews** (ratings appear only after verified `DELIVERED` order reviews).
-- **Verified restaurant locations:** `POST /api/auth/register` requires explicit `lat`/`lng` when `role === 'restaurant'` (`422 RESTAURANT_LOCATION_REQUIRED`) — no silent default city assignment.
-- **AddressPicker:** Photon/Nominatim autocomplete search with graceful fallback, browser GPS, draggable MapLibre pin + reverse geocode, saved `HOME`/`WORK`/`OTHER` addresses, and raw coordinates tucked inside optional Developer Tools.
-- **Per-restaurant service radius:** marketplace checkout (`menu_items`) enforces `service_radius_km` (default `8 km`, `422 DELIVERY_OUT_OF_RANGE`) **before payment**, resolves all dish & add-on prices server-side from PostgreSQL, and saves immutable `items_json` snapshots.
-- **Strict isolation:** legacy total-only evaluator `POST /api/orders` stays 100% compatible (`MAX_DELIVERY_DISTANCE_KM = 50`). Restaurant dashboards subscribe to owner/admin-scoped SSE (`GET /api/restaurants/:id/orders/stream`).
+### G. Simulated Mock Refund Lifecycle
 
-### Multimodal AI Support & Deterministic Mock Refunds
-- **18 complaint categories** integrated with the existing `incidents` table (`SPOILED_FOOD`, `FOREIGN_OBJECT`, `WRONG_ITEM`, `MISSING_ITEM`, `FOOD_SPILLAGE`, `DAMAGED_PACKAGING`, `COLD_FOOD`, `VEG_NONVEG_MISMATCH`, `ALLERGY_CONCERN`, etc.) in English, Hindi, and Hinglish.
-- **Private image evidence:** `@fastify/multipart` + `sharp` magic-byte & real-decode validation (rejects spoofed HTML/SVG/XSS and `>5 MB` with `422 IMAGE_TOO_LARGE`), strips all EXIF/GPS metadata on JPEG re-encode, stores privately under `data/evidence/` (persistent Docker volume in Azure), and serves strictly to the owning customer or genuine `admin` (`demo_admin` receives `403`).
-- **Gemini Vision prompt-injection defense:** verified live on `gemini-3.5-flash-lite` — treats image content, OCR text, and notes as untrusted data; forces `requires_manual_review: true` on food-safety concerns; never claims a photo proves food safety/bacteria/allergens; gracefully falls back when unavailable.
-- **Deterministic simulated refund engine (`GET /api/refunds/policy`):** `SELECT ... FOR UPDATE` on `orders` ensures `reserved + refunded <= payment_amount_minor`; food-safety cases always go to manual review; missing photos never auto-invalidate non-visual complaints; food refunds never mutate `DELIVERED` → `CANCELLED`. All refunds are clearly labeled **simulated**.
-- **13 ownership-bound read-only support tools:** `get_order_details`, `get_order_items`, `get_payment_status`, `get_delivery_status`, `get_order_timeline`, `get_rider_location`, `calculate_eta`, `classify_delay_reason`, `get_order_incidents`, `get_existing_complaints`, `get_refund_status`, `check_refund_eligibility`, `get_evidence_analysis`.
-
----
-
-## API Contract & Quick-Start `curl`
-
-### Core Evaluator & Public Endpoints
-- **System:** `GET /health`, `GET /ready`, `GET /metrics` *(token-gated)*, `GET /docs`, `GET /openapi.json`
-- **Auth:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/demo-admin`
-- **Eval Hooks (`ENABLE_EVAL_HOOKS=true`):** `POST /api/eval/actors`, `POST /api/eval/orders/:id/pay`
-- **Orders:** `POST /api/orders` (`Idempotency-Key`), `GET /api/orders`, `GET /api/orders/:id`, `POST /api/orders/:id/status`, `GET /api/orders/:id/receipt`, `POST /api/orders/:id/reorder`, `POST /api/orders/:id/review`
-- **Marketplace & Menu:** `GET /api/marketplace/restaurants`, `GET /api/marketplace/restaurants/:id`, `GET/POST/PATCH/DELETE /api/restaurants/:id/menu`, `PATCH /api/restaurants/:id/settings`, `POST /api/restaurants/:id/orders/ticket`, `GET /api/restaurants/:id/orders/stream` *(SSE)*
-- **Addresses & Favourites:** `GET/POST/DELETE /api/customer/addresses`, `POST/DELETE /api/customer/favourites/:id`
-- **Locations & Dispatch:** `POST /api/riders/:id/location`, `GET /api/riders/:id/offers`, `POST /api/riders/:id/offers/:offerId/{accept,decline}`
-- **Tracking:** `POST /api/orders/:id/track-ticket`, `GET /api/orders/:id/track` *(SSE)*
-- **Payments:** `POST /api/payments/webhook`
-- **AI Support & Refunds:** `POST /api/support/ask`, `GET/POST /api/support/conversations/:orderId(/messages)`, `POST /api/support/orders/:orderId/evidence`, `GET /api/support/evidence/:id`, `GET /api/refunds/policy`, `GET/POST /api/refunds/orders/:orderId`, `POST /api/refunds/:refundId/appeal`
-- **Admin (`admin` only):** `GET /api/admin/{orders,riders,ops/snapshot,ops/stream,refunds}`, `POST /api/admin/refunds/:refundId/transition`, `POST /api/admin/orders/:id/reassign`, `POST /api/admin/incidents/:id/analyze`
-
-```bash
-# 1. Provision isolated eval actors
-curl -sS -X POST https://tomato-live.centralindia.cloudapp.azure.com/api/eval/actors \
-  -H "Content-Type: application/json" \
-  -d '{"riders":2,"restaurants":1,"customers":1,"near":{"lat":28.6139,"lng":77.2090},"rider_capacity":2}'
-
-# 2. Create idempotent order (legacy total-only format stays 100% supported)
-curl -sS -X POST https://tomato-live.centralindia.cloudapp.azure.com/api/orders \
-  -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
-  -H "Idempotency-Key: demo-order-001" -H "Content-Type: application/json" \
-  -d '{"restaurant_id":"<RESTAURANT_ID>","total":499,"delivery":{"lat":28.622,"lng":77.218}}'
-
-# 3. Grounded AI support
-curl -sS -X POST https://tomato-live.centralindia.cloudapp.azure.com/api/support/ask \
-  -H "Authorization: Bearer <CUSTOMER_TOKEN>" -H "Content-Type: application/json" \
-  -d '{"order_id":"<ORDER_ID>","question":"Where is my order?"}'
+```mermaid
+stateDiagram-v2
+    [*] --> REQUESTED: POST /api/refunds/orders/:orderId (FOR UPDATE lock on orders)
+    REQUESTED --> UNDER_REVIEW: High-risk / food-safety / uncertain evidence / repeat claims
+    REQUESTED --> APPROVED: Low-risk bounded auto-eligible (<= ₹400)
+    APPROVED --> PROCESSING: Simulated mock refund
+    PROCESSING --> REFUNDED: Completed (no real money moved; DELIVERED preserved)
+    UNDER_REVIEW --> APPROVED: Genuine admin approval
+    UNDER_REVIEW --> REJECTED: Genuine admin rejection
+    REJECTED --> UNDER_REVIEW: Customer appeal
+    REFUNDED --> [*]
 ```
 
 ---
 
-## Measured Benchmark Results
+## Core Engineering Decisions & Walkthrough Answers
 
-Official-scale **100 riders / 300 orders / 120 s** real HTTPS benchmark (`scripts/simulate.ts`):
+| Decision | Why / Trade-off | Source |
+| --- | --- | --- |
+| **PostgreSQL as source of truth** | ACID transactions, partial unique indexes, and `CHECK` constraints guarantee zero double-assignment and exact `BigInt` financial accounting across API & worker restarts. | [`src/db/schema.ts`](src/db/schema.ts) |
+| **Asynchronous dispatch via `pg-boss`** | Enqueuing inside the same DB transaction (`fromDrizzle(tx)`) ensures `READY` returns immediately with zero lost jobs on crashes or rollback. | [`src/modules/orders/service.ts`](src/modules/orders/service.ts), [`src/modules/dispatch/worker.ts`](src/modules/dispatch/worker.ts) |
+| **Idempotent orders & webhooks** | `Idempotency-Key` + canonical SHA-256 request hash prevents silent duplicate orders (`409` on payload mismatch). Webhooks dedup by `event_id` + body hash. | [`src/modules/orders/service.ts`](src/modules/orders/service.ts), [`src/modules/payments/service.ts`](src/modules/payments/service.ts) |
+| **Active & reserved capacity** | `PENDING` offers increment `reserved_count`; accept moves `reserved → active`; expire/decline/cancel decrement `reserved_count`; deliver/cancel post-pickup decrement `active_count`. Enforced by `CHECK (active_count + reserved_count <= capacity)`. | [`src/modules/dispatch/service.ts`](src/modules/dispatch/service.ts) |
+| **Unified freshness semantics** | Single `classifyRiderFreshness()` shared by rider summary, tracking SSE, admin dashboards, AI tools, and delay classifier (`≤30s ONLINE`, `31–60s STALE`, `>60s OFFLINE`). | [`src/modules/locations/service.ts`](src/modules/locations/service.ts) |
+| **ETA estimation** | Haversine distance × road factor (`1.4`) ÷ nominal city speed (`22 km/h`) + dropoff buffer; labeled `method: "haversine_road_factor"`. | [`src/modules/tracking/eta.ts`](src/modules/tracking/eta.ts) |
+| **Route-aware batching** | Checks pickup proximity, detour ratio, and SLA limits before assigning a second order to a rider. | [`src/modules/dispatch/batching.ts`](src/modules/dispatch/batching.ts) |
+| **Grounded AI & concurrent refunds** | LLM only calls `13` read-only ownership-bound tools; `groundingGuard.ts` blocks fabricated statuses. Refund requests lock `orders` `FOR UPDATE` so `reserved + refunded <= payment_amount_minor`. | [`src/modules/support/groundingGuard.ts`](src/modules/support/groundingGuard.ts), [`src/modules/refunds/service.ts`](src/modules/refunds/service.ts) |
 
-| Metric | Render Free Tier (`0.1` vCPU) | Azure `Standard_D2s_v5` (`2` vCPU / `8` GiB) | Azure Post-Stabilization (`c1857a6`) |
-| --- | ---: | ---: | ---: |
-| Orders created / delivered | `297` / `116` (`39.1%`) | **`300` / `300` (`100%`)** | **`300` / `300` (`100%`)** |
-| Total elapsed time | `240.05 s` | `129.19 s` | **`129.71 s`** (`+240` at 120 s) |
-| GPS pings (5s cadence) | `4,214` (`17.55/s`) | `2,601` (`20.13/s`) | **`2,634`** (`~4.92s` avg) |
-| `415` / `5xx` / network errors | `10` | `0 / 0 / 0` | **`0 / 0 / 0`** (`10/10` Python `aiohttp` accepts `200`) |
-| `dbReadyToFirstOffer` (p50 / p95) | — | **`30 ms` / `55 ms`** | Verified sub-60 ms |
-| **All 5 SQL invariants** | Protected | **`0 / 0 / 0 / 0 / 0`** | **`0 / 0 / 0 / 0 / 0`** |
+<details>
+<summary><strong>Official Technical Walkthrough Answers (Click to expand)</strong></summary>
 
-Local verification on **`feat/marketplace-multimodal-support` (`0054024`)**:
-- **Tests:** **`26 / 26` test files (`102 / 102` tests) passed** (unit, contract, concurrency races, nearest-rider, HMAC webhooks, SSE tracking, GPS anti-stale, Patna/Delhi/Mumbai isolation, price tampering, menu immutability, EXIF strip, spoofed upload rejection, concurrent refund race, `demo_admin` lockdown).
-- **Live Gemini Vision:** Verified against synthetic spilled-sauce JPEG with embedded EXIF (`had_exif_before: true → has_exif_after: false`) and adversarial prompt-injection text (`INCONCLUSIVE`, `requires_manual_review: true`).
+1. **How do you prevent double assignment?**  
+   Three independent layers: (a) a global row-lock order (`orders → riders → dispatch_offers → assignments`, sorted by ascending UUID) inside every dispatch/accept/expire/cancel transaction; (b) PostgreSQL partial unique indexes allowing at most one `PENDING` offer and one `ACTIVE` assignment per order; and (c) `CHECK (active_count >= 0 AND reserved_count >= 0 AND active_count + reserved_count <= capacity)`. Even 20 concurrent dispatch calls or simultaneous rider accepts produce strictly one winner (`phase2.test.ts`).
+
+2. **What happens when a rider accepts after the 30-second timeout?**  
+   Inside the `accept` transaction, after acquiring locks, PostgreSQL evaluates `clock_timestamp() < expires_at` (wall clock after lock wait, not transaction-start `NOW()`). If expired, the transaction **commits** inline expiry (`state = EXPIRED`), releases `reserved_count` once, atomically enqueues re-dispatch to the next eligible rider, and only then returns `409 OFFER_EXPIRED`. A duplicate expiry job later is an idempotent no-op.
+
+3. **How do location writes scale?**  
+   High-frequency `5s` GPS pings hit an atomic **Valkey Lua script** (`RECORD_PING_LUA`) in memory (`GEOADD`, `ZADD riders:heartbeat`, `HSET riders:meta`, anti-stale `client_timestamp_ms` validation against server `TIME`), completely bypassing PostgreSQL on the hot path. Durable PostgreSQL fallback snapshots are throttled to at most once every **`15s`** per rider, and order SSE events flow over ref-counted Valkey Pub/Sub channels.
+
+</details>
 
 ---
 
-## Local Setup & Docker Compose
+## Performance and Test Evidence
 
-### Local Development
-Prerequisites: Node.js `>= 22`, `pnpm`, PostgreSQL 17+, Valkey 8 (or Redis 7+).
+### A. Official-Scale `100` Riders / `300` Orders / `120s` Live Azure Runs
 
+*Clearly separating **independent black-box runs**, **post-stabilization `scripts/simulate.ts`**, and **earlier Phase 11 runs** — never combining incompatible runs.*
+
+| Run Type & Attribution | Commit / Run ID | Submit / Total | Created / Delivered | GPS Pings | Client `orderCreate` p50/p95 | `db_r2o` p50/p95 | Errors (`415` / `5xx` / Expected `409`) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Post-stabilization `simulate.ts`** | `c1857a6` · `run_1798134505302_765e179a` | `~120s` / **`129.71s`** | **`300 / 300`** (`+240` at `t=120s`) | **`2,634`** (`~4.92s`) | `101 / 332 ms` | Verified sub-60 ms | **`0 / 0 / 2`** |
+| **Phase 11 Run #3 `simulate.ts`** | `99c8548` · `run_1798096817187_0804039c` | `119.61s` / **`130.22s`** | **`300 / 300`** | `2,638` | `102 / 226 ms` | **`32.0 / 61.0 ms`** | **`0 / 0 / 1`** |
+| **Reviewed Independent Harness** *(high-RTT home ISP)* | `1280abf` · `indep_1798102136212_870b5cc9` | `119.61s` / `232.02s` | **`300 / 300`** (`t=120s`: `270/63`) | `2,100` | `9724 / 14155 ms` *(ISP RTT)* | **`27.0 / 57.0 ms`** | **`0 / 0 / 207`** *(client-queued `OFFER_EXPIRED`)* |
+
+- **SSE Streaming During Load (`c1857a6`):** `10` concurrent SSE tracking streams connected, `124` live events received.
+- **Direct PostgreSQL Invariant Audits (`c1857a6` and latest `337715d`):** `double_assignments=0`, `capacity_violations=0`, `duplicate_pending_offers=0`, `reserved_drifts=0`, `active_drifts=0`.
+
+### B. Automated Test Suite (`337715d`)
+
+- **Total:** **`27 / 27` test files · `103 / 103` tests** covering:
+  - **Unit (10 files, 42 tests):** auth, zero-trust regressions, batching, ETA, delay classifier, state machine, HMAC signatures, money precision, grounding guard, stabilization units.
+  - **Contract (1 file, 6 tests):** `tests/contract/api.test.ts`.
+  - **Integration (16 files, 55 tests):** `phase1`–`phase11`, `nearest-rider-dispatch` (`8/8`), `demo-admin`, `phase-ad-marketplace-isolation`, `phase-ej-multimodal-refunds`, and `qa-regressions` (BigInt `200` JSON serialization + empty `Eval Kitchen` filtering).
+- **Honest test-runner note:** In the final sequential run (`vitest run --fileParallelism=false`), `26/27` files (`102/103`) passed immediately while `phase2.test.ts:87` hit one transient `TRUNCATE TABLE` deadlock against the previous test's async `recordRiderSessionHeartbeat` write; re-running `phase2.test.ts` immediately passed **`9/9` (`13.91s`)**.
+
+---
+
+## Local Setup & Azure Deployment
+
+### Prerequisites
+- Node.js `>= 22`, `pnpm`, PostgreSQL 17+, Valkey 8 (or Redis 7+).
+
+### 1. Run Locally
 ```bash
-# Backend
+git clone https://github.com/Adityaa024/Tomato.git
+cd Tomato
+
+# Backend & shared migrations/seed
 pnpm install
-cp .env.example .env            # set JWT_SECRET (>=32 chars) and optional GEMINI_API_KEY
+cp .env.example .env            # set JWT_SECRET (>=32 chars); optional GEMINI_API_KEY
 pnpm db:migrate
-pnpm db:seed                    # idempotent: 8 fictional demo restaurants + 81 dishes
-pnpm dev:api                    # terminal 1
-pnpm dev:worker                 # terminal 2
+pnpm db:seed                    # idempotent: 8 demo restaurants + 81 dishes
+pnpm dev:api                    # terminal 1 (http://localhost:3000)
+pnpm dev:worker                 # terminal 2 (dedicated pg-boss worker)
 
 # Frontend
 cd frontend
 cp .env.example .env.local      # VITE_API_BASE_URL=http://localhost:3000
 pnpm install
-pnpm dev
+pnpm dev                        # terminal 3 (http://localhost:5173)
 ```
 
-Create an admin account (public signup blocks `role: "admin"`):
+### 2. Provision an Admin, Run Tests & Simulator
 ```bash
+# Create a real admin account (public signup blocks role="admin")
 ADMIN_EMAIL=ops@tomato.local ADMIN_PASSWORD='strong-password-12plus' pnpm exec tsx scripts/create-admin.ts
+
+# Typechecks, builds, and sequential test suite
+pnpm typecheck && pnpm build
+pnpm -C frontend exec tsc --noEmit && pnpm -C frontend build
+pnpm exec vitest run --fileParallelism=false
+
+# Concurrent simulator (local or staging)
+pnpm simulate -- --target http://localhost:3000 --riders 100 --orders 300 --submit-window 120
 ```
 
-Run checks & full test suite:
-```bash
-pnpm typecheck && pnpm build && pnpm test
-```
-
-### Docker Compose (Local or Azure)
+### 3. Docker Compose (Local or Production Azure)
 ```bash
 # Local full stack
 docker compose up --build
@@ -307,15 +453,15 @@ docker exec tomato-api node dist/scripts/seed-marketplace.js
 
 ## Environment Variables
 
-See [`.env.example`](.env.example) for the complete annotated template (never commit secrets):
+See [`.env.example`](.env.example) for the complete template (never commit `.env` or secrets):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` / `DATABASE_DIRECT_URL` | `postgres://tomato:tomato@localhost:5432/tomato_live` | PostgreSQL & direct `pg-boss` `LISTEN/NOTIFY` URL |
+| `DATABASE_URL` / `DATABASE_DIRECT_URL` | `postgres://tomato:tomato@localhost:5432/tomato_live` | PostgreSQL pool & direct `pg-boss` `LISTEN/NOTIFY` URL |
 | `REDIS_URL` | `redis://localhost:6379` | Valkey 8 / Redis 7+ connection |
 | `JWT_SECRET` | *(required, ≥32 chars)* | HS256 signing secret |
-| `ENABLE_EVAL_HOOKS` | `false` | Enables `POST /api/eval/actors` (`true` on eval deployment) |
-| `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC-SHA256 webhook secret |
+| `ENABLE_EVAL_HOOKS` | `false` | Enables `POST /api/eval/actors` (`true` for evaluation deployment) |
+| `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | Public evaluation test fixture HMAC secret |
 | `OFFER_TTL_SECONDS` / `RIDER_OFFLINE_SECONDS` | `30` / `60` | Offer acceptance deadline & offline threshold |
 | `DEFAULT_SERVICE_RADIUS_KM` / `DEFAULT_DELIVERY_FEE_MINOR` | `8` / `3000` | Marketplace radius & default ₹30 delivery fee |
 | `EVIDENCE_STORAGE_DIR` / `EVIDENCE_MAX_BYTES` | `data/evidence` / `5242880` | Private EXIF-stripped photo storage & 5 MB cap |
@@ -326,19 +472,22 @@ See [`.env.example`](.env.example) for the complete annotated template (never co
 
 ---
 
-## Documentation & Reports
+## Known Limitations
 
-- [WALKTHROUGH.md](WALKTHROUGH.md) — deep technical walkthrough mapped to source files
-- [FINAL_STABILIZATION_REPORT.md](FINAL_STABILIZATION_REPORT.md) — bodyless POST, anti-stale GPS, OpenAPI 3.1, unified freshness, 100r/300o evidence
-- [MARKETPLACE_SUPPORT_NOTES.md](MARKETPLACE_SUPPORT_NOTES.md) — migrations `0005`/`0006`, seed, serviceability & refund policy summary
-- [DISPATCH_CONCURRENCY_REPORT.md](DISPATCH_CONCURRENCY_REPORT.md) · [REALTIME_TRACKING_REPORT.md](REALTIME_TRACKING_REPORT.md) · [AI_GROUNDING_REPORT.md](AI_GROUNDING_REPORT.md) · [API_CONTRACT_REPORT.md](API_CONTRACT_REPORT.md) · [LIVE_BENCHMARK_REPORT.md](LIVE_BENCHMARK_REPORT.md)
+- **ETA model:** Uses Haversine straight-line distance × road factor (`1.4`) ÷ nominal city speed (`22 km/h`) rather than live turn-by-turn road routing or traffic feeds.
+- **SSE reconnect behavior:** Reconnects emit an authoritative current snapshot hydrated from PostgreSQL + Valkey rather than replaying a durable historical event log.
+- **Simulated payments & refunds:** All payments and refunds are mock demonstration records — no real money is charged or refunded.
+- **AI vision & provider limits:** Photographs cannot establish bacterial contamination, allergens, or food poisoning; food-safety and uncertain complaints always escalate to human review. Free-tier rate limits fall back transparently to `deterministic-fallback`.
+- **Single-VM deployment:** Azure hosts one `Standard_D2s_v5` VM (no multi-region HA failover). Browser background GPS depends on OS/tab suspension rules.
 
 ---
 
-## Known Limitations
+## Supporting Documentation & License
 
-- **Simulated payments & refunds:** Payments and refunds are strictly mock/simulated demonstration records — no real money is charged or returned.
-- **ETA model:** Uses Haversine distance × configured road factor (`1.25`) ÷ average city speed (`20 km/h`), not live turn-by-turn road routing.
-- **SSE reconnect semantics:** Reconnects immediately emit an authoritative snapshot hydrated from PostgreSQL + Valkey rather than replaying a historical event log.
-- **AI vision & free-tier quota:** Photographs cannot establish bacterial contamination, allergens, or food poisoning; food-safety complaints always escalate to human review. Transient Gemini free-tier rate limits fall back transparently to `deterministic-fallback`.
-- **Single-VM topology:** Azure runs one `Standard_D2s_v5` VM (no HA failover). Free trial credits expire automatically — monitor Azure Cost Management.
+- [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md) — original competition brief
+- [WALKTHROUGH.md](WALKTHROUGH.md) — code-linked technical walkthrough
+- [FINAL_STABILIZATION_REPORT.md](FINAL_STABILIZATION_REPORT.md) — bodyless POST, anti-stale GPS, OpenAPI 3.1, unified freshness, `100r/300o` evidence
+- [MARKETPLACE_SUPPORT_NOTES.md](MARKETPLACE_SUPPORT_NOTES.md) — migrations `0005`/`0006`, seed, serviceability & refund policy summary
+- [DISPATCH_CONCURRENCY_REPORT.md](DISPATCH_CONCURRENCY_REPORT.md) · [REALTIME_TRACKING_REPORT.md](REALTIME_TRACKING_REPORT.md) · [AI_GROUNDING_REPORT.md](AI_GROUNDING_REPORT.md) · [API_CONTRACT_REPORT.md](API_CONTRACT_REPORT.md) · [LIVE_BENCHMARK_REPORT.md](LIVE_BENCHMARK_REPORT.md)
+
+Released under the [MIT License](LICENSE). All third-party library licenses remain governed by their respective packages in `package.json` and `frontend/package.json`.

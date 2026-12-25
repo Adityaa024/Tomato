@@ -197,7 +197,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['Orders'],
         summary: 'Create an order idempotently (requires Idempotency-Key header)',
         description:
-          'Creates an order with required `Idempotency-Key` HTTP header (missing returns 400 `MISSING_IDEMPOTENCY_KEY`; conflicting payload reuse returns 409 `IDEMPOTENCY_CONFLICT`). Provide `restaurant_id`, delivery location (`delivery.lat` & `delivery.lng`, falling back to customer/restaurant coords if omitted), and EITHER non-empty `items` OR numeric `total` (422 `ORDER_AMOUNT_REQUIRED` if neither is provided).',
+          'Creates an order with required `Idempotency-Key` HTTP header (missing returns 400 `MISSING_IDEMPOTENCY_KEY`; conflicting payload reuse returns 409 `IDEMPOTENCY_KEY_CONFLICT`). Provide `restaurant_id`, delivery location (`delivery.lat` & `delivery.lng`, falling back to customer/restaurant coords if omitted), and EITHER non-empty `items` OR numeric `total` (422 `ORDER_AMOUNT_REQUIRED` if neither is provided).',
         security: [{ bearerAuth: [] }],
         body: createOrderRequestSchema,
         response: {

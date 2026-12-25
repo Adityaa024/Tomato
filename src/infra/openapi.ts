@@ -189,7 +189,7 @@ function enhanceCreateOrderOperation(op: Record<string, unknown>): void {
       in: 'header',
       required: true,
       description:
-        'Unique idempotency key (1-128 chars). Missing header returns `400 MISSING_IDEMPOTENCY_KEY`; repeating the exact payload replays the original order (`Idempotency-Replayed: true`); reusing the key with a different payload returns `409 IDEMPOTENCY_CONFLICT`.',
+        'Unique idempotency key (1-128 chars). Missing header returns `400 MISSING_IDEMPOTENCY_KEY`; repeating the exact payload replays the original order (`Idempotency-Replayed: true`); reusing the key with a different payload returns `409 IDEMPOTENCY_KEY_CONFLICT`.',
       schema: {
         type: 'string',
         minLength: 1,

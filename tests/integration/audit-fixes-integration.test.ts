@@ -196,7 +196,7 @@ describe('Audit Fixes — Integration Regressions (D-01, D-02, D-03, D-15, D-16,
       method: 'POST',
       url: `/api/refunds/${rejRef!.id}/appeal`,
       headers: { authorization: `Bearer ${cust.token}` },
-      payload: { appeal_note: 'Please recheck my rejected claim' },
+      payload: { note: 'Please recheck my rejected claim' },
     });
     expect(appealRes.statusCode).toBe(409);
     expect(appealRes.json().error.code).toBe('REFUND_EXCEEDS_BALANCE');

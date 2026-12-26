@@ -1,0 +1,42 @@
+{
+  "artifact_schema": "tomato-full-tracking-300sse-v1",
+  "audited_at": "2026-12-26T13:24:36.296Z",
+  "environment": "Public HTTPS (https://tomato-live.centralindia.cloudapp.azure.com)",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "submit_window_sec": 120,
+    "bonuses_enabled": true
+  },
+  "t120_snapshot": {
+    "elapsed_sec": 121,
+    "delivered": 278,
+    "streams_established": 300,
+    "active_streams": 22,
+    "terminal_done": 278
+  },
+  "outcomes": {
+    "orders_delivered": 300,
+    "tracking_streams_established": 300,
+    "peak_simultaneous_streams": 48,
+    "terminal_done_observed": 300,
+    "total_sse_events": 3581,
+    "cross_order_leaks": 0,
+    "ownership_probe_blocked_403": true,
+    "max_observed_rider_load": 2,
+    "expected_conflicts": 0,
+    "http_errors": 0,
+    "server_errors": 0
+  },
+  "gps_to_sse_propagation_ms": {
+    "count": 443,
+    "p50": 182,
+    "p95": 767,
+    "p99": 1378,
+    "max": 2867
+  },
+  "elapsed_sec": 138.63,
+  "sql_invariants_17_checks": null,
+  "sql_invariant_violations": null,
+  "passed": true
+}

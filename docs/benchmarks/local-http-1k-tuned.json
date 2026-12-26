@@ -1,0 +1,117 @@
+{
+  "artifact_schema": "tomato-http-lifecycle-endurance-v1",
+  "audited_at": "2026-12-26T13:18:34.185Z",
+  "environment": "Local isolated HTTP (1 Fastify + dedicated pg-boss worker + PG 18 + Redis 8)",
+  "profile": "accelerated_synthetic_http_lifecycle_0ms_delivery_hold",
+  "config": {
+    "orders": 1000,
+    "target_rps": 100,
+    "riders": 150,
+    "restaurants": 20,
+    "customers": 200,
+    "rider_capacity": 4,
+    "rate_limit_enabled": false,
+    "batching_enabled": true,
+    "surge_enabled": true,
+    "delivery_hold_ms": 0
+  },
+  "timing": {
+    "submit_elapsed_sec": 21.8,
+    "total_elapsed_sec": 56.37,
+    "achieved_create_rps": 45.87,
+    "achieved_delivered_rps": 17.74,
+    "audit_17_checks_ms": 16
+  },
+  "outcomes": {
+    "orders_created": 1000,
+    "orders_delivered_client": 1000,
+    "orders_delivered_db": 1000,
+    "status_breakdown": [
+      {
+        "status": "DELIVERED",
+        "cnt": 1000
+      }
+    ],
+    "location_pings_ok": 1524,
+    "expected_409_conflicts": 0,
+    "errors": 0,
+    "server_errors": 0,
+    "peak_rss_mb": 448
+  },
+  "latency_ms": {
+    "order_create": {
+      "count": 1000,
+      "p50": 906.2,
+      "p95": 1175.6,
+      "p99": 1263.7,
+      "max": 1280.3
+    },
+    "payment_webhook": {
+      "count": 1000,
+      "p50": 599.6,
+      "p95": 763.9,
+      "p99": 872.5,
+      "max": 906.2
+    },
+    "ready_http": {
+      "count": 1000,
+      "p50": 889.5,
+      "p95": 1243.4,
+      "p99": 1304.3,
+      "max": 1335.3
+    },
+    "offer_accept": {
+      "count": 1000,
+      "p50": 456.7,
+      "p95": 1109.1,
+      "p99": 1326.6,
+      "max": 1517
+    },
+    "deliver_http": {
+      "count": 1000,
+      "p50": 368.7,
+      "p95": 673.1,
+      "p99": 754.6,
+      "max": 1033.7
+    },
+    "location_ping": {
+      "count": 1524,
+      "p50": 56.6,
+      "p95": 104.8,
+      "p99": 191.3,
+      "max": 216.7
+    },
+    "db_ready_to_first_offer": {
+      "cnt": 1000,
+      "p50_ms": "19402.5",
+      "p95_ms": "25240.2",
+      "p99_ms": "26250.0"
+    }
+  },
+  "sql_invariants_17_checks": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0,
+    "historicalCapacityIntervalViolations": 0
+  },
+  "sql_invariant_violations": 0,
+  "passed": true,
+  "methodology_notes": [
+    "Every order executes real individual HTTP requests through create -> HMAC webhook -> ACCEPTED -> READY -> async dispatch -> offer accept -> PICKED_UP -> DELIVERED.",
+    "Accelerated 0 ms delivery hold tests backend/queue/DB lifecycle throughput and correctness — NOT real-world courier travel time.",
+    "Latency percentiles use bounded reservoir sampling (cap 8,000) to keep generator RAM constant."
+  ]
+}

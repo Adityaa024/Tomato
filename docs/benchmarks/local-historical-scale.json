@@ -34,7 +34,7 @@
     "invalidReassignmentAfterPickup": 0,
     "historicalCapacityIntervalViolations": 0
   },
-  "optimization_note": "Rewrote 3 OR-of-SubPlan invariant queries to O(N) UNION / LEFT JOIN IS NULL: assignmentLifecycleInconsistencies dropped from planner cost 7,086,271,282 (2,773s cancelled) to cost 37,607 (852.7ms actual) — ~3,250x faster with zero loss of correctness.",
+  "optimization_note": "Rewrote 3 OR-of-SubPlan invariant queries to O(N) UNION / LEFT JOIN IS NULL: assignmentLifecycleInconsistencies dropped from planner cost 7,086,271,282 (cancelled after >2,773s — lower bound, NOT a completed baseline) to cost 37,607 (852.7ms actual, >3,250x lower bound speedup) with zero loss of correctness.",
   "prior_stages_before_fix": [
     {
       "target_orders": 1000,

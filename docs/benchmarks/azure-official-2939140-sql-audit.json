@@ -1,0 +1,52 @@
+{
+  "artifact_schema": "tomato-run-scoped-sql-audit-v1",
+  "run_id": "run_1798290199945_36a31df4",
+  "runtime_commit": "2939140",
+  "companion_http_artifact": "azure-official-2939140-300of300.json",
+  "audited_at": "2026-12-26T13:06:26.986Z",
+  "environment": "Azure Standard_D2s_v5 (live tomato-postgres)",
+  "run_scoped_metrics": {
+    "orders_delivered": 300,
+    "orders_unresolved": 0,
+    "batched_orders": 244,
+    "double_assignments_in_run": 0,
+    "db_ready_to_first_offer_ms": {
+      "count": 300,
+      "p50": 32.0,
+      "p95": 61.1,
+      "p99": 71.1,
+      "max": 110.0
+    }
+  },
+  "full_db_17_check_audit": {
+    "passed": false,
+    "total_violations": 1,
+    "clean_checks": 16,
+    "total_checks": 17,
+    "invariants": {
+      "doubleAssignments": 0,
+      "capacityViolations": 0,
+      "duplicatePendingOffers": 0,
+      "reservedCounterDrifts": 0,
+      "activeCounterDrifts": 0,
+      "orphanActiveBatches": 0,
+      "terminalOrdersWithActiveReservations": 0,
+      "expiredOffersIncorrectlyAccepted": 0,
+      "assignmentLifecycleInconsistencies": 0,
+      "paymentGateViolations": 0,
+      "historicalDoubleActiveOverlap": 0,
+      "invalidBatchMembership": 0,
+      "invalidRefundLifecycle": 0,
+      "missingRequiredOrderEvents": 0,
+      "queueDispatchStateInconsistencies": 0,
+      "invalidReassignmentAfterPickup": 1,
+      "historicalCapacityIntervalViolations": 0
+    },
+    "preserved_historical_anomaly": {
+      "order_id": "7f608c2d-49af-4191-90e5-1381914867a2",
+      "assign_count": 1,
+      "actual_reassignment": false,
+      "explanation": "Historical Dec 23 manual delay-test order where orders.picked_up_at (2026-12-23T15:17:17.412Z) was manually backdated 40 min prior to placed_at (15:57:05.747Z). Immutable order_events confirm OFFER_ACCEPTED 15:57:06.442Z -> STATUS_PICKED_UP 15:57:06.540Z -> STATUS_DELIVERED 15:58:57.691Z. Preserved untouched without weakening the SQL auditor."
+    }
+  }
+}

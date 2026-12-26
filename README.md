@@ -8,7 +8,7 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-c048048-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/c048048)
+[![App Revision](https://img.shields.io/badge/Deployed_App-3d35860-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/3d35860)
 [![Vitest](https://img.shields.io/badge/Vitest-35%2F35_Files_%7C_234%2F234_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -28,7 +28,7 @@
 
 ## 60-Second Proof Strip
 
-> **Frozen live Azure release:** [`c048048`](https://github.com/Adityaa024/Tomato/commit/c048048) (CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049) green: **`35/35` files · `234/234` tests · `17/17` SQL invariants = `0`**). Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
+> **Live Azure release:** [`3d35860`](https://github.com/Adityaa024/Tomato/commit/3d35860) (CI [`51976068366`](https://github.com/Adityaa024/Tomato/actions/runs/51976068366) green: `403`-before-`409` transition authorization fix + regression tests; `19/19` live evaluator checks). Prior full benchmark baseline [`c048048`](https://github.com/Adityaa024/Tomato/commit/c048048) (CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049): **`35/35` files · `234/234` tests · `17/17` SQL invariants = `0`**) remains preserved verbatim. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |

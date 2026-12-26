@@ -412,40 +412,43 @@ describe('Phase 4 Integration — M7 AI Support, B1 Rate Limit, B2 Surge, B3 Bat
       })
     ).json().id;
 
-    // Mark both paid + READY directly via DB setup then drive dispatchOrder + accept
-    await getDb()
-      .update(orders)
-      .set({ status: 'READY', paymentStatus: 'SUCCEEDED', dispatchStatus: 'WAITING', readyAt: new Date() })
-      .where(sql`${orders.id} IN (${oA}, ${oB})`);
+    // Pause embedded worker during deterministic manual dispatch/batching step verification
+    await worker.stop();
+    try {
+      // Mark both paid + READY directly via DB setup then drive dispatchOrder + accept
+      await getDb()
+        .update(orders)
+        .set({ status: 'READY', paymentStatus: 'SUCCEEDED', dispatchStatus: 'WAITING', readyAt: new Date() })
+        .where(sql`${orders.id} IN (${oA}, ${oB})`);
 
-    // Surge check reflects 2 waiting orders vs 2 free slots
-    const surgeBefore = await computeZoneSurge(restRow!.zoneId);
-    expect(surgeBefore.waiting_orders).toBe(2);
-    expect(surgeBefore.free_capacity_slots).toBe(2);
+      // Surge check reflects 2 waiting orders vs 2 free slots
+      const surgeBefore = await computeZoneSurge(restRow!.zoneId);
+      expect(surgeBefore.waiting_orders).toBe(2);
+      expect(surgeBefore.free_capacity_slots).toBe(2);
 
-    // Dispatch & accept Order A
-    const dA = await dispatchOrder(oA);
-    expect(dA.outcome).toBe('OFFERED');
-    if (dA.outcome !== 'OFFERED') throw new Error('expected offer');
-    const aAcc = await app.inject({
-      method: 'POST',
-      url: `/api/riders/${rider.id}/offers/${dA.offerId}/accept`,
-      headers: { authorization: `Bearer ${rider.token}` },
-    });
-    expect(aAcc.statusCode).toBe(200);
+      // Dispatch & accept Order A
+      const dA = await dispatchOrder(oA);
+      expect(dA.outcome).toBe('OFFERED');
+      if (dA.outcome !== 'OFFERED') throw new Error('expected offer');
+      const aAcc = await app.inject({
+        method: 'POST',
+        url: `/api/riders/${rider.id}/offers/${dA.offerId}/accept`,
+        headers: { authorization: `Bearer ${rider.token}` },
+      });
+      expect(aAcc.statusCode).toBe(200);
 
-    // Dispatch & accept Order B -> should evaluate & create a genuine route batch!
-    const dB = await dispatchOrder(oB);
-    expect(dB.outcome).toBe('OFFERED');
-    if (dB.outcome !== 'OFFERED') throw new Error('expected batch offer');
-    const bAcc = await app.inject({
-      method: 'POST',
-      url: `/api/riders/${rider.id}/offers/${dB.offerId}/accept`,
-      headers: { authorization: `Bearer ${rider.token}` },
-    });
-    expect(bAcc.statusCode).toBe(200);
-    const batchId: string | undefined = bAcc.json().batch_id;
-    expect(batchId).toBeTruthy();
+      // Dispatch & accept Order B -> MUST evaluate against active Order A and create a real route batch!
+      const dB = await dispatchOrder(oB);
+      expect(dB.outcome).toBe('OFFERED');
+      if (dB.outcome !== 'OFFERED') throw new Error('expected batch offer');
+      const bAcc = await app.inject({
+        method: 'POST',
+        url: `/api/riders/${rider.id}/offers/${dB.offerId}/accept`,
+        headers: { authorization: `Bearer ${rider.token}` },
+      });
+      expect(bAcc.statusCode).toBe(200);
+      const batchId: string | undefined = bAcc.json().batch_id;
+      expect(batchId).toBeTruthy();
 
     const [batchRow] = await getDb().select().from(batches).where(eq(batches.id, batchId!));
     expect(batchRow?.state).toBe('ACTIVE');
@@ -484,6 +487,9 @@ describe('Phase 4 Integration — M7 AI Support, B1 Rate Limit, B2 Surge, B3 Bat
     const [doneBatch] = await getDb().select().from(batches).where(eq(batches.id, batchId!));
     expect(doneBatch?.state).toBe('COMPLETED');
     expect(doneBatch?.routeStopsJson).toHaveLength(0);
+    } finally {
+      worker = await startDispatchWorker();
+    }
   });
 
   it('B3 regression: re-batching a surviving order completes the superseded previous batch atomically (no orphaned ACTIVE batches)', async () => {

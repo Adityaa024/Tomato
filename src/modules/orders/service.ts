@@ -25,6 +25,8 @@ import { publishJson, RedisChannels } from '../../infra/redis.js';
 import type { AuthClaims } from '../auth/jwt.js';
 import { invalidateRiderActiveOrdersCache } from '../locations/service.js';
 import { haversineKm } from '../tracking/eta.js';
+import { computeDispatchJobPriority } from '../dispatch/surge.js';
+import { getRedis, RedisKeys } from '../../infra/redis.js';
 import { majorToMinor, minorToMajor } from './money.js';
 import type { CreateOrderRequest, OrderResponse, UpdateOrderStatusRequest } from './schemas.js';
 import { assertValidTransition } from './stateMachine.js';
@@ -592,6 +594,36 @@ export async function updateOrderStatus(params: {
   const db = getDb();
   const queue = getDispatchQueue();
 
+  // Read cached zone surge multiplier OUTSIDE the DB transaction (zero lock contention; safe fallback to 1.0).
+  let readyJobPriority: number = DISPATCH_PRIORITY.FRESH;
+  if (input.status === 'READY') {
+    const env = getEnv();
+    if (env.ENABLE_SURGE) {
+      try {
+        const [meta] = await db
+          .select({ zoneId: restaurants.zoneId })
+          .from(orders)
+          .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+          .where(eq(orders.id, orderId))
+          .limit(1);
+        if (meta?.zoneId) {
+          const cached = await getRedis().hget(RedisKeys.surgeZone(meta.zoneId), 'surge_multiplier');
+          const mult = cached ? Number(cached) : 1.0;
+          if (Number.isFinite(mult) && mult >= 1.0) {
+            readyJobPriority = computeDispatchJobPriority({
+              basePriority: DISPATCH_PRIORITY.FRESH,
+              surgeMultiplier: mult,
+              waitSeconds: 0,
+              enableSurge: true,
+            });
+          }
+        }
+      } catch {
+        readyJobPriority = DISPATCH_PRIORITY.FRESH;
+      }
+    }
+  }
+
   const updated = await withDeadlockRetry(() =>
     db.transaction(async (tx) => {
       // Strict global lock order step 1: lock orders row first
@@ -629,9 +661,10 @@ export async function updateOrderStatus(params: {
         // Transactional dispatch enqueue — committed atomically with READY transition (Phase 2 worker consumes).
         await queue.enqueueDispatchOrder(
           { orderId: order.id, round: order.dispatchRound },
-          { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${order.id}:r${order.dispatchRound}` },
+          { tx, priority: readyJobPriority, singletonKey: `dispatch:${order.id}:r${order.dispatchRound}` },
         );
         eventMetadata.dispatch_enqueued = true;
+        eventMetadata.dispatch_priority = readyJobPriority;
       }
 
       if (input.status === 'PICKED_UP') {

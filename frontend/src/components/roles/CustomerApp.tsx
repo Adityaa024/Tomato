@@ -122,11 +122,7 @@ export function CustomerApp({
   // Delivery location & saved addresses
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
-  const [deliveryLoc, setDeliveryLoc] = useState<SelectedLocation>(
-    evalSandbox?.near
-      ? { lat: evalSandbox.near.lat, lng: evalSandbox.near.lng, formattedAddress: 'Selected Demo Area' }
-      : DEFAULT_DELIVERY_LOC,
-  );
+  const [deliveryLoc, setDeliveryLoc] = useState<SelectedLocation>(DEFAULT_DELIVERY_LOC);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
   // Add new address form state
@@ -691,6 +687,32 @@ export function CustomerApp({
       {/* TAB 1: EXPLORE / MARKETPLACE */}
       {tab === 'explore' && !activeRest && (
         <div className="max-w-6xl mx-auto space-y-5">
+          {evalSandbox && (
+            <div className="surface-card border-amber-300/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-sm font-semibold text-amber-950 dark:text-amber-200">
+                  Interactive Demo Sandbox Ready (Gurugram)
+                </p>
+                <p className="text-xs text-amber-900/80 dark:text-amber-200/80 max-w-2xl">
+                  Tap <strong>Place Quick Sandbox Order (₹499)</strong> to run the isolated Customer → Restaurant → Rider 1/2 flow end-to-end, or browse the stocked Connaught Place demo catalog below.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                disabled={busy === 'quick-demo'}
+                onClick={() => void handleQuickSandboxOrder()}
+              >
+                {busy === 'quick-demo' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Creating order…
+                  </>
+                ) : (
+                  'Place Quick Sandbox Order (₹499)'
+                )}
+              </Button>
+            </div>
+          )}
+
           {/* Delivery location selector bar */}
           <div className="surface-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -824,37 +846,32 @@ export function CustomerApp({
             <div className="surface-card p-12 text-center space-y-3">
               <Store className="h-8 w-8 text-gray-300 mx-auto" />
               <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-                {evalSandbox ? 'Your isolated sandbox is ready' : 'No serviceable restaurants found nearby'}
+                No serviceable restaurants found near {deliveryLoc.formattedAddress}
               </p>
               <p className="text-xs text-gray-500 max-w-md mx-auto">
-                {evalSandbox
-                  ? 'Place a quick ₹499 demo order to test the live Gurugram restaurant → rider dispatch loop, or browse our 8 stocked demo restaurants in Connaught Place.'
-                  : 'Change your delivery location (our 8 demonstration kitchens are seeded around Connaught Place, New Delhi) or clear filters.'}
+                Our 8 stocked demonstration kitchens are seeded around Connaught Place, New Delhi (8 km delivery radius). Clear your filters or switch your pin there to browse full menus.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                {evalSandbox && (
-                  <Button
-                    size="sm"
-                    disabled={busy === 'quick-demo'}
-                    onClick={() => void handleQuickSandboxOrder()}
-                  >
-                    {busy === 'quick-demo' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Place Quick Sandbox Order (₹499)'}
-                  </Button>
-                )}
                 <Button
                   size="sm"
-                  variant="outline"
                   onClick={() => {
                     setSearchQ('');
                     setCuisineFilter('All');
                     setVegOnly(false);
+                    setOpenOnly(false);
                     setFavOnly(false);
                     setMaxPrice(undefined);
+                    setSelectedAddressId(null);
                     setDeliveryLoc(DEFAULT_DELIVERY_LOC);
                   }}
                 >
-                  {evalSandbox ? 'Browse 8 Demo Kitchens (Connaught Place)' : 'Reset to Demo Region'}
+                  Browse 8 Demo Kitchens (Connaught Place)
                 </Button>
+                {!showOutOfRange && (
+                  <Button size="sm" variant="outline" onClick={() => setShowOutOfRange(true)}>
+                    Show out-of-range
+                  </Button>
+                )}
               </div>
             </div>
           ) : (

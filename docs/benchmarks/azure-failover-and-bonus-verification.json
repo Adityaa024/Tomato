@@ -1,0 +1,461 @@
+{
+  "artifact_schema": "tomato-live-failover-and-bonus-v1",
+  "verified_at_utc": "2026-12-26T17:28:29.111812+00:00",
+  "completed_at_utc": "2026-12-26T17:29:58.634121+00:00",
+  "target_env": "azure-production-https (Standard_D2s_v5)",
+  "tested_commit": "3d35860",
+  "note": "Sanitized live verification artifact containing zero tokens, secrets, emails, or PII.",
+  "offer_timeout_failover_5x": {
+    "passed": 5,
+    "total": 5,
+    "summary": {
+      "server_expiry_lag_ms_range": [
+        9,
+        20
+      ],
+      "server_failover_reoffer_ms_range": [
+        32,
+        56
+      ],
+      "dual_visible_count": 0,
+      "late_accept_409_count": 5,
+      "delivered_cleanup_count": 5,
+      "final_reserved_count_all_riders": 0,
+      "final_active_count_all_riders": 0
+    },
+    "trial_1_pgboss_jobs": [
+      {
+        "name": "dispatch.order",
+        "state": "completed",
+        "priority": 10,
+        "singleton_key": "dispatch:cd8b7f8c-91a5-47b3-acd7-0c1b2d91e328:r1",
+        "start_after": "2026-12-26T17:29:22.836509Z",
+        "started_on": "2026-12-26T17:29:22.879110Z",
+        "completed_on": "2026-12-26T17:29:22.903848Z"
+      },
+      {
+        "name": "dispatch.offer-expire",
+        "state": "completed",
+        "priority": 0,
+        "singleton_key": "expire:79778584-2554-4341-b93f-de68edb2319c",
+        "start_after": "2026-12-26T17:29:52.893Z",
+        "started_on": "2026-12-26T17:29:52.900375Z",
+        "completed_on": "2026-12-26T17:29:52.926374Z"
+      },
+      {
+        "name": "dispatch.order",
+        "state": "completed",
+        "priority": 10,
+        "singleton_key": "dispatch:cd8b7f8c-91a5-47b3-acd7-0c1b2d91e328:after:79778584-2554-4341-b93f-de68edb2319c",
+        "start_after": "2026-12-26T17:29:52.907900Z",
+        "started_on": "2026-12-26T17:29:52.925189Z",
+        "completed_on": "2026-12-26T17:29:52.969366Z"
+      },
+      {
+        "name": "dispatch.offer-expire",
+        "state": "completed",
+        "priority": 0,
+        "singleton_key": "expire:3796436e-cb61-4823-be44-d935e5cfd566",
+        "start_after": "2026-12-26T17:30:22.945Z",
+        "started_on": "2026-12-26T17:30:22.945663Z",
+        "completed_on": "2026-12-26T17:30:22.955619Z"
+      }
+    ],
+    "trials": [
+      {
+        "trial": 1,
+        "zone_id": "z_25.59_85.14",
+        "order_id": "cd8b7f8c-91a5-47b3-acd7-0c1b2d91e328",
+        "first_offer": {
+          "rider_label": "A",
+          "distance_km": 0.2,
+          "round": 1,
+          "attempt": 1,
+          "expires_at": "2026-12-26T17:29:52.893Z",
+          "client_seen_after_ready_s": 0.8
+        },
+        "second_offer": {
+          "rider_label": "B",
+          "distance_km": 0.999,
+          "round": 1,
+          "attempt": 2,
+          "expires_at": "2026-12-26T17:30:22.945Z",
+          "client_seen_after_ready_s": 31.28
+        },
+        "pg_offer_timeline": [
+          {
+            "rider": "A",
+            "state": "EXPIRED",
+            "round": 1,
+            "attempt": 1,
+            "distance_km": 0.2,
+            "offered_at": "2026-12-26T17:29:22.893Z",
+            "expires_at": "2026-12-26T17:29:52.893Z",
+            "responded_at": "2026-12-26T17:29:52.913Z",
+            "reason": "ACCEPTANCE_TIMEOUT",
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          },
+          {
+            "rider": "B",
+            "state": "ACCEPTED",
+            "round": 1,
+            "attempt": 2,
+            "distance_km": 0.999,
+            "offered_at": "2026-12-26T17:29:52.945Z",
+            "expires_at": "2026-12-26T17:30:22.945Z",
+            "responded_at": "2026-12-26T17:29:54.359Z",
+            "reason": null,
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          }
+        ],
+        "dual_visible_during_poll": false,
+        "late_accept_by_A_status": 409,
+        "late_accept_by_A_code": "OFFER_EXPIRED",
+        "offer_2_accept_status": 200,
+        "final_order_status": "DELIVERED",
+        "final_dispatch_status": "COMPLETED"
+      },
+      {
+        "trial": 2,
+        "zone_id": "z_24.59_73.71",
+        "order_id": "e59b3d44-995b-4f94-b413-90d9653e0b55",
+        "first_offer": {
+          "rider_label": "A",
+          "distance_km": 0.2,
+          "round": 1,
+          "attempt": 1,
+          "expires_at": "2026-12-26T17:29:52.868Z",
+          "client_seen_after_ready_s": 0.82
+        },
+        "second_offer": {
+          "rider_label": "B",
+          "distance_km": 0.999,
+          "round": 1,
+          "attempt": 2,
+          "expires_at": "2026-12-26T17:30:22.909Z",
+          "client_seen_after_ready_s": 31.29
+        },
+        "pg_offer_timeline": [
+          {
+            "rider": "A",
+            "state": "EXPIRED",
+            "round": 1,
+            "attempt": 1,
+            "distance_km": 0.2,
+            "offered_at": "2026-12-26T17:29:22.868Z",
+            "expires_at": "2026-12-26T17:29:52.868Z",
+            "responded_at": "2026-12-26T17:29:52.877Z",
+            "reason": "ACCEPTANCE_TIMEOUT",
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          },
+          {
+            "rider": "B",
+            "state": "ACCEPTED",
+            "round": 1,
+            "attempt": 2,
+            "distance_km": 0.999,
+            "offered_at": "2026-12-26T17:29:52.909Z",
+            "expires_at": "2026-12-26T17:30:22.909Z",
+            "responded_at": "2026-12-26T17:29:54.358Z",
+            "reason": null,
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          }
+        ],
+        "dual_visible_during_poll": false,
+        "late_accept_by_A_status": 409,
+        "late_accept_by_A_code": "OFFER_EXPIRED",
+        "offer_2_accept_status": 200,
+        "final_order_status": "DELIVERED",
+        "final_dispatch_status": "COMPLETED"
+      },
+      {
+        "trial": 3,
+        "zone_id": "z_22.72_75.86",
+        "order_id": "291dbb24-a971-425b-b0ed-656999178f13",
+        "first_offer": {
+          "rider_label": "A",
+          "distance_km": 0.2,
+          "round": 1,
+          "attempt": 1,
+          "expires_at": "2026-12-26T17:29:53.597Z",
+          "client_seen_after_ready_s": 0.33
+        },
+        "second_offer": {
+          "rider_label": "B",
+          "distance_km": 0.999,
+          "round": 1,
+          "attempt": 2,
+          "expires_at": "2026-12-26T17:30:23.631Z",
+          "client_seen_after_ready_s": 30.93
+        },
+        "pg_offer_timeline": [
+          {
+            "rider": "A",
+            "state": "EXPIRED",
+            "round": 1,
+            "attempt": 1,
+            "distance_km": 0.2,
+            "offered_at": "2026-12-26T17:29:23.597Z",
+            "expires_at": "2026-12-26T17:29:53.597Z",
+            "responded_at": "2026-12-26T17:29:53.607Z",
+            "reason": "ACCEPTANCE_TIMEOUT",
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          },
+          {
+            "rider": "B",
+            "state": "ACCEPTED",
+            "round": 1,
+            "attempt": 2,
+            "distance_km": 0.999,
+            "offered_at": "2026-12-26T17:29:53.631Z",
+            "expires_at": "2026-12-26T17:30:23.631Z",
+            "responded_at": "2026-12-26T17:29:55.198Z",
+            "reason": null,
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          }
+        ],
+        "dual_visible_during_poll": false,
+        "late_accept_by_A_status": 409,
+        "late_accept_by_A_code": "OFFER_EXPIRED",
+        "offer_2_accept_status": 200,
+        "final_order_status": "DELIVERED",
+        "final_dispatch_status": "COMPLETED"
+      },
+      {
+        "trial": 4,
+        "zone_id": "z_26.85_80.95",
+        "order_id": "14d8d871-7e3e-48e0-934e-f383f3f57583",
+        "first_offer": {
+          "rider_label": "A",
+          "distance_km": 0.2,
+          "round": 1,
+          "attempt": 1,
+          "expires_at": "2026-12-26T17:29:53.598Z",
+          "client_seen_after_ready_s": 0.33
+        },
+        "second_offer": {
+          "rider_label": "B",
+          "distance_km": 0.999,
+          "round": 1,
+          "attempt": 2,
+          "expires_at": "2026-12-26T17:30:23.654Z",
+          "client_seen_after_ready_s": 30.93
+        },
+        "pg_offer_timeline": [
+          {
+            "rider": "A",
+            "state": "EXPIRED",
+            "round": 1,
+            "attempt": 1,
+            "distance_km": 0.2,
+            "offered_at": "2026-12-26T17:29:23.598Z",
+            "expires_at": "2026-12-26T17:29:53.598Z",
+            "responded_at": "2026-12-26T17:29:53.613Z",
+            "reason": "ACCEPTANCE_TIMEOUT",
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          },
+          {
+            "rider": "B",
+            "state": "ACCEPTED",
+            "round": 1,
+            "attempt": 2,
+            "distance_km": 0.999,
+            "offered_at": "2026-12-26T17:29:53.654Z",
+            "expires_at": "2026-12-26T17:30:23.654Z",
+            "responded_at": "2026-12-26T17:29:55.190Z",
+            "reason": null,
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          }
+        ],
+        "dual_visible_during_poll": false,
+        "late_accept_by_A_status": 409,
+        "late_accept_by_A_code": "OFFER_EXPIRED",
+        "offer_2_accept_status": 200,
+        "final_order_status": "DELIVERED",
+        "final_dispatch_status": "COMPLETED"
+      },
+      {
+        "trial": 5,
+        "zone_id": "z_17.69_83.22",
+        "order_id": "8bc2576e-86b2-4dd8-82f1-4003de303094",
+        "first_offer": {
+          "rider_label": "A",
+          "distance_km": 0.2,
+          "round": 1,
+          "attempt": 1,
+          "expires_at": "2026-12-26T17:29:53.730Z",
+          "client_seen_after_ready_s": 0.55
+        },
+        "second_offer": {
+          "rider_label": "B",
+          "distance_km": 0.999,
+          "round": 1,
+          "attempt": 2,
+          "expires_at": "2026-12-26T17:30:23.762Z",
+          "client_seen_after_ready_s": 30.79
+        },
+        "pg_offer_timeline": [
+          {
+            "rider": "A",
+            "state": "EXPIRED",
+            "round": 1,
+            "attempt": 1,
+            "distance_km": 0.2,
+            "offered_at": "2026-12-26T17:29:23.730Z",
+            "expires_at": "2026-12-26T17:29:53.730Z",
+            "responded_at": "2026-12-26T17:29:53.739Z",
+            "reason": "ACCEPTANCE_TIMEOUT",
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          },
+          {
+            "rider": "B",
+            "state": "ACCEPTED",
+            "round": 1,
+            "attempt": 2,
+            "distance_km": 0.999,
+            "offered_at": "2026-12-26T17:29:53.762Z",
+            "expires_at": "2026-12-26T17:30:23.762Z",
+            "responded_at": "2026-12-26T17:29:55.190Z",
+            "reason": null,
+            "final_active_count": 0,
+            "final_reserved_count": 0
+          }
+        ],
+        "dual_visible_during_poll": false,
+        "late_accept_by_A_status": 409,
+        "late_accept_by_A_code": "OFFER_EXPIRED",
+        "offer_2_accept_status": 200,
+        "final_order_status": "DELIVERED",
+        "final_dispatch_status": "COMPLETED"
+      }
+    ]
+  },
+  "b1_batching_live": {
+    "batch_id": "ac8ecd82-2c1a-46ee-938a-574c203fa76c",
+    "final_batch_state": "COMPLETED",
+    "detour_ratio": 0.592,
+    "route_distance_saved_pct": 40.8,
+    "final_route_stops_after_delivery": [],
+    "order_1_offer_is_batched": false,
+    "order_2_offer_is_batched": true,
+    "customer_1_snapshot_privacy_redacted": {
+      "batch_id": "ac8ecd82-2c1a-46ee-938a-574c203fa76c",
+      "other_stops_ahead": 1,
+      "route_stops": [
+        {
+          "lat": 11.0168,
+          "lng": 76.95729999999999,
+          "type": "PICKUP",
+          "order_id": "2dc08994-2501-499e-a731-07a8b738a1a5"
+        },
+        {
+          "lat": 11.023986,
+          "lng": 76.9573,
+          "type": "DROPOFF",
+          "order_id": "2dc08994-2501-499e-a731-07a8b738a1a5"
+        }
+      ],
+      "eta": {
+        "eta_seconds": 622,
+        "eta_status": "ESTIMATED",
+        "distance_km": 1.12,
+        "method": "haversine_road_factor",
+        "road_factor": 1.25,
+        "speed_kmh": 20,
+        "disclaimer": "Estimated using Haversine distance with configured road factor and average speed; not a live road-routing prediction."
+      }
+    },
+    "customer_2_snapshot_privacy_redacted": {
+      "batch_id": "ac8ecd82-2c1a-46ee-938a-574c203fa76c",
+      "other_stops_ahead": 2,
+      "route_stops": [
+        {
+          "lat": 11.0168,
+          "lng": 76.95729999999999,
+          "type": "PICKUP",
+          "order_id": "a93d0593-a87d-4fe4-9c57-0db96d77c9a4"
+        },
+        {
+          "lat": 11.02758,
+          "lng": 76.957758,
+          "type": "DROPOFF",
+          "order_id": "a93d0593-a87d-4fe4-9c57-0db96d77c9a4"
+        }
+      ],
+      "eta": {
+        "eta_seconds": 773,
+        "eta_status": "ESTIMATED",
+        "distance_km": 1.63,
+        "method": "haversine_road_factor",
+        "road_factor": 1.25,
+        "speed_kmh": 20,
+        "disclaimer": "Estimated using Haversine distance with configured road factor and average speed; not a live road-routing prediction."
+      }
+    },
+    "capacity_2_overflow_offers_sent": 0,
+    "incompatible_route_test": {
+      "order_a": "2bfc493f-91bf-4aa6-9b3d-09793812bbe6",
+      "order_b": "fe856725-83b9-43d9-9b9e-a3bd2790caf3",
+      "offered_to_rider": 0,
+      "o_b_last_dispatch_reason": "BATCH_ROUTE_INCOMPATIBLE",
+      "o_b_dispatch_status": "WAITING"
+    }
+  },
+  "b2_surge_live": {
+    "zone_id": "z_15.49_73.83",
+    "surge_zones_snapshot": [
+      {
+        "zone_id": "z_15.49_73.83",
+        "waiting_orders": 4,
+        "online_riders": 0,
+        "free_capacity_slots": 0,
+        "demand_supply_ratio": 4,
+        "surge_multiplier": 1.75,
+        "computed_at": "2026-12-26T17:29:12.063Z"
+      }
+    ],
+    "nearest_rider_invariant_under_surge": {
+      "winner": "rNear(0.2km,free=1)",
+      "distance_km": 0.2,
+      "order_total": 200,
+      "surge_multiplier": null
+    }
+  },
+  "b3_rate_limiting_live": {
+    "health_exempt_rl_headers": {},
+    "webhook_exempt_rl_headers": {},
+    "rider_1_66x_location_statuses": {
+      "200": 60,
+      "429": 6
+    },
+    "rider_1_200_headers_sample": {
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": "58",
+      "x-ratelimit-reset": "60"
+    },
+    "rider_1_429_headers": {
+      "retry-after": "60",
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": "60"
+    },
+    "rider_1_429_error_code": "RATE_LIMIT_EXCEEDED",
+    "rider_2_same_ip_after_r1_429": {
+      "status": 200,
+      "headers": {
+        "x-ratelimit-limit": "60",
+        "x-ratelimit-remaining": "59",
+        "x-ratelimit-reset": "60"
+      }
+    }
+  }
+}

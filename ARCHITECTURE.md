@@ -178,7 +178,7 @@ flowchart LR
     Fresh -->|Yes| HMAC["timingSafeEqual(HMAC-SHA256(secret, t.raw), v1)"]
     HMAC -->|Mismatch| E401b["401 INVALID_WEBHOOK_SIGNATURE"]
     HMAC -->|Valid| Dedup{"provider_event_id seen?"}
-    Dedup -->|"Same SHA-256"| Idem["200 duplicate:true"]
+    Dedup -->|"Same SHA-256"| Idem["200 duplicate:true + authoritative order payment_status"]
     Dedup -->|"Different hash"| E409["409 WEBHOOK_PAYLOAD_CONFLICT"]
     Dedup -->|"New"| Match{"BigInt amount == total_minor?"}
     Match -->|No| E422["422 Rejected (no mutation)"]
@@ -186,6 +186,8 @@ flowchart LR
     Cancel -->|Yes| RefPend["Mark REFUND_PENDING (never resurrect)"]
     Cancel -->|No| Paid["Commit payment_status = SUCCEEDED"]
 ```
+
+> **Authoritative replay semantics (`src/modules/payments/service.ts`):** Duplicate webhook replays (`handleExistingEvent`) always return the authoritative `orders.payment_status` (e.g., `SUCCEEDED` for a delayed `payment.failed` replay), while `payment_events.status` preserves internal audit classification (`IGNORED_STATE`, `DUPLICATE_ORDER_PAYMENT`, `REJECTED_AMOUNT`). Replaying a previously rejected `REJECTED_AMOUNT` event continues to return `422 PAYMENT_AMOUNT_MISMATCH`.
 
 ### GPS Ingestion & Micro-Batched Snapshot Pipeline (`src/modules/locations/`)
 

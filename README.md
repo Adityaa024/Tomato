@@ -8,7 +8,7 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-3d35860-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/3d35860)
+[![App Revision](https://img.shields.io/badge/Deployed_App-7873442-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/7873442)
 [![Vitest](https://img.shields.io/badge/Vitest-35%2F35_Files_%7C_234%2F234_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -28,7 +28,7 @@
 
 ## 60-Second Proof Strip
 
-> **Live Azure release:** [`3d35860`](https://github.com/Adityaa024/Tomato/commit/3d35860) (CI [`51976068366`](https://github.com/Adityaa024/Tomato/actions/runs/51976068366) green: `403`-before-`409` transition authorization fix + regression tests; `19/19` live evaluator checks). Prior full benchmark baseline [`c048048`](https://github.com/Adityaa024/Tomato/commit/c048048) (CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049): **`35/35` files · `234/234` tests · `17/17` SQL invariants = `0`**) remains preserved verbatim. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
+> **Frozen live Azure release:** [`7873442`](https://github.com/Adityaa024/Tomato/commit/7873442) (CI [`51983648278`](https://github.com/Adityaa024/Tomato/actions/runs/51983648278) green: full Vitest + `17/17` SQL invariants; authoritative order `payment_status` on duplicate webhook replays + regression tests; **`19/19` live evaluator checks in `6.31s`**). Includes [`3d35860`](https://github.com/Adityaa024/Tomato/commit/3d35860) (CI [`51976068366`](https://github.com/Adityaa024/Tomato/actions/runs/51976068366): `403`-before-`409` transition auth fix). Prior full benchmark baseline [`c048048`](https://github.com/Adityaa024/Tomato/commit/c048048) (CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049): **`35/35` files · `234/234` tests · `17/17` SQL invariants = `0`**) remains preserved verbatim. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
@@ -42,7 +42,8 @@
 | **OS-Process Fault Recovery (300o)** | **`300/300` delivered** (`59.15s`) across Worker 1 `SIGKILL` (`100/300`) + Valkey `FLUSHDB` (`200/300`), **`0` lost**, `16/16` invariants = `0` | `f6f7b36` · [`local-fault-recovery-300.json`](docs/benchmarks/local-fault-recovery-300.json) |
 | **Live Azure 300/300 + 300 SSE** | **`300/300` delivered** (`138.63s`), **`300/300` SSE streams**, **`300/300` `event: done`**, `3,581` events, `0` leaks, `gps_to_sse p50: 182 / p95: 767 ms`, `0` errors | `2939140` · [`azure-official-2939140-300sse.json`](docs/benchmarks/azure-official-2939140-300sse.json) |
 | **Linux A/B Profile Matrix (`11` runs)** | `SW2` (`2` API, `1w×4×b5`, `0 ms` hold): **`64.93 crt/s` · `52.84 del/s` · `r2o p50: 126.0 / p95: 247.0 ms` (`122×` faster than `BEFORE_C` `15,407 ms`)**, `0` errors | `962c620`→`63d2924` · [`linux-multiprocess-profile-summary.json`](docs/benchmarks/linux-multiprocess-profile-summary.json) |
-| **B1/B2/B3 Bonus Evidence** | **B1:** **`44.6%` km saved** (`13.764 → 7.622 km`, `244/300` batched live on `2939140`) · **B2:** surge `1.0–2.0×`, priority `10→14→15` · **B3:** 2× API Valkey `429` + `Retry-After` | [`bonus-b1-b2-deterministic.json`](docs/benchmarks/bonus-b1-b2-deterministic.json) · [`local-bonus-security.json`](docs/benchmarks/local-bonus-security.json) |
+| **B1/B2/B3 Bonus Evidence** | **B1:** **`44.6%` km saved** (`13.764 → 7.622 km` determ.; live `detour_ratio=0.592` / `40.8%` saved) · **B2:** live `surge_multiplier=1.75` (`ratio=4`), nearest-rider invariant held · **B3:** `60/min` `429` + `Retry-After`, same-IP actor isolation | [`azure-failover-and-bonus-verification.json`](docs/benchmarks/azure-failover-and-bonus-verification.json) · [`bonus-b1-b2-deterministic.json`](docs/benchmarks/bonus-b1-b2-deterministic.json) · [`local-bonus-security.json`](docs/benchmarks/local-bonus-security.json) |
+| **Live 5× 30s Timeout Failover** | **`5/5`** offered A (`0.2km`) → expired (`+9–20ms` lag) → re-offered B (`0.999km`, `+32–56ms`), `0/5` dual-visible, `5/5` late accept `409 OFFER_EXPIRED`, `active=0 / reserved=0` | `3d35860` · [`azure-failover-and-bonus-verification.json`](docs/benchmarks/azure-failover-and-bonus-verification.json) |
 
 <details>
 <summary><strong>Additional Historical & Local Scale Runs (Click to expand)</strong></summary>
@@ -570,7 +571,7 @@ docker exec tomato-api node dist/scripts/seed-marketplace.js
 
 ## Honest AI Usage Log
 
-Over this solo build (**December 21–26, 2026**, `75` commits), I used **Google Antigravity (Gemini)** across three main workflows — primary full-stack building (`1b3b4e0a`), independent adversarial judging (`30d9d09c`), and stabilization, product QA, scale profiling, and zero-trust auditing (`c9c12d89`) — while retaining ownership of product scope, architecture decisions, safety rules, and verification acceptance criteria.
+Over this solo build (**December 21–26, 2026**, `84` commits), I used **Google Antigravity (Gemini)** across three main workflows — primary full-stack building (`1b3b4e0a`), independent adversarial judging (`30d9d09c`), and stabilization, product QA, scale profiling, and zero-trust auditing (`c9c12d89`) — while retaining ownership of product scope, architecture decisions, safety rules, and verification acceptance criteria.
 
 ### How I Split Responsibility
 - **My decisions & direction:** Setting the exact problem statement contract and non-negotiable eval hooks; requiring an original implementation with zero copied code; choosing PostgreSQL 17 + `pg-boss` transactional queueing, Valkey GEO + Lua on the GPS hot path, strict global lock ordering, and Haversine ETA (`1.25`, `20 km/h`); rejecting "AI-generated" UI styling and demanding all 4 roles; catching the cross-city delivery bug and customer-rider disconnect manually; deciding to migrate to Azure VM + Caddy HTTPS; requiring read-only `demo_admin` instead of publishing privileged admin credentials; insisting on separate-process Linux profiling instead of trusting laptop numbers; preserving rollback tags and historical anomalies honestly rather than weakening checks.

@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
-import { dispatchOffers, orders } from '../../db/schema.js';
+import { dispatchOffers, orders, restaurants } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { logger } from '../../infra/logger.js';
 import { DISPATCH_PRIORITY, getDispatchQueue } from '../../infra/queue.js';
+import { getRedis, RedisKeys } from '../../infra/redis.js';
 import { sweepStaleRiders } from '../locations/service.js';
 import { closeStaleRiderSessions } from '../locations/sessions.js';
 import { runProactiveIncidentDetection } from '../incidents/detector.js';
@@ -66,9 +67,11 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
       id: orders.id,
       dispatchRound: orders.dispatchRound,
       surgeMultiplier: orders.surgeMultiplier,
+      zoneId: restaurants.zoneId,
       readyAt: orders.readyAt,
     })
     .from(orders)
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
     .where(
       and(
         eq(orders.status, 'READY'),
@@ -83,16 +86,45 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
         )`,
       ),
     )
-    .orderBy(desc(orders.surgeMultiplier), asc(orders.readyAt))
+    .orderBy(asc(orders.readyAt))
     .limit(20);
 
+  const liveZoneMult = new Map<string, number>();
+  if (env.ENABLE_SURGE && strandedOrders.length > 0) {
+    const zones = Array.from(new Set(strandedOrders.map((s) => s.zoneId)));
+    try {
+      const pipe = getRedis().pipeline();
+      for (const z of zones) pipe.hget(RedisKeys.surgeZone(z), 'surge_multiplier');
+      const res = await pipe.exec();
+      zones.forEach((z, idx) => {
+        const raw = res?.[idx]?.[1];
+        const parsed = typeof raw === 'string' ? Number(raw) : NaN;
+        if (Number.isFinite(parsed) && parsed >= 1.0 && parsed <= 2.0) {
+          liveZoneMult.set(z, parsed);
+        }
+      });
+    } catch {
+      // Fallback to orders.surgeMultiplier when Valkey is unavailable
+    }
+  }
+
+  const rankedStranded = strandedOrders
+    .map((row) => ({
+      ...row,
+      effectiveSurge: liveZoneMult.get(row.zoneId) ?? row.surgeMultiplier,
+    }))
+    .sort((a, b) => {
+      if (b.effectiveSurge !== a.effectiveSurge) return b.effectiveSurge - a.effectiveSurge;
+      return (a.readyAt?.getTime() ?? 0) - (b.readyAt?.getTime() ?? 0);
+    });
+
   const nowMs = Date.now();
-  for (const row of strandedOrders) {
+  for (const row of rankedStranded) {
     try {
       const waitSec = row.readyAt ? Math.max(0, (nowMs - row.readyAt.getTime()) / 1000) : 0;
       const priority = computeDispatchJobPriority({
         basePriority: DISPATCH_PRIORITY.RETRY,
-        surgeMultiplier: row.surgeMultiplier,
+        surgeMultiplier: row.effectiveSurge,
         waitSeconds: waitSec,
         enableSurge: env.ENABLE_SURGE,
       });

@@ -53,6 +53,19 @@ async function getOrCreateConversation(orderId: string, customerId: string) {
   return created!;
 }
 
+async function authorizeCustomerSupportAccess(claims: { actorId: string; role: string }, orderId: string) {
+  const db = getDb();
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!order) throw Errors.notFound('ORDER_NOT_FOUND', `Order ${orderId} not found`);
+  if (claims.role !== 'admin' && (claims.role !== 'customer' || order.customerId !== claims.actorId)) {
+    throw Errors.forbidden(
+      'FORBIDDEN_ORDER_ACCESS',
+      'Private customer support conversations and evidence are restricted to the owning customer or administrator',
+    );
+  }
+  return order;
+}
+
 export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
   // Documented Tomato demonstration refund policy
   app.get(
@@ -80,13 +93,18 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const claims = req.auth!;
-      await authorizeTrackingOrder(claims, req.params.orderId);
+      const order = await authorizeCustomerSupportAccess(claims, req.params.orderId);
       const db = getDb();
 
       const [conv] = await db
         .select()
         .from(supportConversations)
-        .where(eq(supportConversations.orderId, req.params.orderId))
+        .where(
+          and(
+            eq(supportConversations.orderId, order.id),
+            eq(supportConversations.customerId, order.customerId),
+          ),
+        )
         .limit(1);
 
       const [msgs, evRows, refundSummary] = await Promise.all([
@@ -155,7 +173,7 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const claims = req.auth!;
-      const order = await authorizeTrackingOrder(claims, req.params.orderId);
+      const order = await authorizeCustomerSupportAccess(claims, req.params.orderId);
       const db = getDb();
 
       const conv = await getOrCreateConversation(order.id, order.customerId);

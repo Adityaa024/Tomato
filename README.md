@@ -28,34 +28,38 @@
 
 ## 60-Second Proof Strip
 
-> **Deployed application revision:** [`63d2924`](https://github.com/Adityaa024/Tomato/commit/63d2924) (backend SQL round-trip & batch-dispatch optimization; CI [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666) green). Frontend bundle remains `index-B0Ar7x8Q.js` from `2939140`. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
+> **Live Azure revision:** [`63d2924`](https://github.com/Adityaa024/Tomato/commit/63d2924) (CI [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666) green). Latest local audit fixes are staged for your review and **not yet deployed** to Azure. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
-| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · **`19 / 19`** zero-import external evaluator checks passed (`13.8s`) | `63d2924` (live Azure HTTPS) |
-| **Clean Automated Suite** | **`32 / 32` files · `226 / 226` tests** passed in one uninterrupted run, incl. `109/109` AI grounding & `Last-Event-ID` SSE replay | `63d2924` (CI [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666)) |
-| **Live Azure HTTPS `63d2924` (Official)** | Client `299/300` (`113` local Wi-Fi drops, `0` server errors) · **Authoritative PG `300 / 300` `DELIVERED`**, **`db_r2o p50: 36.5 / p95: 104.1 / p99: 170.0 / max: 175.0 ms`**, **`16/17` live invariants = `0`** | `63d2924` · [`azure-official-63d2924-300of300db.json`](docs/benchmarks/azure-official-63d2924-300of300db.json) |
-| **50,000 Full HTTP Order Lifecycles** | **`50,000 / 50,000` delivered** (`1,191.43s`, `51.75 crt/s`, **`41.97 del/s`** — `2.75×` vs laptop, `0 ms` hold, `4 vCPU` `synchronous_commit=on`), `47,107` `5s` GPS pings, **`200/200` SSE `done`**, `q_created` peak `10,336` drained cleanly (`q_retry=0`), **`0` fatal errors**, **`17/17` = `0` in `422 ms`** | `63d2924` · CI [`51958913819`](https://github.com/Adityaa024/Tomato/actions/runs/51958913819) · [`linux-http-50k.json`](docs/benchmarks/linux-http-50k.json) |
-| **30-Min Sustained GPS (`2,000 pps`)** | **`3,600,000 / 3,600,000` real HTTP pings** (`1,800s`, **`2,000.0 pps`**, `p50: 6.7 / p95: 141.1 / p99: 238.6 ms`, `win30 p50: 6.4 ms`), **`0` errors/`429`s**, stale dropped, `10k/10k` fresh, **`9.14 MB` Redis** | `67dbf78` · CI [`51954999333`](https://github.com/Adityaa024/Tomato/actions/runs/51954999333) · [`linux-gps-sustained-2000pps-30m.json`](docs/benchmarks/linux-gps-sustained-2000pps-30m.json) |
+| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · **`19 / 19`** external evaluator checks (`13.8s`) | `63d2924` (live Azure HTTPS) |
+| **Clean Automated Suite & Supply Chain** | **`32 / 32` files** passed in CI (`50.84s`, incl. Python `aiohttp` & `109/109` AI grounding) · **`pnpm audit --prod`: `0` vulnerabilities** | `63d2924` · CI [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666) |
+| **Live Azure Official-Scale (`63d2924`)** | Client `299/300` (`113` local Wi-Fi drops, `0` server errors) · **Authoritative PG `300/300 DELIVERED`**, **`db_r2o p50: 36.5 / p95: 104.1 / p99: 170.0 / max: 175.0 ms`**, **`16/17` live invariants = `0`** | `63d2924` · [`azure-official-63d2924-300of300db.json`](docs/benchmarks/azure-official-63d2924-300of300db.json) |
+| **50,000 Full HTTP Order Lifecycles** | **`50,000/50,000` delivered** (`1,191.43s`, `51.75 crt/s`, **`41.97 del/s`**, `0 ms` hold, `4 vCPU` `synchronous_commit=on`), `47,107` `5s` GPS pings, **`200/200` SSE `done`**, peak `q_created=10,336` drained (`q_retry=0`), **`0` fatal errors**, **`17/17` = `0` in `422 ms`** | `63d2924` · CI [`51958913819`](https://github.com/Adityaa024/Tomato/actions/runs/51958913819) · [`linux-http-50k.json`](docs/benchmarks/linux-http-50k.json) |
+| **30-Min Sustained GPS (`2,000 pps`)** | **`3,600,000/3,600,000` real HTTP pings** (`1,800s`, **`2,000.0 pps`**, `p50: 6.7 / p95: 141.1 / p99: 238.6 ms`, `win30 p50: 6.4 ms`), **`0` errors/`429`s**, stale dropped, `10k/10k` fresh, **`9.14 MB` Redis** | `67dbf78` · CI [`51954999333`](https://github.com/Adityaa024/Tomato/actions/runs/51954999333) · [`linux-gps-sustained-2000pps-30m.json`](docs/benchmarks/linux-gps-sustained-2000pps-30m.json) |
 | **1.5M-Row Historical DB Endurance** | **`1,500,100` orders (`1.17 GB` total)**: `dispatchOrder p50: 6.8 / p95: 7.8 / p99: 8.2 ms`, PK lookup `0.3 ms`, `waiting` plan `0.038 ms`, **`17/17` audit in `2,917 ms` = `0`** | `67dbf78` · CI [`51954994420`](https://github.com/Adityaa024/Tomato/actions/runs/51954994420) · [`linux-historical-1500k.json`](docs/benchmarks/linux-historical-1500k.json) |
-| **Linux Multi-Process Profile Matrix** | `11` CI runs (`962c620`→`63d2924`): `SW2` (`2` API, `1w×4×b5`, `0 ms` hold) hit **`64.93 crt/s` · `52.84 del/s` · `r2o p50: 126.0 / p95: 247.0 ms` (`122×` faster than `BEFORE_C` `15,407 ms`)**, `0` errors, **`17/17` = `0`** | [`linux-multiprocess-profile-summary.json`](docs/benchmarks/linux-multiprocess-profile-summary.json) |
-| **Live Azure HTTPS `2939140` + 300 SSE** | **`300 / 300` delivered** (`138.63s`, `278` at `t=121s`), **`300 / 300` SSE streams**, **`300 / 300` `event: done`** (`peak: 48`, `3,581` events, `0` leaks, `403` probe, `gps_to_sse p50: 182 / p95: 767 ms`, `0` errors) | `2939140` · [`azure-official-2939140-300sse.json`](docs/benchmarks/azure-official-2939140-300sse.json) |
-| **Live Azure HTTPS `2939140` (Latest)** | **`300 / 300` delivered** (`131.72s`), `2,627` pings, **`db_r2o p50: 32.0 / p95: 61.1 / p99: 71.1 / max: 110.0 ms`**, **`244` batched (`81.3%`)**, `0` `5xx`/network/retries, `2` expected `409 BATCH_INCOMPATIBLE` | `2939140` · [`azure-official-2939140-300of300.json`](docs/benchmarks/azure-official-2939140-300of300.json) · [SQL companion](docs/benchmarks/azure-official-2939140-sql-audit.json) |
-| **Live Azure 17-Check SQL Audit** | **`16 / 17` = `0` violations** (incl. sweep-line `historicalCapacityIntervalViolations = 0`; `1` preserved Dec 23 backdated manual delay-test fixture, `assign_count = 1`) | `2939140` · [`azure-official-2939140-sql-audit.json`](docs/benchmarks/azure-official-2939140-sql-audit.json) |
-| **Real HTTP GPS Optimization (`RL ON`)** | `1k`: **`963.6 pps`** (`+68%`) · `5k`: **`1,348.7 pps`** (`+59%`, beats `1,000 pps`) · `10k`: **`1,340.5 pps`** (`+96%`, RSS `816→483 MB`, lag p95 `96.6→42.7 ms`, `0` `429`/rejected) · `2×` API `10k`: **`1,467.3 pps`** | [`local-gps-optimized-1000sse.json`](docs/benchmarks/local-gps-optimized-1000sse.json) |
-| **500,100-Row Historical DB Endurance** | `500,100` orders (`201 MB` / `71 MB` idx): `waiting` plan `0.035 ms`; **`17/17` full-DB audit in `2,517 ms` = `0`** (O(N) fix: cost `7.09B → 37.6K`, `>2,773s` cancelled lower bound → `852.7 ms`) | [`local-historical-scale.json`](docs/benchmarks/local-historical-scale.json) |
-| **Full 8-Stage HTTP Lifecycle (3k)** | **`3,000 / 3,000` delivered** (`196.46s`, `15.27 del/s`, `0 ms` synthetic hold), `5,646` pings, `0` errors/`409`s, **`17/17` = `0` in `20 ms`** | [`local-http-3k.json`](docs/benchmarks/local-http-3k.json) |
-| **Real-PG Concurrency Verifier** | **`10,750 / 10,750`** real PostgreSQL 17 + Valkey 8 concurrent race schedules (`2,598` unique parameterized signatures, `15` families + `1,000` chaos rounds, **`0` violations**, **`16/16` invariants = `0`**) | [`concurrency-verification.json`](docs/benchmarks/concurrency-verification.json) |
-| **OS-Process Fault Recovery (300o)** | **`300 / 300` delivered** (`0` lost, `59.15s`) across Worker 1 `SIGKILL` (`100/300`) + Valkey `FLUSHDB` (`200/300`), **`16/16` invariants = `0`** | [`local-fault-recovery-300.json`](docs/benchmarks/local-fault-recovery-300.json) |
-| **50,000-Order Historical Endurance** | `50,100` orders (`20 MB`): `dispatchOrder p50: 8.6 ms / p95: 12.7 ms / p99: 14.8 ms` (vs `9.9 / 18.0 / 32.8 ms` at `1,050`), **`16/16` audit in `191 ms` = `0`** | [`local-endurance-50k.json`](docs/benchmarks/local-endurance-50k.json) |
-| **SSE Scalability Stress** | **`50/50`, `100/100`, `300/300`** simultaneous streams connected (`0` leaks, `22–28 ms` live event propagation, `+58 MB` RSS at `300`) | [`local-sse-stress.json`](docs/benchmarks/local-sse-stress.json) |
-| **CI Official-Scale `100r / 300o / 120s`** | **`300 / 300` delivered** (`128.60s`), `2,672` pings (`p50: 2 ms / p95: 3 ms`), `0` errors/retries, `1` expected `409 BATCH_INCOMPATIBLE`, **`16/16` invariants = `0`** | `f6f7b36` · CI [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225) |
-| **Live Azure HTTPS `f6f7b36` (Final)** | **`300 / 300` delivered** (`129.19s`), `2,624` pings (`p50: 76 / p95: 152 ms`), **`db_r2o p50: 31.0 / p95: 52.0 / p99: 85.0 ms`**, **`216` batched**, `0` `5xx`/network/retries, `2` expected `409 BATCH_INCOMPATIBLE` | `f6f7b36` · [`azure-official-f6f7b36-300of300.json`](docs/benchmarks/azure-official-f6f7b36-300of300.json) |
-| **Live Azure HTTPS `f6f7b36` (Earlier)** | **`299 / 300` delivered** (`139.24s`, jittery ISP; `1` order left in `ACCEPTED` by pre-fix simulator `maxAttempts` loop, since fixed with `GET` reconciliation) | `f6f7b36` · [`azure-official-f6f7b36.json`](docs/benchmarks/azure-official-f6f7b36.json) |
-| **Live Azure 16-Check SQL Audit** | **`15 / 16` = `0` violations** (`1` preserved Dec 23 backdated manual delay-test fixture; `assign_count = 1`, zero actual reassignment) | `f6f7b36` (live `tomato-postgres`) |
-| **Earlier 300/300 Azure HTTPS Benches** | `c1857a6`: **`300 / 300`** (`129.71s`) · `99c8548`: **`300 / 300`** (`130.22s`, `db_r2o p50: 32 / p95: 61 ms`) · `1280abf` high-RTT: **`300 / 300`** (`232.02s`) | [`docs/benchmarks/`](docs/benchmarks/) |
-| **Bodyless POST Compat** | **`10 / 10` Python `aiohttp` HTTP `200`** · **`0` HTTP `415`** errors | `c1857a6` + `f6f7b36` live evaluator |
-| **Failover & Offline Thresholds** | **`30s`** offer expiry + inline cascade · **`60s`** mandatory rider offline eviction | Config defaults + `phase2`/`phase11` |
+| **Real-PG Concurrency Verifier** | **`10,750/10,750`** concurrent race schedules (`2,598` unique signatures, `15` families + `1,000` chaos, **`0` violations**, `16/16` invariants = `0`) | `f6f7b36` · [`concurrency-verification.json`](docs/benchmarks/concurrency-verification.json) |
+| **OS-Process Fault Recovery (300o)** | **`300/300` delivered** (`59.15s`) across Worker 1 `SIGKILL` (`100/300`) + Valkey `FLUSHDB` (`200/300`), **`0` lost**, `16/16` invariants = `0` | `f6f7b36` · [`local-fault-recovery-300.json`](docs/benchmarks/local-fault-recovery-300.json) |
+| **Live Azure 300/300 + 300 SSE** | **`300/300` delivered** (`138.63s`), **`300/300` SSE streams**, **`300/300` `event: done`**, `3,581` events, `0` leaks, `gps_to_sse p50: 182 / p95: 767 ms`, `0` errors | `2939140` · [`azure-official-2939140-300sse.json`](docs/benchmarks/azure-official-2939140-300sse.json) |
+| **Linux A/B Profile Matrix (`11` runs)** | `SW2` (`2` API, `1w×4×b5`, `0 ms` hold): **`64.93 crt/s` · `52.84 del/s` · `r2o p50: 126.0 / p95: 247.0 ms` (`122×` faster than `BEFORE_C` `15,407 ms`)**, `0` errors | `962c620`→`63d2924` · [`linux-multiprocess-profile-summary.json`](docs/benchmarks/linux-multiprocess-profile-summary.json) |
+| **B1/B2/B3 Bonus Evidence** | **B1:** **`44.6%` km saved** (`13.764 → 7.622 km`, `244/300` batched live on `2939140`) · **B2:** surge `1.0–2.0×`, priority `10→14→15` · **B3:** 2× API Valkey `429` + `Retry-After` | [`bonus-b1-b2-deterministic.json`](docs/benchmarks/bonus-b1-b2-deterministic.json) · [`local-bonus-security.json`](docs/benchmarks/local-bonus-security.json) |
+
+<details>
+<summary><strong>Additional Historical & Local Scale Runs (Click to expand)</strong></summary>
+
+| Proof Point | Verified Result | Exact Attribution |
+| --- | ---: | --- |
+| **Live Azure HTTPS `2939140`** | `300/300` delivered (`131.72s`), `2,627` pings, `db_r2o p50: 32.0 / p95: 61.1 / max: 110.0 ms`, `244` batched (`81.3%`), `16/17` invariants = `0` | [`azure-official-2939140-300of300.json`](docs/benchmarks/azure-official-2939140-300of300.json) |
+| **Real HTTP GPS Optimization (`RL ON`)** | `1k`: `963.6 pps` (`+68%`) · `5k`: `1,348.7 pps` (`+59%`) · `10k`: `1,340.5 pps` (`+96%`, RSS `816→483 MB`, lag p95 `96.6→42.7 ms`) · `2×` API `10k`: `1,467.3 pps` | [`local-gps-optimized-1000sse.json`](docs/benchmarks/local-gps-optimized-1000sse.json) |
+| **500,100-Row Historical DB Endurance** | `500,100` orders (`201 MB`): `waiting` plan `0.035 ms`; `17/17` audit in `2,517 ms` = `0` (O(N) fix: cost `7.09B → 37.6K`, `>2,773s` lower bound → `852.7 ms`) | [`local-historical-scale.json`](docs/benchmarks/local-historical-scale.json) |
+| **Full 8-Stage HTTP Lifecycle (3k laptop)** | `3,000/3,000` delivered (`196.46s`, `15.27 del/s`, `0 ms` hold), `5,646` pings, `0` errors, `17/17` = `0` in `20 ms` | [`local-http-3k.json`](docs/benchmarks/local-http-3k.json) |
+| **Double-Scale `200r/600o/120s` + Profiles A/B** | A: `200/200` slots capped, `300/300` drained · B: real `30s` expiry, `4/4` late `409` · C: `600/600` (`db_r2o p50: 29.0 / p95: 85.1 ms`) | [`local-profiles-abc.json`](docs/benchmarks/local-profiles-abc.json) |
+| **SSE Scalability Stress** | `50/50`, `100/100`, `300/300` (`+58 MB` RSS, `22–28 ms` live) · `1,000/1,000` sustained SSE (`+7–24 MB` RSS, `0` leaks) | [`local-sse-stress.json`](docs/benchmarks/local-sse-stress.json) |
+| **CI Official-Scale `100r/300o/120s`** | `300/300` delivered (`128.60s`), `2,672` pings (`p50: 2 ms`), `0` errors, `16/16` invariants = `0` | `f6f7b36` · CI [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225) |
+| **Live Azure HTTPS `f6f7b36` (Final)** | `300/300` delivered (`129.19s`), `db_r2o p50: 31.0 / p95: 52.0 / p99: 85.0 ms`, `216` batched, `0` `5xx`/retries | [`azure-official-f6f7b36-300of300.json`](docs/benchmarks/azure-official-f6f7b36-300of300.json) |
+| **Earlier Azure HTTPS Runs & `aiohttp`** | `c1857a6`: `300/300` (`129.71s`) · `99c8548`: `300/300` (`130.22s`) · `1280abf` high-RTT: `300/300` (`232.02s`) · `10/10` Python `aiohttp` `200` (`0` `415`) | [`docs/benchmarks/`](docs/benchmarks/) |
+
+</details>
 
 ---
 
@@ -203,7 +207,7 @@ curl -sS -X POST "$BASE/api/support/ask" \
 
 ## Architecture & Technical Walkthrough Answers
 
-Full schema ER diagram (`20` tables), Valkey key design, partial unique indexes, and trade-off analysis live in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Full schema ER diagram (`23` PostgreSQL tables, 10 Mermaid diagrams), Valkey key design, partial unique indexes, and trade-off analysis live in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ### System Overview
 
@@ -216,7 +220,7 @@ flowchart LR
     API -->|"ACID Tx & Row Locks"| PG[("PostgreSQL 17")]
     API -->|"Atomic Lua GEO / Anti-Stale / Rate Limit"| VK[("Valkey 8")]
     API -->|"fromDrizzle(tx) enqueue"| Q[("pg-boss Queue")]
-    Q -->|"LISTEN/NOTIFY + 1s poll"| W["Async Dispatch Worker (dist/src/worker.js)"]
+    Q -->|"LISTEN/NOTIFY + 0.5s poll (perJobResults)"| W["Async Dispatch Worker (dist/src/worker.js)"]
     W -->|"GEOSEARCH nearest eligible"| VK
     W -->|"Offers, Reservations, 15s Reconciler"| PG
     W -->|"Publish committed events"| VK
@@ -293,7 +297,7 @@ flowchart LR
    After acquiring row locks in the accept transaction, PostgreSQL checks `clock_timestamp() < expires_at` (actual wall-clock time post-lock-wait, not transaction-start `NOW()`). If expired, the transaction **commits** inline expiry (`state = 'EXPIRED'`), releases `reserved_count` once, atomically enqueues re-dispatch to the next eligible rider, and only then returns `409 OFFER_EXPIRED`. Any delayed `dispatch.offer-expire` job becomes an idempotent no-op.
 
 3. **How do 5-second location writes scale?**  
-   Every `POST /api/riders/:id/location` executes an atomic **Valkey Lua script** (`RECORD_PING_LUA`) in memory against Valkey's `TIME` (`GEOADD`, `ZADD riders:heartbeat`, `HSET riders:meta`, plus anti-stale `client_timestamp_ms` ordering checks). PostgreSQL is never touched on the hot path; durable fallback snapshots are throttled to `<= 1` write per `15s` per rider.
+   Every `POST /api/riders/:id/location` executes an atomic **Valkey Lua script** (`RECORD_PING_LUA`) in memory against Valkey's `TIME` (`GEOADD`, `ZADD riders:heartbeat`, `HSET riders:meta`, plus anti-stale `client_timestamp_ms` ordering checks). PostgreSQL is never touched on the hot path; fallback snapshots buffer in memory (`15s`/rider throttle) and flush in bulk via **`UPDATE ... FROM unnest(...)`** (re-queued on SQL error, drained on graceful shutdown), with single-flight active-order fanout loading and Redis pipeline priming for eval riders.
 
 ---
 
@@ -308,7 +312,7 @@ When `ENABLE_BATCHING=true` and an eligible rider (`capacity >= 2`) already hold
 - Combined batched route detour ratio vs. separate solo trips is `<= BATCH_MAX_DETOUR_RATIO` (**`1.35`**).
 - Extra ETA delay added to existing order `A` is `<= BATCH_MAX_EXTRA_DELAY_SECONDS` (**`600s`**).
 
-Incompatible candidates return `BATCH_INCOMPATIBLE` and dispatch continues to the next nearest eligible rider.
+Incompatible candidates return `BATCH_INCOMPATIBLE` and dispatch continues to the next nearest eligible rider. **Deterministic route-savings evidence** ([`docs/benchmarks/bonus-b1-b2-deterministic.json`](docs/benchmarks/bonus-b1-b2-deterministic.json)): across 3 compatible corridor scenarios, batching reduced total route distance from **`13.764 km` solo → `7.622 km` batched (`6.142 km` / `44.6%` saved)** while deterministically rejecting too-far pickup and opposite-direction detour pairs (`PICKUPS_TOO_FAR`, `DETOUR_TOO_HIGH`). Completed `PICKUP` stops are pruned immediately on `PICKED_UP` so ETA stays accurate.
 
 ### B2 — Surge-Aware Assignment (`src/modules/dispatch/surge.ts`, `src/modules/dispatch/service.ts`)
 - Live zone surge metrics (`waiting_orders`, `online_riders`, `free_capacity_slots`, `demand_supply_ratio`, `surge_multiplier`) are computed from PostgreSQL demand and fresh Valkey rider supply and cached with a **`60s` TTL**.
@@ -353,7 +357,7 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 - **Bodyless POST compatibility (`c1857a6` / `f6f7b36`):** `10 / 10` Python `aiohttp` accepts with `Content-Type: application/octet-stream` and `Content-Length: 0` returned `HTTP 200`; live external evaluator verified `200`.
 - **Raw benchmark JSON archive:** Sanitized, reproducible artifacts live in [`docs/benchmarks/`](docs/benchmarks/) ([`azure-official-f6f7b36-300of300.json`](docs/benchmarks/azure-official-f6f7b36-300of300.json), [`ci-official-f6f7b36.json`](docs/benchmarks/ci-official-f6f7b36.json), [`ci-invariants-f6f7b36.json`](docs/benchmarks/ci-invariants-f6f7b36.json), [`azure-official-f6f7b36.json`](docs/benchmarks/azure-official-f6f7b36.json), [`azure-official-ecc58c1.json`](docs/benchmarks/azure-official-ecc58c1.json), [`azure-official-99c8548.json`](docs/benchmarks/azure-official-99c8548.json), [`azure-independent-1280abf.json`](docs/benchmarks/azure-independent-1280abf.json)).
 - **17-check SQL invariant auditor:** Run `pnpm exec tsx scripts/audit-invariants.ts` to verify all 5 live counter invariants plus `orphanActiveBatches`, `terminalOrdersWithActiveReservations`, `expiredOffersIncorrectlyAccepted`, `assignmentLifecycleInconsistencies`, `paymentGateViolations`, `historicalDoubleActiveOverlap` (`tstzrange('[)')`), `invalidBatchMembership`, `invalidRefundLifecycle`, `missingRequiredOrderEvents`, `queueDispatchStateInconsistencies`, `invalidReassignmentAfterPickup`, and `historicalCapacityIntervalViolations` (sweep-line window function over `assignments`).
-  - **Preserved historical live DB anomaly (transparent disclosure):** On the live Azure database (`f6f7b36`), `15 / 16` checks return **`0`**. Check #16 (`invalidReassignmentAfterPickup`) reports **`1`** historical Dec 23 manual delay-test order (`7f608c2d-49af-4191-90e5-1381914867a2`), proven read-only from immutable `order_events` to have **`assign_count = 1`** (zero actual reassignment): `OFFER_ACCEPTED` at `2026-12-23 15:57:06.442Z`, `STATUS_PICKED_UP` at `15:57:06.540Z`, `STATUS_DELIVERED` at `15:58:57.691Z`, while `orders.picked_up_at` was manually backdated 40 min earlier to `15:17:17.412Z` (`< placed_at 15:57:05.747Z`). This historical row is preserved untouched, and the SQL check is intentionally **not** weakened.
+  - **Preserved historical live DB anomaly (transparent disclosure):** On the live Azure database (`2939140` / `63d2924`), **`16 / 17` checks return `0`**. Check #16 (`invalidReassignmentAfterPickup`) reports **`1`** historical Dec 23 manual delay-test order (`7f608c2d-49af-4191-90e5-1381914867a2`), proven read-only from immutable `order_events` to have **`assign_count = 1`** (zero actual reassignment): `OFFER_ACCEPTED` at `2026-12-23 15:57:06.442Z`, `STATUS_PICKED_UP` at `15:57:06.540Z`, `STATUS_DELIVERED` at `15:58:57.691Z`, while `orders.picked_up_at` was manually backdated 40 min earlier to `15:17:17.412Z` (`< placed_at 15:57:05.747Z`). This historical row is preserved untouched, and the SQL check is intentionally **not** weakened.
 - **Additional stress, saturation & scaling harnesses** (all destructive scripts guarded by fail-closed `scripts/_guard.ts`; isolated local runs archived in [`docs/benchmarks/`](docs/benchmarks/)):
   - `scripts/bench-full-tracking.ts` ([`local-official-300sse.json`](docs/benchmarks/local-official-300sse.json)) — `100r / 300o / 120s` + **100% per-order authenticated SSE**: **`300/300` delivered** (`132.62s`), **`300/300` SSE streams**, **`300/300` `event: done`**, `3,560` events, `0` leaks, **`gps_to_sse p50: 13 / p95: 48 / p99: 81 ms`**, **`17/17` invariants = `0`**.
   - `scripts/bench-profiles-abc.ts` ([`local-profiles-abc.json`](docs/benchmarks/local-profiles-abc.json)) — **Profile A** (capacity saturation `200/200` slots, `100` waiting, `300/300` drained) · **Profile B** (real 30s expiry: `4` ignored → `4` expired → `4/4` late `409` → `40/40` delivered) · **Profile C** (double-scale **`200r / 600o / 120s` → `600/600` delivered**, `db_r2o p50: 29.0 / p95: 85.1 ms`) · **`17/17` invariants = `0`**.
@@ -369,16 +373,14 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
   - `scripts/bench-endurance-50k.ts` ([`local-endurance-50k.json`](docs/benchmarks/local-endurance-50k.json)) — accelerated synthetic 1-city-day historical DB (`50,100` orders, `50,000` assignments, `50,600` events, `ANALYZE`d): `dispatchOrder` latency **`p50: 8.6 ms / p95: 12.7 ms / p99: 14.8 ms`** (vs `9.9 / 18.0 / 32.8 ms` at `1,050` rows), **`16/16` audit in `191 ms` = `0`**.
   - `scripts/bench-sse.ts` ([`local-sse-stress.json`](docs/benchmarks/local-sse-stress.json)) — `50/50`, `100/100`, `300/300` simultaneous SSE streams (`0` cross-order leaks, `22–28 ms` live event propagation, `+58 MB` RSS at `300`; also uncovered and fixed an `ioredis` subscriber cold-start `enableReadyCheck` race in `src/infra/redis.ts`).
   - `scripts/bench-faults.ts` ([`local-fault-recovery.json`](docs/benchmarks/local-fault-recovery.json)) — initial `40`-order dual-worker `SIGKILL` + `FLUSHDB` smoke test (`40/40`, `0` lost, `16/16` invariants = `0`).
-  - `scripts/blackbox-evaluator.ts` — zero-import external HTTP evaluator (**`19 / 19` passed live on Azure `f6f7b36` in `7.71s`**).
-- **GitHub Actions CI & Benchmark workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite (with Python `aiohttp`/`requests`), and the 16-check SQL invariant audit on every push. [`.github/workflows/benchmark.yml`](.github/workflows/benchmark.yml) is a manual `workflow_dispatch` workflow executing the full `100r/300o/120s` workload and uploading sanitized JSON artifacts (verified **`300 / 300` delivered** in run [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225)).
+- `scripts/blackbox-evaluator.ts` — zero-import external HTTP evaluator (**`19 / 19` passed live on Azure `63d2924` in `13.8s`**).
+- **GitHub Actions CI & Benchmark workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite (with Python `aiohttp`/`requests`), and the **17-check** SQL invariant audit on every push. [`.github/workflows/benchmark.yml`](.github/workflows/benchmark.yml) executes `100r/300o/120s` (verified **`300/300`** in run [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225)). [`.github/workflows/scale-profile.yml`](.github/workflows/scale-profile.yml) executes separate-process Linux profiling (`10/25/50/100 rps`), **`50,000` full HTTP lifecycles**, **`30-min` `2,000 pps` GPS**, and **`1.5M` historical DB** runs.
 
-### B. Automated Regression Suite (`119fada`)
+### B. Automated Regression Suite & Supply Chain
 
-- **Clean isolated sequential run (`vitest run --fileParallelism=false`):** **`27 / 27` files · `103 / 103` tests passed (`95.17s`)**.
-  - **Unit (`10` files):** auth, zero-trust regressions, batching, ETA, delay classifier, order state machine, HMAC signature, money precision, AI grounding guard, stabilization units.
-  - **Contract (`1` file):** `tests/contract/api.test.ts` (OpenAPI 3.1 parity & error envelope).
-  - **Integration (`16` files):** `phase1`–`phase11`, `nearest-rider-dispatch` (`8/8`), `demo-admin`, `phase-ad-marketplace-isolation`, `phase-ej-multimodal-refunds`, and `qa-regressions` (`BigInt` JSON `200` serialization + empty `Eval Kitchen` filtering).
-- **Environment parity (`119fada`):** `.env.example` covers **`65 / 65`** configuration keys (`missing = 0`).
+- **CI run (`63d2924`, [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666)):** **`32 / 32` test files passed (`50.84s`)** across unit (`12`), contract (`1`), and integration (`19`, incl. Python `aiohttp`/`requests` bodyless POST compat, `nearest-rider-dispatch`, `surge-priority-scheduling`, `final-p2-upgrades`, `demo-admin`, marketplace isolation, multimodal Vision + refunds, and `qa-regressions`).
+- **Dependency security (`pnpm audit --prod --audit-level=moderate`):** **`No known vulnerabilities found`**.
+- **Environment parity:** `.env.example` covers **`66 / 66`** configuration keys in `src/config/env.ts` (`missing = 0`, `AI_TIMEOUT_MS=12000`, `WORKER_DISPATCH_BATCH_SIZE=1`).
 
 ---
 
@@ -399,7 +401,7 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 | `GET` | `/docs` · `/openapi.json` | OpenAPI `3.1.0` documentation (`82` paths) |
 
 <details>
-<summary><strong>Exact 13 AI Tool Names, 9 Delay Codes & 8 SSE Event Types — Click to expand</strong></summary>
+<summary><strong>Exact 13 AI Tool Names, 9 Delay Codes & 9 SSE Event Types — Click to expand</strong></summary>
 
 #### 13 Ownership-Bound Read-Only AI Support Tools (`src/modules/support/tools.ts`)
 1. `get_order_details`
@@ -419,10 +421,10 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 #### 9 Deterministic Delay Classification Codes (`src/modules/support/delayClassifier.ts`)
 `PAYMENT_PENDING` · `RESTAURANT_DELAY` · `NO_AVAILABLE_RIDER` · `RIDER_ACCEPTANCE_TIMEOUT` · `RIDER_OFFLINE` · `DELIVERY_DELAY` · `ORDER_CANCELLED` · `ON_TIME` · `UNKNOWN`
 
-#### 8 SSE Tracking Event Types (`src/modules/tracking/routes.ts`)
-`snapshot` · `status` · `dispatch` · `location` · `eta` · `rider_offline` · `auth_expired` · `done`
+#### 9 SSE Tracking Event Types (`src/modules/tracking/routes.ts`)
+`replay` · `snapshot` · `status` · `dispatch` · `location` · `eta` · `rider_offline` · `auth_expired` · `done`
 
-*Reconnect semantics:* Every new or resumed SSE connection immediately emits an authoritative `snapshot` hydrated from PostgreSQL + Valkey rather than replaying a historical event log.
+*Reconnect semantics:* Valid numeric `Last-Event-ID` headers scoped strictly to the same `order_id` replay up to **`50` missed durable `order_events`** as `event: replay` before emitting an authoritative `snapshot` hydrated from PostgreSQL + Valkey. Invalid or cross-order cursors silently fall back to `snapshot` to prevent ID probing.
 
 </details>
 
@@ -545,7 +547,7 @@ docker compose -f docker-compose.azure.yml --env-file .env.azure up -d --build
 docker exec tomato-api node dist/scripts/seed-marketplace.js
 ```
 
-### Key Configuration Variables ([`.env.example`](.env.example) — `65 / 65` keys)
+### Key Configuration Variables ([`.env.example`](.env.example) — `66 / 66` keys)
 
 | Variable | Template Default | Notes |
 | --- | --- | --- |
@@ -555,6 +557,8 @@ docker exec tomato-api node dist/scripts/seed-marketplace.js
 | `ENABLE_EVAL_HOOKS` | `false` | Defaults `false` in `.env.example`, `render.yaml`, and Compose templates; explicitly `true` only on the evaluation deployment |
 | `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | Public evaluation webhook test fixture |
 | `OFFER_TTL_SECONDS` / `RIDER_OFFLINE_SECONDS` / `GPS_STALE_SECONDS` | `30` / `60` / `30` | Dispatch offer timeout, mandatory offline threshold, stale warning |
+| `WORKER_DISPATCH_CONCURRENCY` / `WORKER_DISPATCH_BATCH_SIZE` | `4` / `1` | Worker slot concurrency & `pg-boss` v12 `perJobResults` batch size |
+| `AI_TIMEOUT_MS` / `GEMINI_MODEL` | `12000` / `gemini-3.5-flash-lite` | LLM timeout & Gemini model |
 | `ETA_ROAD_FACTOR` / `ETA_SPEED_KMH` | `1.25` / `20` | Haversine road factor & city speed (`180s` pickup / `60s` dropoff buffer) |
 | `BATCH_MAX_PICKUP_KM` / `BATCH_MAX_DETOUR_RATIO` / `BATCH_MAX_EXTRA_DELAY_SECONDS` | `0.5` / `1.35` / `600` | Route-aware 2-order batching thresholds |
 | `ENABLE_RATE_LIMIT` / `ENABLE_SURGE` / `ENABLE_BATCHING` | `true` | Bonus feature flags |
@@ -566,34 +570,32 @@ docker exec tomato-api node dist/scripts/seed-marketplace.js
 
 ## Honest AI Usage Log
 
-Over this 5-day solo build (Dec 21–25, 2026), I used **Google Antigravity (Gemini)** across three main workflows — primary full-stack building, live QA/hardening, and independent adversarial code auditing — while making all product, architecture, and verification decisions myself.
+Over this solo build (**December 21–26, 2026**, `75` commits), I used **Google Antigravity (Gemini)** across three main workflows — primary full-stack building (`1b3b4e0a`), independent adversarial judging (`30d9d09c`), and stabilization, product QA, scale profiling, and zero-trust auditing (`c9c12d89`) — while retaining ownership of product scope, architecture decisions, safety rules, and verification acceptance criteria.
 
 ### How I Split Responsibility
-- **My decisions:** Choosing PostgreSQL 17 + `pg-boss` transactional queueing instead of Kafka; Valkey GEO + Lua on the GPS hot path; strict lock ordering + partial unique indexes; Haversine ETA (`1.25`, `20 km/h`) over external paid routing APIs; keeping the legacy total-only evaluator API untouched when adding the food marketplace; requiring separate read-only `demo_admin` rather than exposing real admin credentials; running live adversarial black-box checks and demanding evidence before calling any task done.
-- **What AI helped generate:** Fastify 5 + Zod 4 + Drizzle boilerplate, Lua script drafts, React 19 + Tailwind CSS dashboard layouts, Playwright E2E scripts, Vitest race tests, and documentation structure.
-- **Development AI vs. Runtime AI:** Development AI helped write and review code during the build. The **runtime** AI inside Tomato Live (`@google/genai`, `gemini-3.5-flash-lite`) is strictly sandboxed to `13` ownership-checked read-only tools, a post-generation grounding guard, EXIF stripping, prompt-injection defense, and a deterministic fallback when quota or connectivity fails.
+- **My decisions & direction:** Setting the exact problem statement contract and non-negotiable eval hooks; requiring an original implementation with zero copied code; choosing PostgreSQL 17 + `pg-boss` transactional queueing, Valkey GEO + Lua on the GPS hot path, strict global lock ordering, and Haversine ETA (`1.25`, `20 km/h`); rejecting "AI-generated" UI styling and demanding all 4 roles; catching the cross-city delivery bug and customer-rider disconnect manually; deciding to migrate to Azure VM + Caddy HTTPS; requiring read-only `demo_admin` instead of publishing privileged admin credentials; insisting on separate-process Linux profiling instead of trusting laptop numbers; preserving rollback tags and historical anomalies honestly rather than weakening checks.
+- **What AI helped execute:** Fastify 5 + Zod 4 + Drizzle implementation, Lua script drafting, React 19 + Tailwind dashboard layouts, Playwright E2E scripts, Vitest concurrency/unit tests, GitHub Actions CI & Linux profiling workflows, and documentation formatting.
+- **Development AI vs. Runtime AI:** Development AI assisted building and auditing. The **runtime** AI inside Tomato Live (`@google/genai`, `gemini-3.5-flash-lite`) is sandboxed to `13` closure-bound read-only tools, a post-generation grounding guard, EXIF stripping, prompt-injection defense, and a deterministic fallback when quota, timeout, or grounding fails.
 
-### Build Chronology
-- **Dec 21–23 — Core backend, dispatch, SSE, payments, AI support & initial Azure deploy:** Built `M1–M7`, `G1–G2`, and `B1–B3`; ran dispatch race suites, surge/batching verification, and initial `100r / 300o` cloud load tests.
-- **Dec 24–25 — Adversarial audits, food marketplace, Playwright QA & final stabilization:** Ran independent black-box evaluations and cross-agent code audits; added the 8-kitchen food marketplace, multimodal photo-evidence support, and simulated refunds; ran full multi-role browser QA in isolated cities; retired abandoned pre-pickup evaluation fixtures via authorized lifecycle APIs; applied final route-specific rate limits and `.env.example` parity (`65/65`).
+### Engineering Chronology (Dec 21–26, 2026)
+- **Dec 21:** Stored exact PS & eval hooks → approved blueprint & phased build → enforced originality rule → Phases 1–5 (`bdf4a7b` → `1aeebd4`) → Docker + Render setup.
+- **Dec 22:** Debugged Render deploy (`EROFS`/startup quotes) → N+1 dispatch optimization (`cde8363`) → demanded all 4 roles in UI and clean human-centric redesign (`d9346b4`, `a2d6582`).
+- **Dec 23:** Caught unrealistic cross-city delivery manually (`3c02e64`) → migrated to Azure VM + Caddy HTTPS (`30e4eb3`) → fixed superseded orphan batches (`f6999f9`) → 25-defect zero-trust audit fixes (`5c84b96`) → built realistic mobile Rider workspace after manual test (`bb506e8`).
+- **Dec 24:** Phases 8–11 (demand heatmap, analytics, proactive incidents, zero-trust eval) → fixed P1 nearest-rider ordering (`8d2b0a6`) → added fail-closed read-only `demo_admin` (`ba2e405`) → Python `aiohttp` `415`, out-of-order GPS Lua, OpenAPI & unified freshness stabilization (`c1857a6`).
+- **Dec 25:** Independent adversarial judge audit (`30d9d09c`) → 8-kitchen marketplace, multimodal Vision support & simulated refunds (`0054024`) → real Playwright E2E QA catching `BigInt 500` & empty `Eval Kitchen` filtering (`337715d`) → route rate limits & env parity (`119fada`).
+- **Dec 26:** Real-PG `10,750` concurrency verifier, `300o` `SIGKILL`+`FLUSHDB` recovery, `17`th sweep-line SQL invariant & `Last-Event-ID` replay (`d0771b0`) → GPS `unnest` (`+96%`) & O(N) `500k` SQL audit rewrite (`2939140`) → separate-process Linux `wait_event` profiling uncovering `12` redundant `FOR UPDATE` re-SELECTs (`63d2924`) → **`50k` HTTP lifecycles**, **`30m` `2,000 pps` GPS (`3.6M`)**, **`1.5M` historical DB**, and final zero-trust code audit fixes.
 
 <details>
-<summary><strong>5 Real Debugging Case Studies — Click to expand</strong></summary>
+<summary><strong>8 Key Debugging & Optimization Case Studies — Click to expand</strong></summary>
 
-1. **Python `aiohttp` bodyless POST `415` (`POST /api/riders/:id/offers/:offerId/accept`):**  
-   An independent Python `aiohttp` evaluator sent bodyless `POST` requests with `Content-Type: application/octet-stream` and `Content-Length: 0`. Fastify rejected them with `415`, failing offer accepts at scale. I scoped empty-body parsers (`registerEmptyBodyParsers`) strictly to bodyless action routes (`accept`, `decline`, `track-ticket`, eval `pay`) without weakening JSON validation or raw-`Buffer` HMAC parsing, and re-verified `10/10` HTTP `200` with Python `aiohttp`, `requests`, `curl`, and Node `fetch`.
-
-2. **Out-of-order GPS packet overwrite (`POST /api/riders/:id/location`):**  
-   When an older ping (`client_timestamp_ms` 2 minutes behind) arrived after a newer ping, it overwrote the rider's live coordinates. I moved ordering, future-skew rejection (`> +60s` → `422`), stale/duplicate dropping (`200 accepted: false`), and heartbeat updates into one atomic Valkey Lua script (`RECORD_PING_LUA`) keyed on Valkey's server `TIME`, preventing stale packets from reviving offline riders or emitting misleading SSE location events.
-
-3. **Nearest-rider sorting vs. surge tie-breaking (`rankEligibleCandidates`):**  
-   During auditing, a surge-bucket tie-break was capable of promoting a slightly farther rider ahead of the strictly nearest eligible rider. I replaced the bucket sort with strict ascending `distanceKm` (Valkey `GEOSEARCH WITHDIST` precision), reserving surge `freeSlots` tie-breaking strictly for genuinely equal distances (`a.distanceKm === b.distanceKm`), and locked it down with dedicated regression tests (`nearest-rider-dispatch.test.ts`, `8/8`).
-
-4. **`BigInt` JSON `500` caught by real Playwright E2E QA (`B-REF-500`):**  
-   Automated API smoke checks missed a `TypeError: Do not know how to serialize a BigInt` when internal `raw_reserved_minor` leaked into refund/support GET JSON responses. Real multi-role Playwright browser testing caught the `HTTP 500` immediately. We kept `BigInt` math strictly internal (`FOR UPDATE` order lock + exact minor-unit checks), stripped raw `BigInt` fields from serialized payloads, and added a permanent regression test (`qa-regressions.test.ts`).
-
-5. **OpenAPI drift, error wording & route-level rate limiting (`264804a` → `119fada`):**  
-   Independent black-box checking caught `IDEMPOTENCY_CONFLICT` documented in OpenAPI while runtime returned `IDEMPOTENCY_KEY_CONFLICT`, plus a misleading rider authorization message on unassigned orders. Final hardening aligned OpenAPI `3.1.0`, clarified `FORBIDDEN_RIDER_ACCESS` wording, added route-specific Valkey rate limits (`30/min` auth, `60/min` eval actors, `20/min` AI support, `15/min` evidence) without throttling the 300-order workload, completed `.env.example` parity (`65/65`), and passed `27/27` files (`103/103` tests) in one clean sequential run.
+1. **Python `aiohttp` bodyless POST `415` (`c1857a6`):** *Problem:* Evaluator sent `Content-Type: application/octet-stream` + `Content-Length: 0` on offer accepts, causing `415` at scale. *My direction:* Fix strictly per-route without weakening JSON or raw-body HMAC parsing. *Outcome:* Scoped `registerEmptyBodyParsers`; `10/10` Python `aiohttp` HTTP `200` (`0` `415`).
+2. **Out-of-order GPS overwrite (`c1857a6`):** *Problem:* Older `client_timestamp_ms` overwrote newer rider coordinates. *My direction:* Atomic Valkey protection keeping server time authoritative for `60s` offline threshold. *Outcome:* `RECORD_PING_LUA` rejects `>+60s` (`422`), drops stale/dup (`200 accepted:false`).
+3. **Nearest-rider vs. surge tie-breaking (`8d2b0a6`):** *Problem:* Surge bucket sort could promote a slightly farther rider. *My direction:* Strict ascending `distanceKm`, breaking only exact ties by `freeSlots`. *Outcome:* Fixed in `rankEligibleCandidates` + `8/8` tests in `nearest-rider-dispatch.test.ts`.
+4. **`BigInt` JSON `500` in real Playwright QA (`337715d`):** *Problem:* `raw_reserved_minor` leaked into refund/support GET JSON. *My direction:* Run real multi-role browser QA in isolated cities, not just API smoke checks. *Outcome:* Fixed serialization while keeping `BigInt` math strictly internal (`qa-regressions.test.ts`).
+5. **`500k`-row SQL invariant timeout (`2939140`):** *Problem:* `assignmentLifecycleInconsistencies` hit planner cost `7.09B` (`>2,773s` cancelled lower bound). *My direction:* Optimize SQL plan without weakening correctness. *Outcome:* O(N) `UNION`/`LEFT JOIN` rewrite dropped cost to `37.6K` (`852.7 ms`, full `17`-check audit `2.52s` on `500k` / `2.92s` on `1.5M`).
+6. **GPS `unnest` bulk snapshots + single-flight fanout (`2939140`):** *Problem:* Burst reconnect waves saturated PG. *My direction:* Remove per-ping PG writes and profile at `1k–10k` riders with rate limiting ON. *Outcome:* **`10k` pps `+96%`** (`684→1,341 pps`), RSS `816→483 MB`, lag p95 `96.6→42.7 ms`.
+7. **Cold-start `ioredis` subscriber race & AI guard gaps (`f6f7b36`):** *Problem:* `bench-sse` exposed `enableReadyCheck` startup race; adversarial AI suite found 2 wording gaps. *My direction:* Expand grounding tests to 100+ EN/Hinglish cases. *Outcome:* `enableReadyCheck: name !== 'sub'` + `109/109` AI grounding pass.
+8. **Linux `wait_event` profiling & `FOR UPDATE` cleanup (`63d2924`):** *Problem:* Single-process laptop `3k` run showed `15.27 del/s` and `db_r2o p50: 61.62s`. *My direction:* Profile separate OS processes on free GitHub Actions Linux instead of overloading my laptop. *Outcome:* Exposed `Client:ClientRead` pool saturation + `12` redundant `FOR UPDATE` re-SELECTs/order; fix cut `qC: 944→16`, `r2o: 15,407→397 ms` (`SW2`: `52.84 del/s`, `126 ms`), and completed **`50,000/50,000` full HTTP lifecycles** (`0` errors, `17/17` = `0`).
 
 </details>
 
@@ -603,7 +605,10 @@ Over this 5-day solo build (Dec 21–25, 2026), I used **Google Antigravity (Gem
 
 ### Known Limitations
 - **ETA model:** Uses Haversine straight-line distance × road factor (`1.25`) ÷ nominal city speed (`20 km/h`) rather than live road-network routing or traffic feeds (`method: "haversine_road_factor"`).
-- **SSE reconnect semantics:** Reconnects send an authoritative current snapshot from PostgreSQL + Valkey rather than replaying a historical event log.
+- **SSE reconnect semantics:** Valid numeric `Last-Event-ID` cursors replay up to `50` missed durable `order_events` scoped strictly to `order_id`; older gaps, invalid cursors, or cross-order cursors fall back cleanly to an authoritative `snapshot`.
+- **50k HTTP overload & durability disclosure:** In [`linux-http-50k.json`](docs/benchmarks/linux-http-50k.json) (`4 vCPU`, `synchronous_commit=on`, `0 ms` hold), sustained create (`51.75 rps`) outran delivery (`41.97 rps`), hitting `LWLock:WALWrite=65` peaks and a `10,336`-job `pg-boss` backlog (`db_r2o p50: 23.17s / p95: 505.31s`) before draining **all `50,000/50,000`** with `0` errors and `0/17` violations.
+- **GPS 30-min artifact note:** In [`linux-gps-sustained-2000pps-30m.json`](docs/benchmarks/linux-gps-sustained-2000pps-30m.json), API processes `P1`/`P2` explicitly ran `ENABLE_RATE_LIMIT=true`; the generator process inherited an unset job-level env and logged `"false"`.
+- **Live Azure `63d2924` client Wi-Fi drops:** [`azure-official-63d2924-300of300db.json`](docs/benchmarks/azure-official-63d2924-300of300db.json) recorded `299/300` client-side due to `113` transient local Wi-Fi drops (`0` server errors), while authoritative Azure PostgreSQL confirmed **`300/300 DELIVERED`**.
 - **Simulated payments & refunds:** All payments and refunds are mock demonstration records — no real money is charged or moved.
 - **AI vision & provider limits:** Photographs cannot establish bacterial contamination, allergens, or food poisoning; uncertain or food-safety complaints always require manual review. Provider rate limits fall back cleanly to deterministic tool-based replies.
 - **Repeated-run evaluator isolation:** Because automated evaluators may provision riders, restaurants, and customers either in one `POST /api/eval/actors` call or in separate calls without custom headers, actors share the live dispatch pool; abandoned pre-pickup fixtures are retired safely through authorized cancellation APIs.

@@ -103,10 +103,12 @@ export async function computeZoneSurge(zoneId: string): Promise<ZoneSurgeMetrics
       if (fresh.length > 0) {
         const capRes = await db
           .select({
-            free: sql<number>`COALESCE(SUM(GREATEST(0, ${riders.capacity} - ${riders.activeCount} - ${riders.reservedCount})), 0)::int`,
+            availableRiders: sql<number>`COUNT(*) FILTER (WHERE ${riders.acceptingOffers} = true)::int`,
+            free: sql<number>`COALESCE(SUM(GREATEST(0, ${riders.capacity} - ${riders.activeCount} - ${riders.reservedCount})) FILTER (WHERE ${riders.acceptingOffers} = true), 0)::int`,
           })
           .from(riders)
           .where(inArray(riders.id, fresh.map((f) => f.riderId)));
+        onlineRiders = capRes[0]?.availableRiders ?? 0;
         freeCapacitySlots = capRes[0]?.free ?? 0;
       }
     } catch (err) {

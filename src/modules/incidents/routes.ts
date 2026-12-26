@@ -314,7 +314,13 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
       onRequest: async (req) => {
         const bearer = extractBearerToken(req);
         if (bearer) {
-          await verifyAccessToken(bearer);
+          const parsed = await verifyAccessToken(bearer);
+          if (parsed.role === 'demo_admin') {
+            throw Errors.forbidden(
+              'DEMO_READ_ONLY',
+              'Read-only demo viewer tokens may only access /api/demo-admin/* and /api/auth/me',
+            );
+          }
           return;
         }
         const qIndex = req.url.indexOf('?');
@@ -344,6 +350,12 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!claims) {
         throw Errors.unauthorized('MISSING_TOKEN', 'Valid Bearer token or notification SSE ticket required');
       }
+      if (claims.role === 'demo_admin') {
+        throw Errors.forbidden(
+          'DEMO_READ_ONLY',
+          'Read-only demo viewer tokens may only access /api/demo-admin/* and /api/auth/me',
+        );
+      }
 
       reply.hijack();
       const rawRes = reply.raw;
@@ -367,6 +379,15 @@ export const incidentRoutes: FastifyPluginAsyncZod = async (app) => {
       const write = (event: string, data: unknown) => {
         if (closed || rawRes.writableEnded || rawRes.destroyed) return;
         if (expEpochSec !== null && Math.floor(Date.now() / 1000) >= expEpochSec) {
+          try {
+            rawRes.write(`event: auth_expired\ndata: ${JSON.stringify({ reason: 'TOKEN_EXPIRED' })}\n\n`);
+          } catch {
+            // ignore write error on closing socket
+          }
+          cleanup();
+          return;
+        }
+        if (rawRes.writableLength > 256 * 1024) {
           cleanup();
           return;
         }

@@ -164,13 +164,18 @@ export interface AuthoritativeSupportFacts {
     created_at: string;
   }>;
   items_summary?: OrderItem[];
+  placed_at?: string;
+  delivered_at?: string | null;
+  total_minor?: string;
   refunds_summary?: Array<{
     refund_id: string;
     status: string;
     amount: number;
+    amount_minor?: string;
     complaint_category: string;
     policy_decision: string;
     is_simulated: boolean;
+    created_at?: string;
   }>;
   evidence_summary?: Array<{
     evidence_id: string;
@@ -399,13 +404,18 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
         created_at: i.createdAt.toISOString(),
       })),
       items_summary: (order.itemsJson ?? []) as OrderItem[],
+      placed_at: order.placedAt.toISOString(),
+      delivered_at: order.deliveredAt?.toISOString() ?? null,
+      total_minor: order.totalMinor.toString(),
       refunds_summary: refundRows.map((r) => ({
         refund_id: r.id,
         status: r.status,
         amount: minorToMajor(r.amountMinor),
+        amount_minor: r.amountMinor.toString(),
         complaint_category: r.complaintCategory,
         policy_decision: r.policyDecision,
         is_simulated: r.isSimulated,
+        created_at: r.createdAt.toISOString(),
       })),
       evidence_summary: evidenceRows.map((ev) => ({
         evidence_id: ev.id,
@@ -518,11 +528,22 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
             refunds: facts.refunds_summary ?? [],
           };
         case 'check_refund_eligibility': {
-          const reserved = (facts.refunds_summary ?? [])
+          const allRefunds = facts.refunds_summary ?? [];
+          const reserved = allRefunds
             .filter((r) => r.status !== 'REJECTED')
-            .reduce((s, r) => s + BigInt(Math.round(r.amount * 100)), 0n);
-          const totalMinor = BigInt(Math.round(facts.total * 100));
+            .reduce((s, r) => s + (r.amount_minor ? BigInt(r.amount_minor) : BigInt(Math.round(r.amount * 100))), 0n);
+          const totalMinor = facts.total_minor ? BigInt(facts.total_minor) : BigInt(Math.round(facts.total * 100));
           const latestEv = (facts.evidence_summary ?? []).at(-1);
+          const sevenDaysAgoMs = Date.now() - 7 * 24 * 3600 * 1000;
+          const recentCount7d = allRefunds.filter(
+            (r) => r.status !== 'REJECTED' && (!r.created_at || new Date(r.created_at).getTime() >= sevenDaysAgoMs),
+          ).length;
+          const activeOrderComplaints = allRefunds.filter((r) => r.status !== 'REJECTED').length;
+          const refTimestamp = facts.delivered_at
+            ? new Date(facts.delivered_at)
+            : facts.placed_at
+              ? new Date(facts.placed_at)
+              : new Date();
           const decision = evaluateRefundPolicy({
             orderStatus: facts.order_status,
             paymentStatus: facts.payment_status,
@@ -530,9 +551,9 @@ export function createBoundSupportTools(authorizedOrderId: string): BoundSupport
             existingReservedOrRefundedMinor: reserved,
             requestedAmountMinor: 0n,
             complaintCategory: latestEv?.complaint_category ?? 'OTHER',
-            orderTimestamp: new Date(),
-            recentCustomerRefundCount7d: (facts.refunds_summary ?? []).length,
-            existingComplaintCountOnOrder: (facts.refunds_summary ?? []).length,
+            orderTimestamp: refTimestamp,
+            recentCustomerRefundCount7d: recentCount7d,
+            existingComplaintCountOnOrder: activeOrderComplaints,
             evidenceAnalysis: (latestEv?.ai_analysis ?? null) as never,
             hasEvidence: Boolean(latestEv),
           });

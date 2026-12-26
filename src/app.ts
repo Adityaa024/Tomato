@@ -103,6 +103,7 @@ export async function buildApp(): Promise<FastifyInstance> {
         { name: 'Locations', description: 'High-frequency rider GPS ingestion and heartbeat' },
         { name: 'Dispatch', description: 'Rider offer listing, acceptance, and decline' },
         { name: 'Payments', description: 'HMAC-SHA256 signed payment provider webhooks' },
+        { name: 'Demo Admin', description: 'Public read-only zero-PII operations demonstration endpoints' },
         { name: 'Tracking', description: 'Live SSE order tracking and dynamic ETA' },
         { name: 'Support', description: 'Grounded AI order support with read-only tool calls' },
         { name: 'Incidents', description: 'Incident reporting, lifecycle, audit history, and notifications' },

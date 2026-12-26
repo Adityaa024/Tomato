@@ -165,27 +165,43 @@ export function evaluateTwoOrderBatch(params: {
   }
 
   const perms = legalStopPermutations(existingOrder, candidateOrder);
-  let bestStops: RouteStop[] = perms[0]!;
-  let bestKm = Number.POSITIVE_INFINITY;
-  let bestExtraDelaySec = Number.POSITIVE_INFINITY;
+  // Track both best feasible route (meeting extra-delay SLA) and best overall route for diagnostics.
+  let bestFeasible: { stops: RouteStop[]; totalKm: number; extraDelaySec: number } | null = null;
+  let bestOverall: { stops: RouteStop[]; totalKm: number; extraDelaySec: number } = {
+    stops: perms[0]!,
+    totalKm: Number.POSITIVE_INFINITY,
+    extraDelaySec: Number.POSITIVE_INFINITY,
+  };
 
   for (const stops of perms) {
     const totalKm = routeLengthKm(riderPos, stops);
     const aDistKm = distanceToOrderDropoffKm(riderPos, stops, existingOrder.orderId);
     const extraKmA = Math.max(0, aDistKm - soloA);
     const extraDelaySec = Math.round(((extraKmA * env.ETA_ROAD_FACTOR) / env.ETA_SPEED_KMH) * 3600);
-    // Include pickup service buffer if B's pickup is inserted before A's dropoff.
+    // Include pickup service buffer if B's pickup is before A's dropoff AND dropoff buffer if B's dropoff precedes A's dropoff.
     const dAIdx = stops.findIndex((s) => s.order_id === existingOrder.orderId && s.type === 'DROPOFF');
     const pBIdx = stops.findIndex((s) => s.order_id === candidateOrder.orderId && s.type === 'PICKUP');
+    const dBIdx = stops.findIndex((s) => s.order_id === candidateOrder.orderId && s.type === 'DROPOFF');
     const totalExtraDelaySec =
-      extraDelaySec + (pBIdx >= 0 && pBIdx < dAIdx ? env.ETA_PICKUP_BUFFER_SECONDS : 0);
+      extraDelaySec +
+      (pBIdx >= 0 && pBIdx < dAIdx ? env.ETA_PICKUP_BUFFER_SECONDS : 0) +
+      (dBIdx >= 0 && dBIdx < dAIdx ? env.ETA_DROPOFF_BUFFER_SECONDS : 0);
 
-    if (totalKm < bestKm) {
-      bestKm = totalKm;
-      bestStops = stops;
-      bestExtraDelaySec = totalExtraDelaySec;
+    if (totalKm < bestOverall.totalKm) {
+      bestOverall = { stops, totalKm, extraDelaySec: totalExtraDelaySec };
+    }
+    if (
+      totalExtraDelaySec <= env.BATCH_MAX_EXTRA_DELAY_SECONDS &&
+      (!bestFeasible || totalKm < bestFeasible.totalKm)
+    ) {
+      bestFeasible = { stops, totalKm, extraDelaySec: totalExtraDelaySec };
     }
   }
+
+  const chosen = bestFeasible ?? bestOverall;
+  const bestStops = chosen.stops;
+  const bestKm = chosen.totalKm;
+  const bestExtraDelaySec = chosen.extraDelaySec;
 
   const detourRatio = soloCombinedKm > 0.001 ? bestKm / soloCombinedKm : 1;
 

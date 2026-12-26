@@ -4,6 +4,7 @@ const BODYLESS_POST_PATHS = new Set([
   '/api/riders/{id}/offers/{offerId}/accept',
   '/api/riders/{id}/offers/{offerId}/decline',
   '/api/orders/{id}/track-ticket',
+  '/api/restaurants/{id}/orders/ticket',
   '/api/auth/demo-admin',
   '/api/eval/orders/{id}/pay',
   '/api/notifications/{id}/read',
@@ -28,7 +29,7 @@ const SSE_STREAM_PATHS: Record<
   }
 > = {
   '/api/orders/{id}/track': {
-    events: ['snapshot', 'status', 'dispatch', 'location', 'eta', 'rider_offline', 'auth_expired', 'done'],
+    events: ['replay', 'snapshot', 'status', 'dispatch', 'location', 'eta', 'rider_offline', 'auth_expired', 'done'],
     authNote:
       'Authenticate via `Authorization: Bearer <jwt>` or a single-use 20-second `?ticket=` from `POST /api/orders/{id}/track-ticket`.',
     example: [
@@ -39,6 +40,17 @@ const SSE_STREAM_PATHS: Record<
       'id: 2',
       'event: location',
       'data: {"order_id":"11111111-1111-4111-8111-111111111111","rider_id":"22222222-2222-4222-8222-222222222222","lat":28.617,"lng":77.211,"is_online":true,"is_stale":false,"gps_status":"ONLINE","updated_at":"2026-12-24T12:00:05.000Z"}',
+      '',
+    ].join('\n'),
+  },
+  '/api/restaurants/{id}/orders/stream': {
+    events: ['snapshot', 'order', 'status', 'auth_expired'],
+    authNote:
+      'Authenticate via `Authorization: Bearer <jwt>` (owning restaurant or admin) or a single-use `?ticket=` from `POST /api/restaurants/{id}/orders/ticket`.',
+    example: [
+      'id: 1',
+      'event: snapshot',
+      'data: {"restaurant_id":"33333333-3333-4333-8333-333333333333","orders":[]}',
       '',
     ].join('\n'),
   },
@@ -341,14 +353,14 @@ export function enhanceOpenApiDocument<T extends object>(doc: T): T {
             in: 'header',
             required: false,
             description:
-              'Optional browser EventSource header on reconnect. The server intentionally responds with an authoritative full `snapshot` event hydrated from PostgreSQL + Valkey rather than replaying historical delta logs.',
+              'Optional browser EventSource cursor on reconnect. On `/api/orders/{id}/track`, valid numeric cursors belonging strictly to the same `order_id` replay up to 50 missed durable `order_events` as `event: replay` before emitting an authoritative `snapshot`; invalid or cross-order cursors silently fall back to `snapshot`.',
             schema: { type: 'string' },
           });
         }
         op.parameters = params;
         const responses = (op.responses ?? {}) as Record<string, unknown>;
         responses['200'] = {
-          description: `Server-Sent Events (\`text/event-stream\`). Emits events: ${sseMeta.events.map((e) => `\`${e}\``).join(', ')}. ${sseMeta.authNote} Reconnect behavior: always emits a fresh authoritative \`snapshot\` hydrated from current state (no historical event log replay).`,
+          description: `Server-Sent Events (\`text/event-stream\`). Emits events: ${sseMeta.events.map((e) => `\`${e}\``).join(', ')}. ${sseMeta.authNote} Reconnect behavior: \`/api/orders/{id}/track\` replays up to 50 missed durable events (strictly scoped to \`order_id\`) via \`Last-Event-ID\`, followed by a fresh authoritative \`snapshot\`.`,
           content: {
             'text/event-stream': {
               schema: { type: 'string' },

@@ -36,6 +36,7 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
   // Recover sessions left open across VM/process restarts (closed at last_ping_at).
   void closeStaleRiderSessions(env.RIDER_OFFLINE_SECONDS, 'RESTART_RECOVERY').catch(() => {});
 
+  // Use pg-boss v12 perJobResults so concurrent batch dispatch retries ONLY failed jobs.
   await boss.work<DispatchOrderPayload>(
     QUEUES.dispatchOrder,
     {
@@ -44,12 +45,23 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
       pollingIntervalSeconds: 0.5,
       notifyPollingIntervalSeconds: 0.5,
       burstWhenBatchFull: true,
+      perJobResults: true,
     },
     async (jobs) => {
-      await Promise.all(
+      return Promise.all(
         jobs.map(async (job) => {
-          const res = await dispatchOrder(job.data.orderId);
-          logger.debug({ jobId: job.id, orderId: job.data.orderId, res }, 'Processed dispatch.order');
+          try {
+            const res = await dispatchOrder(job.data.orderId);
+            logger.debug({ jobId: job.id, orderId: job.data.orderId, res }, 'Processed dispatch.order');
+            return { id: job.id, status: 'completed' as const, output: res };
+          } catch (err) {
+            logger.error({ err, jobId: job.id, orderId: job.data.orderId }, 'dispatch.order job failed; marking only this job for retry');
+            return {
+              id: job.id,
+              status: 'failed' as const,
+              output: { error: err instanceof Error ? err.message : String(err) },
+            };
+          }
         }),
       );
     },

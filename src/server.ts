@@ -6,6 +6,7 @@ import { logger } from './infra/logger.js';
 import { getDispatchQueue } from './infra/queue.js';
 import { closeRedis, getRedis } from './infra/redis.js';
 import { startDispatchWorker, type RunningWorker } from './modules/dispatch/worker.js';
+import { flushPendingRiderSnapshots } from './modules/locations/service.js';
 
 async function main() {
   const env = loadEnv();
@@ -39,6 +40,11 @@ async function main() {
     logger.info({ signal }, 'Shutting down API gracefully');
     try {
       await app.close();
+      // Drain buffered GPS fallback snapshots and reconnect sessions before closing PostgreSQL.
+      for (let i = 0; i < 8; i++) {
+        const flushed = await flushPendingRiderSnapshots();
+        if (flushed === 0) break;
+      }
       if (runningWorker) {
         await runningWorker.stop();
       } else {

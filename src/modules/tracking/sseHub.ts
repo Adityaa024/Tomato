@@ -13,6 +13,7 @@ export interface SubscriptionHandle {
 interface ChannelBucket {
   listeners: Set<ChannelListener>;
   resyncListeners: Set<ResyncListener>;
+  subscribePromise?: Promise<void>;
 }
 
 /**
@@ -31,6 +32,10 @@ class SseHub {
     const sub = getRedisSubscriber();
     this.sub = sub;
     this.initialized = true;
+    // Handle cold-start race where Redis became ready before first subscribe() call.
+    if (sub.status === 'ready') {
+      this.hasConnectedOnce = true;
+    }
 
     sub.on('message', (channel, rawMessage) => {
       const bucket = this.channels.get(channel);
@@ -99,17 +104,21 @@ class SseHub {
     if (onResync) bucket.resyncListeners.add(onResync);
 
     if (needsRedisSub) {
-      try {
-        await sub.subscribe(channel);
-      } catch (err) {
-        // Clean up bucket if subscribe failed so caller falls back honestly.
-        bucket.listeners.delete(onMessage);
-        if (onResync) bucket.resyncListeners.delete(onResync);
-        if (bucket.listeners.size === 0) {
-          this.channels.delete(channel);
-        }
-        throw err;
+      bucket.subscribePromise = sub.subscribe(channel).then(() => undefined);
+    }
+
+    try {
+      if (bucket.subscribePromise) {
+        await bucket.subscribePromise;
       }
+    } catch (err) {
+      // Clean up listener/bucket if subscribe failed so caller falls back honestly.
+      bucket.listeners.delete(onMessage);
+      if (onResync) bucket.resyncListeners.delete(onResync);
+      if (bucket.listeners.size === 0 && this.channels.get(channel) === bucket) {
+        this.channels.delete(channel);
+      }
+      throw err;
     }
 
     let unsubscribed = false;

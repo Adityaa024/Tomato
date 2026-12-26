@@ -686,6 +686,27 @@ export async function updateOrderStatus(params: {
             'Only the assigned rider may mark this order PICKED_UP',
           );
         }
+
+        // B1: Prune completed PICKUP stop so batched ETA stops chaining the finished leg + pickup buffer.
+        if (order.batchId) {
+          await tx.execute(sql`SELECT id FROM batches WHERE id = ${order.batchId} FOR UPDATE`);
+          const [batch] = await tx
+            .select()
+            .from(batches)
+            .where(eq(batches.id, order.batchId))
+            .limit(1);
+          if (batch && batch.state === 'ACTIVE') {
+            const remainingStops = batch.routeStopsJson.filter(
+              (s) => !(s.order_id === order.id && s.type.toUpperCase() === 'PICKUP'),
+            );
+            if (remainingStops.length !== batch.routeStopsJson.length) {
+              await tx
+                .update(batches)
+                .set({ routeStopsJson: remainingStops, updatedAt: now })
+                .where(eq(batches.id, batch.id));
+            }
+          }
+        }
       }
 
       if (input.status === 'DELIVERED') {

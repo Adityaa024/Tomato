@@ -63,7 +63,16 @@ export async function askOrderSupport(params: {
           });
           const responses: Array<{ id?: string; name: string; result: Record<string, unknown> }> = [];
 
-          for (const call of turn.toolCalls.slice(0, 6)) {
+          // Pair EVERY emitted tool call with a response (no silent slice mismatch).
+          const maxCallsPerTurn = 12;
+          for (let ci = 0; ci < turn.toolCalls.length; ci++) {
+            const call = turn.toolCalls[ci]!;
+            if (ci >= maxCallsPerTurn) {
+              const errRes = { error: 'Tool call budget exceeded for this turn' };
+              toolTrace.push({ name: call.name, ok: false, summary: errRes });
+              responses.push({ id: call.id, name: call.name, result: errRes });
+              continue;
+            }
             const result = await tools.execute(call.name, call.args);
             const ok = !('error' in result);
             toolTrace.push({ name: call.name, ok, summary: result });
@@ -79,24 +88,27 @@ export async function askOrderSupport(params: {
       }
 
       if (finalCandidate && finalCandidate.length > 0) {
-        // M7: Guarantee tool calls were actually executed before accepting an LLM response.
+        // M7: Reject LLM output if it skipped tool calling instead of fabricating post-hoc tool traces.
         if (toolTrace.length === 0) {
-          for (const toolName of ['get_order_details', 'get_rider_location', 'calculate_eta', 'classify_delay_reason'] as const) {
-            const result = await tools.execute(toolName, {});
-            toolTrace.push({ name: toolName, ok: true, summary: result });
-          }
-        }
-        const check = verifyGroundedAnswer(finalCandidate, facts);
-        if (check.grounded) {
-          answerText = finalCandidate;
-          providerName = provider.name;
-        } else {
           groundingOverride = true;
-          fallbackReason = `GROUNDING_GUARD_REJECTED: ${check.reason}`;
+          fallbackReason = 'LLM_SKIPPED_TOOLS';
           logger.warn(
-            { orderId: input.order_id, provider: provider.name, reason: check.reason },
-            'Post-generation grounding guard rejected LLM response',
+            { orderId: input.order_id, provider: provider.name },
+            'LLM returned final text without invoking read-only support tools; using deterministic fallback',
           );
+        } else {
+          const check = verifyGroundedAnswer(finalCandidate, facts);
+          if (check.grounded) {
+            answerText = finalCandidate;
+            providerName = provider.name;
+          } else {
+            groundingOverride = true;
+            fallbackReason = `GROUNDING_GUARD_REJECTED: ${check.reason}`;
+            logger.warn(
+              { orderId: input.order_id, provider: provider.name, reason: check.reason },
+              'Post-generation grounding guard rejected LLM response',
+            );
+          }
         }
       } else {
         fallbackReason = 'LLM_MAX_ITERATIONS_OR_EMPTY';

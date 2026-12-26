@@ -356,6 +356,32 @@ export async function transitionRefundState(params: {
         );
       }
 
+      // Re-validate refundable balance when re-entering an active reserved status (e.g. REJECTED -> UNDER_REVIEW).
+      if (
+        !ACTIVE_RESERVED_STATUSES.includes(row.status) &&
+        ACTIVE_RESERVED_STATUSES.includes(params.toStatus)
+      ) {
+        const [orderRow] = await tx
+          .select({ totalMinor: orders.totalMinor })
+          .from(orders)
+          .where(eq(orders.id, row.orderId))
+          .limit(1);
+        if (!orderRow) throw Errors.notFound('ORDER_NOT_FOUND', 'Order not found');
+        const otherRefunds = await tx
+          .select({ amountMinor: refunds.amountMinor, status: refunds.status })
+          .from(refunds)
+          .where(eq(refunds.orderId, row.orderId));
+        const otherReservedMinor = otherRefunds
+          .filter((r) => ACTIVE_RESERVED_STATUSES.includes(r.status))
+          .reduce((sum, r) => sum + r.amountMinor, 0n);
+        if (otherReservedMinor + row.amountMinor > orderRow.totalMinor) {
+          throw Errors.conflict(
+            'REFUND_EXCEEDS_BALANCE',
+            'Reopening this refund would exceed the remaining refundable order balance',
+          );
+        }
+      }
+
       const now = new Date();
       const [saved] = await tx
         .update(refunds)
@@ -404,41 +430,74 @@ export async function appealRefund(params: {
   refundId: string;
   appealNote: string;
 }) {
+  if (params.claims.role === 'demo_admin') {
+    throw Errors.forbidden('DEMO_READ_ONLY', 'Read-only demo sessions cannot appeal refunds');
+  }
   const db = getDb();
-  const updated = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .select()
-      .from(refunds)
-      .where(eq(refunds.id, params.refundId))
-      .limit(1);
-    if (!row) throw Errors.notFound('REFUND_NOT_FOUND', 'Refund not found');
-    if (params.claims.role !== 'admin' && row.customerId !== params.claims.actorId) {
-      throw Errors.forbidden('FORBIDDEN_ORDER_ACCESS', 'You can only appeal your own refund');
-    }
-    if (row.status !== 'REJECTED') {
-      throw Errors.conflict('APPEAL_NOT_ALLOWED', 'Only rejected refunds can be appealed');
-    }
-    const [saved] = await tx
-      .update(refunds)
-      .set({
-        status: 'UNDER_REVIEW',
-        escalated: true,
-        appealNote: params.appealNote.trim(),
-        updatedAt: new Date(),
-      })
-      .where(eq(refunds.id, row.id))
-      .returning();
+  const updated = await withDeadlockRetry(() =>
+    db.transaction(async (tx) => {
+      const [refMeta] = await tx
+        .select({ id: refunds.id, orderId: refunds.orderId })
+        .from(refunds)
+        .where(eq(refunds.id, params.refundId))
+        .limit(1);
+      if (!refMeta) throw Errors.notFound('REFUND_NOT_FOUND', 'Refund not found');
 
-    await tx.insert(refundEvents).values({
-      refundId: row.id,
-      fromStatus: 'REJECTED',
-      toStatus: 'UNDER_REVIEW',
-      actorId: params.claims.actorId,
-      actorRole: params.claims.role,
-      message: `Customer appealed decision: ${params.appealNote.trim().slice(0, 300)}`,
-    });
-    return saved!;
-  });
+      // Consistent lock order: orders -> refunds
+      const [orderRow] = await tx
+        .select({ id: orders.id, totalMinor: orders.totalMinor })
+        .from(orders)
+        .where(eq(orders.id, refMeta.orderId))
+        .for('update');
+      const [row] = await tx
+        .select()
+        .from(refunds)
+        .where(eq(refunds.id, params.refundId))
+        .for('update');
+      if (!row || !orderRow) throw Errors.notFound('REFUND_NOT_FOUND', 'Refund not found');
+      if (params.claims.role !== 'admin' && row.customerId !== params.claims.actorId) {
+        throw Errors.forbidden('FORBIDDEN_ORDER_ACCESS', 'You can only appeal your own refund');
+      }
+      if (row.status !== 'REJECTED') {
+        throw Errors.conflict('APPEAL_NOT_ALLOWED', 'Only rejected refunds can be appealed');
+      }
+
+      const otherRefunds = await tx
+        .select({ amountMinor: refunds.amountMinor, status: refunds.status })
+        .from(refunds)
+        .where(eq(refunds.orderId, row.orderId));
+      const reservedMinor = otherRefunds
+        .filter((r) => ACTIVE_RESERVED_STATUSES.includes(r.status))
+        .reduce((sum, r) => sum + r.amountMinor, 0n);
+      if (reservedMinor + row.amountMinor > orderRow.totalMinor) {
+        throw Errors.conflict(
+          'REFUND_EXCEEDS_BALANCE',
+          'Appealing this refund would exceed the remaining refundable order balance',
+        );
+      }
+
+      const [saved] = await tx
+        .update(refunds)
+        .set({
+          status: 'UNDER_REVIEW',
+          escalated: true,
+          appealNote: params.appealNote.trim(),
+          updatedAt: new Date(),
+        })
+        .where(eq(refunds.id, row.id))
+        .returning();
+
+      await tx.insert(refundEvents).values({
+        refundId: row.id,
+        fromStatus: 'REJECTED',
+        toStatus: 'UNDER_REVIEW',
+        actorId: params.claims.actorId,
+        actorRole: params.claims.role,
+        message: `Customer appealed decision: ${params.appealNote.trim().slice(0, 300)}`,
+      });
+      return saved!;
+    }),
+  );
   return { refund: serializeRefund(updated) };
 }
 
@@ -446,7 +505,12 @@ export async function listOrderRefunds(claims: AuthClaims, orderId: string) {
   const db = getDb();
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) throw Errors.notFound('ORDER_NOT_FOUND', 'Order not found');
-  await assertCanReadOrder(claims, order);
+  if (claims.role !== 'admin' && (claims.role !== 'customer' || order.customerId !== claims.actorId)) {
+    throw Errors.forbidden(
+      'FORBIDDEN_ORDER_ACCESS',
+      'Only the owning customer or an administrator may access order refund records',
+    );
+  }
 
   const summary = await getOrderRefundSummary(orderId);
   const refundIds = summary.refunds.map((r) => r.id);

@@ -193,7 +193,13 @@ export async function flushPendingRiderSnapshots(): Promise<number> {
     }
     return entries.length;
   } catch (err) {
-    logger.warn({ err, batchSize: entries.length }, 'Batched rider DB snapshot flush failed');
+    // Re-queue failed snapshot entries (unless superseded by a newer ping) to prevent silent loss.
+    for (const [id, snap] of entries) {
+      if (!pendingSnapshots.has(id) && pendingSnapshots.size < MAX_PENDING_SNAPSHOTS) {
+        pendingSnapshots.set(id, snap);
+      }
+    }
+    logger.warn({ err, batchSize: entries.length }, 'Batched rider DB snapshot flush failed; entries re-queued');
     return 0;
   } finally {
     snapshotFlushing = false;
@@ -208,8 +214,9 @@ function enqueueRiderSnapshot(riderId: string, lat: number, lng: number, nowMs: 
   if (!reconnected && prevQueued !== undefined && nowMs - prevQueued < SNAPSHOT_THROTTLE_MS) {
     return;
   }
-  if (lastSnapshotQueuedMs.size > MAX_PENDING_SNAPSHOTS) {
-    lastSnapshotQueuedMs.clear();
+  if (lastSnapshotQueuedMs.size >= MAX_PENDING_SNAPSHOTS && !lastSnapshotQueuedMs.has(riderId)) {
+    const oldestKey = lastSnapshotQueuedMs.keys().next().value;
+    if (oldestKey) lastSnapshotQueuedMs.delete(oldestKey);
   }
   lastSnapshotQueuedMs.set(riderId, nowMs);
   if (pendingSnapshots.size >= MAX_PENDING_SNAPSHOTS && !pendingSnapshots.has(riderId)) {

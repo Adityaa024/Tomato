@@ -1599,12 +1599,15 @@ export async function wakeNearbyWaitingOrders(zoneId: string, _riderId?: string)
       )
     : eq(restaurants.zoneId, zoneId);
 
-  // B2 Surge: prioritize highest surge-multiplier zones first, then oldest waiting READY orders (starvation-free).
+  // B2 Surge: read cached zone surge multipliers from Valkey (fallback to orders.surgeMultiplier),
+  // then sort highest surge first and oldest readyAt first (starvation-free).
+  const env = getEnv();
   const waiting = await db
     .select({
       id: orders.id,
       dispatchRound: orders.dispatchRound,
       surgeMultiplier: orders.surgeMultiplier,
+      zoneId: restaurants.zoneId,
       readyAt: orders.readyAt,
     })
     .from(orders)
@@ -1624,18 +1627,46 @@ export async function wakeNearbyWaitingOrders(zoneId: string, _riderId?: string)
         )`,
       ),
     )
-    .orderBy(desc(orders.surgeMultiplier), asc(orders.readyAt))
+    .orderBy(asc(orders.readyAt))
     .limit(20);
 
-  const env = getEnv();
+  const liveZoneMult = new Map<string, number>();
+  if (env.ENABLE_SURGE && waiting.length > 0) {
+    const zones = Array.from(new Set(waiting.map((w) => w.zoneId)));
+    try {
+      const pipe = getRedis().pipeline();
+      for (const z of zones) pipe.hget(RedisKeys.surgeZone(z), 'surge_multiplier');
+      const res = await pipe.exec();
+      zones.forEach((z, idx) => {
+        const raw = res?.[idx]?.[1];
+        const parsed = typeof raw === 'string' ? Number(raw) : NaN;
+        if (Number.isFinite(parsed) && parsed >= 1.0 && parsed <= 2.0) {
+          liveZoneMult.set(z, parsed);
+        }
+      });
+    } catch {
+      // Fallback to orders.surgeMultiplier if Valkey unavailable
+    }
+  }
+
+  const rankedWaiting = waiting
+    .map((ord) => ({
+      ...ord,
+      effectiveSurge: liveZoneMult.get(ord.zoneId) ?? ord.surgeMultiplier,
+    }))
+    .sort((a, b) => {
+      if (b.effectiveSurge !== a.effectiveSurge) return b.effectiveSurge - a.effectiveSurge;
+      return (a.readyAt?.getTime() ?? 0) - (b.readyAt?.getTime() ?? 0);
+    });
+
   const bucket = Math.floor(Date.now() / 15_000);
   const nowMs = Date.now();
   let enqueued = 0;
-  for (const ord of waiting) {
+  for (const ord of rankedWaiting) {
     const waitSec = ord.readyAt ? Math.max(0, (nowMs - ord.readyAt.getTime()) / 1000) : 0;
     const wakePriority = computeDispatchJobPriority({
       basePriority: DISPATCH_PRIORITY.WAKE,
-      surgeMultiplier: ord.surgeMultiplier,
+      surgeMultiplier: ord.effectiveSurge,
       waitSeconds: waitSec,
       enableSurge: env.ENABLE_SURGE,
     });
@@ -1698,9 +1729,10 @@ export async function checkDispatchInvariants(): Promise<DispatchInvariantReport
 }
 
 /**
- * Extended SQL invariant audit (16 checks) covering live counters, batch/terminal
+ * Extended SQL invariant audit (17 checks) covering live counters, batch/terminal
  * integrity, payment/refund gates, offer deadlines, lifecycle events, queue state,
- * post-pickup assignment exclusivity, and historical half-open interval overlaps.
+ * post-pickup assignment exclusivity, historical half-open interval overlaps, and
+ * sweep-line historical rider capacity.
  */
 export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatchInvariantReport> {
   const pool = getPool();
@@ -1720,13 +1752,41 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
     histCapViolations,
   ] = await Promise.all([
     checkDispatchInvariants(),
+    // Strict active batch integrity:
+    // - Must never have 0 or >2 active assignments owned by b.rider_id.
+    // - A legitimate final-leg batch with 1 active assignment MUST have originated from
+    //   a real >=2-order batch AND still hold only the surviving order's valid dropoff stop.
     pool.query(`
-      SELECT COUNT(*)::int AS cnt FROM batches b
-      WHERE b.state = 'ACTIVE'
-        AND (
-          SELECT COUNT(*) FROM assignments a
-          WHERE a.batch_id = b.id AND a.state = 'ACTIVE' AND a.rider_id = b.rider_id
-        ) < 2
+      WITH batch_stats AS (
+        SELECT
+          b.id,
+          b.rider_id,
+          b.route_stops_json,
+          COUNT(a.id) FILTER (WHERE a.state = 'ACTIVE' AND a.rider_id = b.rider_id) AS active_cnt,
+          COUNT(DISTINCT a.order_id) AS total_orders_ever,
+          MIN(a.order_id::text) FILTER (WHERE a.state = 'ACTIVE' AND a.rider_id = b.rider_id) AS sole_order_id
+        FROM batches b
+        LEFT JOIN assignments a ON a.batch_id = b.id
+        WHERE b.state = 'ACTIVE'
+        GROUP BY b.id, b.rider_id, b.route_stops_json
+      )
+      SELECT COUNT(*)::int AS cnt FROM batch_stats bs
+      WHERE bs.active_cnt = 0
+         OR bs.active_cnt > 2
+         OR (
+           bs.active_cnt = 1
+           AND (
+             bs.total_orders_ever < 2
+             OR EXISTS (
+               SELECT 1 FROM jsonb_array_elements(bs.route_stops_json) s
+               WHERE s->>'order_id' IS DISTINCT FROM bs.sole_order_id
+             )
+             OR NOT EXISTS (
+               SELECT 1 FROM jsonb_array_elements(bs.route_stops_json) s
+               WHERE s->>'order_id' = bs.sole_order_id AND UPPER(s->>'type') = 'DROPOFF'
+             )
+           )
+         )
     `),
     pool.query(`
       SELECT COUNT(*)::int AS cnt FROM (

@@ -183,8 +183,8 @@ export function verifyGroundedAnswer(
     );
   const hasRefundedRecord =
     facts.payment_status === 'REFUNDED' ||
-    (Array.isArray((facts as unknown as { refunds?: Array<{ status?: string }> }).refunds) &&
-      ((facts as unknown as { refunds?: Array<{ status?: string }> }).refunds ?? []).some(
+    (Array.isArray(facts.refunds_summary) &&
+      facts.refunds_summary.some(
         (r) => r.status === 'REFUNDED' || r.status === 'APPROVED' || r.status === 'PROCESSING',
       ));
   if (hasRefundClaim && !hasRefundedRecord) {

@@ -1,0 +1,176 @@
+{
+  "artifact_schema": "tomato-bonus-deterministic-verification-v1",
+  "audited_at": "2026-12-26T15:03:25.132Z",
+  "note": "Deterministic evaluation of real production evaluateTwoOrderBatch(), computeSurgeMultiplier(), and computeDispatchJobPriority() functions.",
+  "b1_batching": {
+    "thresholds": {
+      "max_pickup_km": 0.5,
+      "max_detour_ratio": 1.35,
+      "max_extra_delay_sec": 600
+    },
+    "compatible_summary": {
+      "scenarios": 3,
+      "total_solo_km": 13.764,
+      "total_batched_km": 7.622,
+      "total_km_saved": 6.142,
+      "total_km_saved_pct": 44.6
+    },
+    "scenarios": [
+      {
+        "scenario": "collinear_same_corridor_ready_ready",
+        "compatible": true,
+        "reason": null,
+        "pickup_distance_km": 0.104,
+        "solo_combined_km": 4.158,
+        "batched_total_km": 2.323,
+        "km_saved": 1.835,
+        "km_saved_pct": 44.1,
+        "detour_ratio": 0.559,
+        "extra_delay_existing_sec": 183,
+        "stop_sequence": [
+          "PICKUP:a111",
+          "PICKUP:b111",
+          "DROPOFF:a111",
+          "DROPOFF:b111"
+        ]
+      },
+      {
+        "scenario": "same_kitchen_picked_up_plus_ready",
+        "compatible": true,
+        "reason": null,
+        "pickup_distance_km": 0.131,
+        "solo_combined_km": 4.616,
+        "batched_total_km": 2.604,
+        "km_saved": 2.012,
+        "km_saved_pct": 43.6,
+        "detour_ratio": 0.564,
+        "extra_delay_existing_sec": 180,
+        "stop_sequence": [
+          "PICKUP:b222",
+          "DROPOFF:a222",
+          "DROPOFF:b222"
+        ]
+      },
+      {
+        "scenario": "nearby_dropoffs_slightly_offset_pickup",
+        "compatible": true,
+        "reason": null,
+        "pickup_distance_km": 0.199,
+        "solo_combined_km": 4.99,
+        "batched_total_km": 2.695,
+        "km_saved": 2.295,
+        "km_saved_pct": 46,
+        "detour_ratio": 0.54,
+        "extra_delay_existing_sec": 180,
+        "stop_sequence": [
+          "PICKUP:a333",
+          "PICKUP:b333",
+          "DROPOFF:a333",
+          "DROPOFF:b333"
+        ]
+      },
+      {
+        "scenario": "incompatible_pickups_too_far",
+        "compatible": false,
+        "reason": "PICKUPS_TOO_FAR_3.45KM",
+        "pickup_distance_km": 3.449,
+        "solo_combined_km": 6.01,
+        "batched_total_km": 6.01,
+        "km_saved": 0,
+        "km_saved_pct": 0,
+        "detour_ratio": 1,
+        "extra_delay_existing_sec": 0,
+        "stop_sequence": []
+      },
+      {
+        "scenario": "incompatible_opposite_direction_detour",
+        "compatible": false,
+        "reason": "DETOUR_TOO_HIGH_1.45X",
+        "pickup_distance_km": 0.044,
+        "solo_combined_km": 7.386,
+        "batched_total_km": 10.695,
+        "km_saved": 0,
+        "km_saved_pct": 0,
+        "detour_ratio": 1.448,
+        "extra_delay_existing_sec": 0,
+        "stop_sequence": [
+          "PICKUP:a555",
+          "DROPOFF:a555",
+          "PICKUP:b555",
+          "DROPOFF:b555"
+        ]
+      }
+    ]
+  },
+  "b2_surge_scheduling": {
+    "nearest_rider_rule": "Ascending distanceKm strictly; surge freeSlots breaks exact equal-distance ties only.",
+    "priority_matrix": [
+      {
+        "label": "normal_supply",
+        "waiting": 2,
+        "freeSlots": 10,
+        "waitSec": 0,
+        "basePriority": 10,
+        "demand_supply_ratio": 0.2,
+        "surge_multiplier": 1,
+        "job_priority_with_surge": 10,
+        "job_priority_without_surge": 10
+      },
+      {
+        "label": "moderate_surge_fresh",
+        "waiting": 8,
+        "freeSlots": 4,
+        "waitSec": 0,
+        "basePriority": 10,
+        "demand_supply_ratio": 2,
+        "surge_multiplier": 1.25,
+        "job_priority_with_surge": 11,
+        "job_priority_without_surge": 10
+      },
+      {
+        "label": "high_surge_fresh",
+        "waiting": 20,
+        "freeSlots": 4,
+        "waitSec": 0,
+        "basePriority": 10,
+        "demand_supply_ratio": 5,
+        "surge_multiplier": 2,
+        "job_priority_with_surge": 14,
+        "job_priority_without_surge": 10
+      },
+      {
+        "label": "normal_aged_60s",
+        "waiting": 2,
+        "freeSlots": 10,
+        "waitSec": 60,
+        "basePriority": 10,
+        "demand_supply_ratio": 0.2,
+        "surge_multiplier": 1,
+        "job_priority_with_surge": 14,
+        "job_priority_without_surge": 10
+      },
+      {
+        "label": "high_surge_aged_90s_capped",
+        "waiting": 20,
+        "freeSlots": 4,
+        "waitSec": 90,
+        "basePriority": 10,
+        "demand_supply_ratio": 5,
+        "surge_multiplier": 2,
+        "job_priority_with_surge": 15,
+        "job_priority_without_surge": 10
+      },
+      {
+        "label": "reconciler_retry_surge",
+        "waiting": 12,
+        "freeSlots": 3,
+        "waitSec": 45,
+        "basePriority": 1,
+        "demand_supply_ratio": 4,
+        "surge_multiplier": 1.75,
+        "job_priority_with_surge": 6,
+        "job_priority_without_surge": 1
+      }
+    ]
+  }
+}

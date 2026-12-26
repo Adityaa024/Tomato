@@ -51,6 +51,13 @@ export function setAuthExpiredHandler(fn: (() => void) | null): void {
   globalAuthExpiredHandler = fn;
 }
 
+function handleAuthExpiredStatus(status: number, authEnabled = true): void {
+  if (status === 401 && authEnabled) {
+    clearSession();
+    globalAuthExpiredHandler?.();
+  }
+}
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code: string;
@@ -99,10 +106,7 @@ async function apiRequest<T>(path: string, opts: RequestOptions & { headers?: Re
     signal: opts.signal,
   });
 
-  if (res.status === 401 && opts.auth !== false) {
-    clearSession();
-    globalAuthExpiredHandler?.();
-  }
+  handleAuthExpiredStatus(res.status, opts.auth !== false);
 
   const text = await res.text();
   let json: Record<string, unknown> | null = null;
@@ -518,6 +522,7 @@ export const api = {
     const res = await fetch(`${API_BASE_URL}${path}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    handleAuthExpiredStatus(res.status, true);
     if (!res.ok) {
       throw new ApiError(res.status, `HTTP_${res.status}`, `Export failed (HTTP ${res.status})`);
     }
@@ -695,6 +700,7 @@ export const api = {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: form,
     });
+    handleAuthExpiredStatus(res.status, true);
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) {
       const errObj = json?.error as { code?: string; message?: string } | undefined;
@@ -723,6 +729,7 @@ export const api = {
     const res = await fetch(`${API_BASE_URL}/api/support/evidence/${evidenceId}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    handleAuthExpiredStatus(res.status, true);
     if (!res.ok) throw new ApiError(res.status, `HTTP_${res.status}`, 'Could not load private evidence');
     const blob = await res.blob();
     return URL.createObjectURL(blob);

@@ -134,7 +134,11 @@ export function AppShell({
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{friendlyDisplayName(user.name)}</p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 capitalize truncate">{user.role}</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                {user.role === 'demo_admin'
+                  ? 'Read-Only Admin'
+                  : user.role.charAt(0).toUpperCase() + user.role.slice(1).replaceAll('_', ' ')}
+              </p>
             </div>
           </div>
 

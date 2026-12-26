@@ -55,6 +55,9 @@ export function useOrderTracking(
           if (frame.event === 'snapshot') {
             setSnapshot(data as unknown as TrackingSnapshot);
             pushLog('snapshot', `Authoritative snapshot (v${String(data.version ?? '?')}, ${String(data.status)})`);
+          } else if (frame.event === 'replay') {
+            const eventType = String(data.event_type ?? data.type ?? 'update');
+            pushLog('replay', `Replayed ${eventType} (v${String(data.version ?? data.order_version ?? '?')})`);
           } else if (frame.event === 'location') {
             setSnapshot((prev) => {
               if (!prev) return prev;

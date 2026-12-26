@@ -530,8 +530,8 @@ export function DeliveryMap({
         )}
       </div>
 
-      {/* Clean Plain-English Legend */}
-      <div className="absolute bottom-3 left-3 z-10 max-w-[calc(100%-56px)] rounded-lg bg-white/92 dark:bg-[#171A21]/92 backdrop-blur border border-[var(--border-color)] shadow-xs px-2 py-1 text-[10px] text-gray-600 dark:text-gray-300 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      {/* Clean Plain-English Legend (kept clear of MapLibre bottom-right attribution) */}
+      <div className="absolute bottom-8 left-3 sm:bottom-3 z-10 max-w-[calc(100%-24px)] sm:max-w-[calc(100%-210px)] rounded-lg bg-white/92 dark:bg-[#171A21]/92 backdrop-blur border border-[var(--border-color)] shadow-xs px-2 py-1 text-[10px] text-gray-600 dark:text-gray-300 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
         {isFleetMode ? (
           <>
             <span className="inline-flex items-center gap-1">

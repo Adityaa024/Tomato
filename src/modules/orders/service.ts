@@ -77,6 +77,29 @@ export function serializeOrder(row: OrderRow): OrderResponse {
   };
 }
 
+export function formatDeliveryAddress(addr: {
+  houseFlat?: string | null;
+  formattedAddress?: string | null;
+  landmark?: string | null;
+}): string | null {
+  const formatted = addr.formattedAddress?.trim() ?? '';
+  const formattedLower = formatted.toLowerCase();
+  const parts: string[] = [];
+
+  const house = addr.houseFlat?.trim();
+  if (house && !formattedLower.includes(house.toLowerCase())) {
+    parts.push(house);
+  }
+  if (formatted) {
+    parts.push(formatted);
+  }
+  const landmark = addr.landmark?.trim();
+  if (landmark && !formattedLower.includes(landmark.toLowerCase())) {
+    parts.push(`Near ${landmark}`);
+  }
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
@@ -226,11 +249,7 @@ export async function createOrder(params: {
   const deliveryLng =
     addr?.lng ?? input.delivery?.lng ?? input.delivery_lng ?? customer.defaultLng ?? restaurant.lng;
   const deliveryAddress =
-    (addr
-      ? [addr.houseFlat, addr.formattedAddress, addr.landmark ? `Near ${addr.landmark}` : null]
-          .filter(Boolean)
-          .join(', ')
-      : null) ??
+    (addr ? formatDeliveryAddress(addr) : null) ??
     input.delivery?.address ??
     input.delivery_address ??
     null;

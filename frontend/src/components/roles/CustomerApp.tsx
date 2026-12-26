@@ -87,6 +87,14 @@ interface PersistedCart {
   items: CartEntry[];
 }
 
+function formatSavedAddress(a: Pick<CustomerAddress, 'house_flat' | 'formatted_address'>): string {
+  const house = a.house_flat?.trim();
+  const formatted = a.formatted_address?.trim() ?? '';
+  if (!house) return formatted;
+  if (!formatted) return house;
+  return formatted.toLowerCase().includes(house.toLowerCase()) ? formatted : `${house}, ${formatted}`;
+}
+
 interface CustomerAppProps {
   user: AuthUser;
   dark: boolean;
@@ -195,7 +203,7 @@ export function CustomerApp({
         setDeliveryLoc({
           lat: def.lat,
           lng: def.lng,
-          formattedAddress: [def.house_flat, def.formatted_address].filter(Boolean).join(', '),
+          formattedAddress: formatSavedAddress(def),
         });
       }
     } catch {
@@ -718,7 +726,7 @@ export function CustomerApp({
                           setDeliveryLoc({
                             lat: a.lat,
                             lng: a.lng,
-                            formattedAddress: [a.house_flat, a.formatted_address].filter(Boolean).join(', '),
+                            formattedAddress: formatSavedAddress(a),
                           });
                           setShowLocationPicker(false);
                         }}
@@ -729,7 +737,7 @@ export function CustomerApp({
                             : 'bg-[var(--bg-muted)] border-[var(--border-color)] text-gray-700 dark:text-gray-200',
                         )}
                       >
-                        {a.label}: {a.house_flat ? `${a.house_flat}, ` : ''}{a.formatted_address.slice(0, 28)}
+                        {a.label}: {formatSavedAddress(a).slice(0, 36)}
                       </button>
                     ))}
                   </div>
@@ -752,6 +760,7 @@ export function CustomerApp({
                 <input
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
+                  aria-label="Search restaurants or dishes"
                   placeholder="Search restaurants or dishes (e.g. biryani, dosa, burger)…"
                   className="w-full h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm"
                 />
@@ -1335,17 +1344,25 @@ export function CustomerApp({
                 </Button>
               ))}
             </div>
-            <AddressPicker dark={dark} value={addrPin} onChange={setAddrPin} heightClass="h-44" />
+            <AddressPicker
+              dark={dark}
+              value={addrPin}
+              onChange={setAddrPin}
+              heightClass="h-44"
+              defaultCenter={deliveryLoc}
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 value={addrHouse}
                 onChange={(e) => setAddrHouse(e.target.value)}
+                aria-label="House, flat, or floor"
                 placeholder="House / Flat / Floor"
                 className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs"
               />
               <input
                 value={addrLandmark}
                 onChange={(e) => setAddrLandmark(e.target.value)}
+                aria-label="Nearby landmark"
                 placeholder="Nearby landmark (optional)"
                 className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs"
               />
@@ -1376,13 +1393,13 @@ export function CustomerApp({
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <p className="text-gray-800 dark:text-gray-200">{[a.house_flat, a.formatted_address].filter(Boolean).join(', ')}</p>
+                  <p className="text-gray-800 dark:text-gray-200">{formatSavedAddress(a)}</p>
                   <Button
                     size="xs"
                     variant="outline"
                     onClick={() => {
                       setSelectedAddressId(a.id);
-                      setDeliveryLoc({ lat: a.lat, lng: a.lng, formattedAddress: [a.house_flat, a.formatted_address].filter(Boolean).join(', ') });
+                      setDeliveryLoc({ lat: a.lat, lng: a.lng, formattedAddress: formatSavedAddress(a) });
                       setTab('explore');
                     }}
                   >

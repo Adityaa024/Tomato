@@ -412,8 +412,9 @@ export function AuthGate({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Full name</label>
+                  <label htmlFor="signup-name" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Full name</label>
                   <input
+                    id="signup-name"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -423,8 +424,9 @@ export function AuthGate({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Email address</label>
+                  <label htmlFor="signup-email" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Email address</label>
                   <input
+                    id="signup-email"
                     type="email"
                     required
                     value={email}
@@ -435,8 +437,9 @@ export function AuthGate({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
+                  <label htmlFor="signup-password" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
                   <input
+                    id="signup-password"
                     type="password"
                     required
                     minLength={8}
@@ -450,8 +453,9 @@ export function AuthGate({
                 {role === 'restaurant' && (
                   <div className="space-y-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-muted)]/50 p-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Restaurant name</label>
+                      <label htmlFor="signup-restaurant-name" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Restaurant name</label>
                       <input
+                        id="signup-restaurant-name"
                         required
                         value={restaurantName}
                         onChange={(e) => setRestaurantName(e.target.value)}
@@ -460,8 +464,9 @@ export function AuthGate({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Cuisines (comma separated)</label>
+                      <label htmlFor="signup-cuisines" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Cuisines (comma separated)</label>
                       <input
+                        id="signup-cuisines"
                         value={restaurantCuisines}
                         onChange={(e) => setRestaurantCuisines(e.target.value)}
                         placeholder="North Indian, Biryani, Tandoor"

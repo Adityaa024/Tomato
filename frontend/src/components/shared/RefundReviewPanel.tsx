@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Eye, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,6 +34,7 @@ export function RefundReviewPanel() {
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<{ refundId: string; url: string } | null>(null);
+  const previewBlobUrlRef = useRef<string | null>(null);
 
   const loadQueue = useCallback(async () => {
     try {
@@ -49,14 +50,21 @@ export function RefundReviewPanel() {
   useEffect(() => {
     void loadQueue();
     return () => {
-      if (previewBlob) URL.revokeObjectURL(previewBlob.url);
+      if (previewBlobUrlRef.current) {
+        URL.revokeObjectURL(previewBlobUrlRef.current);
+        previewBlobUrlRef.current = null;
+      }
     };
   }, [loadQueue]);
 
   async function viewEvidence(refundId: string, evidenceId: string) {
     try {
-      if (previewBlob) URL.revokeObjectURL(previewBlob.url);
+      if (previewBlobUrlRef.current) {
+        URL.revokeObjectURL(previewBlobUrlRef.current);
+        previewBlobUrlRef.current = null;
+      }
       const url = await api.fetchPrivateEvidenceBlobUrl(evidenceId);
+      previewBlobUrlRef.current = url;
       setPreviewBlob({ refundId, url });
     } catch (err) {
       setNotice(err instanceof ApiError ? err.message : 'Could not load private evidence image.');

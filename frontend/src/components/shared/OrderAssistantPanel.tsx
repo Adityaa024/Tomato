@@ -352,6 +352,7 @@ export function OrderAssistantPanel({
             <select
               value={complaintCat}
               onChange={(e) => setComplaintCat(e.target.value)}
+              aria-label="Complaint category"
               className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 text-xs"
             >
               {COMPLAINT_OPTIONS.map((c) => (
@@ -361,11 +362,12 @@ export function OrderAssistantPanel({
             <input
               value={affectedItem}
               onChange={(e) => setAffectedItem(e.target.value)}
+              aria-label="Affected item name"
               placeholder={activeOrder?.items?.length ? `Affected item (e.g. ${activeOrder.items[0]!.name})` : 'Affected item name (optional)'}
               className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-2.5 text-xs"
             />
           </div>
-          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFilePick} className="text-xs" />
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload evidence photo" onChange={handleFilePick} className="text-xs" />
           {previewUrl && (
             <img src={previewUrl} alt="Selected preview" className="h-28 rounded-lg object-cover border border-[var(--border-color)]" />
           )}
@@ -402,6 +404,7 @@ export function OrderAssistantPanel({
           maxLength={500}
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          aria-label="Support message"
           placeholder="Type your message (English, Hindi, or Hinglish)…"
           className="flex-1 h-10 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3.5 text-sm"
         />

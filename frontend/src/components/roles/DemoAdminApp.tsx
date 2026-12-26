@@ -146,11 +146,11 @@ export function DemoAdminApp({
   ];
 
   const pageTitle: Record<DemoTab, string> = {
-    overview: 'Operations Overview (Read-Only Demo)',
-    map: 'Live Fleet Map (Sanitized)',
-    orders: 'Recent Orders (Sanitized)',
-    riders: 'Fleet Capacity (Sanitized)',
-    alerts: 'Operational Alerts (Read-Only)',
+    overview: 'Overview',
+    map: 'Live Map',
+    orders: 'Orders',
+    riders: 'Riders',
+    alerts: 'Alerts',
   };
 
   const fleetCounts = useMemo(() => {
@@ -213,8 +213,8 @@ export function DemoAdminApp({
               { label: 'Pending Offers', val: pendingOffersCount, sub: 'Awaiting accept' },
               { label: 'Delivered', val: deliveredCount, sub: 'Completed total' },
               { label: 'Active Batches', val: snapshot?.active_batches.length ?? 0, sub: '2-order routes' },
-            ].map((k) => (
-              <div key={k.label} className="surface-card p-4 space-y-1">
+            ].map((k, idx) => (
+              <div key={k.label} className={cn('surface-card p-4 space-y-1', idx === 4 && 'col-span-2 lg:col-span-1')}>
                 <p className="text-xs text-gray-500 dark:text-gray-400">{k.label}</p>
                 <p className="text-2xl font-bold font-tabular text-gray-900 dark:text-white">{k.val}</p>
                 <p className="text-[11px] text-gray-400">{k.sub}</p>
@@ -293,7 +293,9 @@ export function DemoAdminApp({
                     <div key={b.id} className="flex items-center justify-between text-xs py-1.5 border-b border-[var(--border-color)] last:border-0">
                       <div>
                         <p className="font-medium">{b.partner_ref}</p>
-                        <p className="text-[11px] text-gray-500">{b.stop_count} stops · Detour {b.detour_ratio.toFixed(2)}×</p>
+                        <p className="text-[11px] text-gray-500">
+                          {b.stop_count === 1 ? '1 stop' : `${b.stop_count} stops`} · Detour {b.detour_ratio.toFixed(2)}×
+                        </p>
                       </div>
                       <Badge variant="blue">{b.state}</Badge>
                     </div>

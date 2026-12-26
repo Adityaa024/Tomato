@@ -31,6 +31,7 @@ interface AddressPickerProps {
   compact?: boolean;
   heightClass?: string;
   showDevCoords?: boolean;
+  defaultCenter?: { lat: number; lng: number; formattedAddress?: string; city?: string } | null;
 }
 
 const DEFAULT_FALLBACK: SelectedLocation = {
@@ -151,15 +152,22 @@ export function AddressPicker({
   compact = false,
   heightClass = 'h-48',
   showDevCoords = true,
+  defaultCenter = null,
 }: AddressPickerProps) {
+  const initialCenter = value ?? (defaultCenter ? {
+    lat: defaultCenter.lat,
+    lng: defaultCenter.lng,
+    formattedAddress: defaultCenter.formattedAddress ?? DEFAULT_FALLBACK.formattedAddress,
+    city: defaultCenter.city,
+  } : DEFAULT_FALLBACK);
   const [query, setQuery] = useState(value?.formattedAddress ?? '');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [showDev, setShowDev] = useState(false);
-  const [manualLat, setManualLat] = useState(String(value?.lat ?? DEFAULT_FALLBACK.lat));
-  const [manualLng, setManualLng] = useState(String(value?.lng ?? DEFAULT_FALLBACK.lng));
+  const [manualLat, setManualLat] = useState(String(initialCenter.lat));
+  const [manualLng, setManualLng] = useState(String(initialCenter.lng));
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -167,7 +175,7 @@ export function AddressPicker({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const activeCoords = value ?? DEFAULT_FALLBACK;
+  const activeCoords = initialCenter;
 
   // Keep query text synced when parent selects a saved address
   useEffect(() => {
@@ -333,7 +341,7 @@ export function AddressPicker({
 
       <div className={cn('relative w-full rounded-xl overflow-hidden border border-[var(--border-color)] bg-[var(--bg-muted)]', heightClass)}>
         <div ref={mapContainerRef} className="w-full h-full" />
-        <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-white/90 dark:bg-[#171A21]/90 px-2 py-1 text-[10px] font-medium text-gray-700 dark:text-gray-200 border border-[var(--border-color)]">
+        <div className="pointer-events-none absolute top-2 left-2 rounded-md bg-white/92 dark:bg-[#171A21]/92 px-2 py-1 text-[10px] font-medium text-gray-700 dark:text-gray-200 border border-[var(--border-color)] shadow-xs">
           Tap map or drag pin to adjust exact doorstep
         </div>
       </div>

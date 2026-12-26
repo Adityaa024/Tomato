@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
-  Bell,
-  BellOff,
   Bike,
   CheckCircle2,
   Clock,
@@ -23,6 +21,8 @@ import {
   Search,
   TrendingUp,
   UserCircle2,
+  Volume2,
+  VolumeX,
   XCircle,
 } from 'lucide-react';
 import {
@@ -75,7 +75,12 @@ const DEMO_CITIES = [
 function playOfferAlert(soundEnabled: boolean) {
   if (!soundEnabled) return;
   try {
-    if ('vibrate' in navigator) navigator.vibrate([120, 60, 120]);
+    if (
+      'vibrate' in navigator &&
+      (!('userActivation' in navigator) || navigator.userActivation.hasBeenActive)
+    ) {
+      navigator.vibrate([120, 60, 120]);
+    }
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (AudioCtx) {
       const ctx = new AudioCtx();
@@ -580,13 +585,13 @@ export function RiderApp({
 
   const pageTitle =
     tab === 'online'
-      ? 'Availability & GPS'
+      ? 'Availability'
       : tab === 'offers'
-        ? 'Incoming Requests'
+        ? 'Requests'
         : tab === 'deliveries'
           ? 'Active Deliveries'
           : tab === 'history'
-            ? 'Performance & History'
+            ? 'Activity'
             : 'Profile';
 
   const statusBadge = (() => {
@@ -627,7 +632,7 @@ export function RiderApp({
             aria-label={soundAlerts ? 'Mute offer alerts' : 'Enable offer alerts'}
             title={soundAlerts ? 'Offer sound/vibration ON' : 'Offer sound/vibration OFF'}
           >
-            {soundAlerts ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5 text-gray-400" />}
+            {soundAlerts ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 text-gray-400" />}
           </button>
           <Button size="xs" variant="outline" onClick={() => void loadAll()} aria-label="Refresh">
             <RefreshCw className="h-3.5 w-3.5" />

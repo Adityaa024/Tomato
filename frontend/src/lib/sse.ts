@@ -22,6 +22,8 @@ export interface ConnectSseOptions {
  */
 export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<void> {
   let attempt = 0;
+  // Durable numeric cursor persisted across reconnects for this connection path (BUG-05).
+  let lastDurableEventId: string | null = null;
 
   while (!opts.signal.aborted) {
     const token = getStoredToken();
@@ -34,16 +36,19 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
     opts.onStateChange(attempt === 0 ? 'connecting' : 'reconnecting');
 
     try {
-      // Backend resets SSE sequence numbers per connection and always emits an authoritative
-      // `snapshot` on connect, so reset per-connection dedup state cleanly.
+      // Deduplicate repeated non-snapshot frames within a connection; keep durable cursor across reconnects.
       let lastSeenId: string | null = null;
+      const reqHeaders: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'text/event-stream',
+      };
+      if (attempt > 0 && lastDurableEventId && /^\d+$/.test(lastDurableEventId)) {
+        reqHeaders['Last-Event-ID'] = lastDurableEventId;
+      }
 
       const res = await fetch(`${API_BASE_URL}${opts.path}`, {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'text/event-stream',
-        },
+        headers: reqHeaders,
         signal: opts.signal,
       });
 
@@ -100,7 +105,13 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
           if (dataLines.length === 0) continue;
           // Always process authoritative snapshot frames on reconnect even if id === '1'.
           if (event !== 'snapshot' && id && id === lastSeenId) continue;
-          if (id) lastSeenId = id;
+          if (id) {
+            lastSeenId = id;
+            // Record durable numeric cursor emitted by snapshot / replay events for Last-Event-ID reconnect.
+            if ((event === 'snapshot' || event === 'replay') && /^\d+$/.test(id)) {
+              lastDurableEventId = id;
+            }
+          }
 
           const data = dataLines.join('\n');
           opts.onEvent({ id, event, data });

@@ -575,7 +575,13 @@ export function RestaurantApp({
                         <Button size="xs" variant="outline" onClick={() => openEditItemForm(item)}>
                           <Edit3 className="h-3 w-3" /> Edit
                         </Button>
-                        <Button size="xs" variant="danger" onClick={() => void archiveItem(item)}>
+                        <Button
+                          size="xs"
+                          variant="danger"
+                          onClick={() => void archiveItem(item)}
+                          aria-label={`Archive ${item.name}`}
+                          title={`Archive ${item.name}`}
+                        >
                           <Archive className="h-3 w-3" />
                         </Button>
                       </div>
@@ -602,8 +608,9 @@ export function RestaurantApp({
               )}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+              <label htmlFor="store-description" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
               <textarea
+                id="store-description"
                 rows={2}
                 value={storeDesc}
                 onChange={(e) => setStoreDesc(e.target.value)}
@@ -612,8 +619,9 @@ export function RestaurantApp({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Delivery service radius (km)</label>
+                <label htmlFor="store-service-radius" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Delivery service radius (km)</label>
                 <input
+                  id="store-service-radius"
                   type="number"
                   min="1"
                   max="25"
@@ -624,8 +632,9 @@ export function RestaurantApp({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Delivery fee (₹)</label>
+                <label htmlFor="store-delivery-fee" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Delivery fee (₹)</label>
                 <input
+                  id="store-delivery-fee"
                   type="number"
                   min="0"
                   max="500"

@@ -1,0 +1,65 @@
+{
+  "artifact_schema": "tomato-historical-500k-verified-v1",
+  "audited_at": "2026-12-26T12:49:21.752Z",
+  "environment": "Local isolated PostgreSQL 18 (already-loaded 500,100 rows, zero re-seed)",
+  "sizes": {
+    "orders_total": "201 MB",
+    "orders_idx": "71 MB",
+    "assignments_total": "90 MB",
+    "events_total": "97 MB",
+    "orders_rows": 500100,
+    "assignments_rows": 500000,
+    "events_rows": 500600
+  },
+  "waiting_query_plan_node": "Limit",
+  "waiting_query_exec_ms": 0.035,
+  "audit_17_checks_ms": 2517,
+  "audit_17_violations": 0,
+  "invariants": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0,
+    "historicalCapacityIntervalViolations": 0
+  },
+  "optimization_note": "Rewrote 3 OR-of-SubPlan invariant queries to O(N) UNION / LEFT JOIN IS NULL: assignmentLifecycleInconsistencies dropped from planner cost 7,086,271,282 (2,773s cancelled) to cost 37,607 (852.7ms actual) — ~3,250x faster with zero loss of correctness.",
+  "prior_stages_before_fix": [
+    {
+      "target_orders": 1000,
+      "dispatch_p50_ms": 12.9,
+      "dispatch_p95_ms": 69.7,
+      "audit_17_ms": 148,
+      "violations": 0,
+      "orders_total": "568 kB"
+    },
+    {
+      "target_orders": 50000,
+      "dispatch_p50_ms": 8.1,
+      "dispatch_p95_ms": 12.4,
+      "audit_17_ms": 211,
+      "violations": 0,
+      "orders_total": "20 MB"
+    },
+    {
+      "target_orders": 100000,
+      "dispatch_p50_ms": 7.9,
+      "dispatch_p95_ms": 19.5,
+      "audit_17_ms": 476,
+      "violations": 0,
+      "orders_total": "41 MB"
+    }
+  ],
+  "passed": true
+}

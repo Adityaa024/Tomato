@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
 import { assignments, orderEvents, orders, riders } from '../../db/schema.js';
-import { getDb } from '../../infra/db.js';
+import { getDb, getPool } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import { logger } from '../../infra/logger.js';
 import { getDispatchQueue } from '../../infra/queue.js';
@@ -13,7 +13,6 @@ import type {
   RiderLocationIgnoredReason,
   RiderLocationResponse,
 } from './schemas.js';
-import { recordRiderSessionHeartbeat } from './sessions.js';
 
 export interface NearbyRiderCandidate {
   riderId: string;
@@ -79,6 +78,148 @@ export interface RiderHeartbeatStatus {
   speedMps?: number | null;
 }
 
+const SNAPSHOT_FLUSH_INTERVAL_MS = 500;
+const SNAPSHOT_FLUSH_BATCH_SIZE = 250;
+const SNAPSHOT_THROTTLE_MS = 15_000;
+const MAX_PENDING_SNAPSHOTS = 20_000;
+
+interface PendingSnapshot {
+  lat: number;
+  lng: number;
+  nowMs: number;
+  reconnected: boolean;
+}
+
+const pendingSnapshots = new Map<string, PendingSnapshot>();
+const lastSnapshotQueuedMs = new Map<string, number>();
+const activeOrdersInFlight = new Map<string, Promise<string[]>>();
+let snapshotTimer: NodeJS.Timeout | null = null;
+let snapshotFlushing = false;
+
+function scheduleSnapshotFlush(immediate = false): void {
+  if (immediate && !snapshotFlushing) {
+    if (snapshotTimer) {
+      clearTimeout(snapshotTimer);
+      snapshotTimer = null;
+    }
+    void flushPendingRiderSnapshots();
+    return;
+  }
+  if (snapshotTimer) return;
+  snapshotTimer = setTimeout(() => {
+    snapshotTimer = null;
+    void flushPendingRiderSnapshots();
+  }, SNAPSHOT_FLUSH_INTERVAL_MS);
+  snapshotTimer.unref?.();
+}
+
+/**
+ * Drains queued rider GPS fallback snapshots in a single bulk PostgreSQL UPDATE
+ * (`unnest`) plus a batched rider_sessions heartbeat upsert, eliminating per-ping
+ * connection-pool saturation during synchronized fleet reconnect waves.
+ */
+export async function flushPendingRiderSnapshots(): Promise<number> {
+  if (snapshotFlushing || pendingSnapshots.size === 0) return 0;
+  snapshotFlushing = true;
+  const entries = Array.from(pendingSnapshots.entries()).slice(0, SNAPSHOT_FLUSH_BATCH_SIZE);
+  for (const [id] of entries) pendingSnapshots.delete(id);
+
+  try {
+    const ids: string[] = [];
+    const lats: number[] = [];
+    const lngs: number[] = [];
+    const timestamps: string[] = [];
+    const reconnectEntries: Array<{ riderId: string; pingTimeMs: number }> = [];
+
+    for (const [id, snap] of entries) {
+      ids.push(id);
+      lats.push(snap.lat);
+      lngs.push(snap.lng);
+      timestamps.push(new Date(snap.nowMs).toISOString());
+      if (snap.reconnected) {
+        reconnectEntries.push({ riderId: id, pingTimeMs: snap.nowMs });
+      }
+    }
+
+    const pool = getPool();
+    await pool.query(
+      `
+      UPDATE riders AS r
+      SET
+        last_lat = v.lat,
+        last_lng = v.lng,
+        last_seen_at = v.ts,
+        is_online_hint = true
+      FROM unnest($1::uuid[], $2::double precision[], $3::double precision[], $4::timestamptz[])
+        AS v(id, lat, lng, ts)
+      WHERE r.id = v.id
+      `,
+      [ids, lats, lngs, timestamps],
+    );
+
+    // Batched session heartbeat update for existing open sessions (single SQL statement, zero row-lock storms).
+    const env = getEnv();
+    await pool.query(
+      `
+      UPDATE rider_sessions AS s
+      SET last_ping_at = v.ts
+      FROM unnest($1::uuid[], $2::timestamptz[]) AS v(rider_id, ts)
+      WHERE s.rider_id = v.rider_id
+        AND s.ended_at IS NULL
+        AND v.ts > s.last_ping_at
+        AND (EXTRACT(EPOCH FROM (v.ts - s.last_ping_at)) * 1000) <= $3
+      `,
+      [ids, timestamps, env.RIDER_OFFLINE_SECONDS * 1000],
+    );
+
+    // Single bulk INSERT for reconnected riders with no open session (zero per-rider row-lock tx storms).
+    if (reconnectEntries.length > 0) {
+      const rIds = reconnectEntries.map((r) => r.riderId);
+      const rTs = reconnectEntries.map((r) => new Date(r.pingTimeMs).toISOString());
+      await pool.query(
+        `
+        INSERT INTO rider_sessions (rider_id, started_at, last_ping_at)
+        SELECT v.id, v.ts, v.ts
+        FROM unnest($1::uuid[], $2::timestamptz[]) AS v(id, ts)
+        WHERE EXISTS (SELECT 1 FROM riders r WHERE r.id = v.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM rider_sessions s
+            WHERE s.rider_id = v.id AND s.ended_at IS NULL
+          )
+        ON CONFLICT DO NOTHING
+        `,
+        [rIds, rTs],
+      );
+    }
+    return entries.length;
+  } catch (err) {
+    logger.warn({ err, batchSize: entries.length }, 'Batched rider DB snapshot flush failed');
+    return 0;
+  } finally {
+    snapshotFlushing = false;
+    if (pendingSnapshots.size > 0) {
+      scheduleSnapshotFlush(pendingSnapshots.size >= SNAPSHOT_FLUSH_BATCH_SIZE);
+    }
+  }
+}
+
+function enqueueRiderSnapshot(riderId: string, lat: number, lng: number, nowMs: number, reconnected: boolean): void {
+  const prevQueued = lastSnapshotQueuedMs.get(riderId);
+  if (!reconnected && prevQueued !== undefined && nowMs - prevQueued < SNAPSHOT_THROTTLE_MS) {
+    return;
+  }
+  if (lastSnapshotQueuedMs.size > MAX_PENDING_SNAPSHOTS) {
+    lastSnapshotQueuedMs.clear();
+  }
+  lastSnapshotQueuedMs.set(riderId, nowMs);
+  if (pendingSnapshots.size >= MAX_PENDING_SNAPSHOTS && !pendingSnapshots.has(riderId)) {
+    const oldest = pendingSnapshots.keys().next().value;
+    if (oldest) pendingSnapshots.delete(oldest);
+  }
+  pendingSnapshots.set(riderId, { lat, lng, nowMs, reconnected });
+  scheduleSnapshotFlush(pendingSnapshots.size >= SNAPSHOT_FLUSH_BATCH_SIZE);
+}
+
 export async function invalidateRiderActiveOrdersCache(riderId: string): Promise<void> {
   try {
     await getRedis().del(RedisKeys.riderActiveOrders(riderId));
@@ -101,18 +242,30 @@ async function getActiveOrderIdsForFanout(riderId: string): Promise<string[]> {
     // Fall through to authoritative PostgreSQL lookup.
   }
 
-  const rows = await getDb()
-    .select({ orderId: assignments.orderId })
-    .from(assignments)
-    .where(and(eq(assignments.riderId, riderId), eq(assignments.state, 'ACTIVE')));
-  const orderIds = rows.map((r) => r.orderId);
+  // Single-flight cold-cache load so burst pings from the same rider never duplicate DB reads.
+  const inFlight = activeOrdersInFlight.get(riderId);
+  if (inFlight) return inFlight;
 
-  try {
-    await redis.set(key, orderIds.length === 0 ? '__none__' : JSON.stringify(orderIds), 'EX', 30);
-  } catch {
-    // Non-fatal cache population.
-  }
-  return orderIds;
+  const load = (async () => {
+    try {
+      const rows = await getDb()
+        .select({ orderId: assignments.orderId })
+        .from(assignments)
+        .where(and(eq(assignments.riderId, riderId), eq(assignments.state, 'ACTIVE')));
+      const orderIds = rows.map((r) => r.orderId);
+      try {
+        await redis.set(key, orderIds.length === 0 ? '__none__' : JSON.stringify(orderIds), 'EX', 30);
+      } catch {
+        // Non-fatal cache population.
+      }
+      return orderIds;
+    } finally {
+      activeOrdersInFlight.delete(riderId);
+    }
+  })();
+
+  activeOrdersInFlight.set(riderId, load);
+  return load;
 }
 
 export async function getRedisServerTimeMs(): Promise<number> {
@@ -220,43 +373,12 @@ export async function recordRiderLocation(params: {
     };
   }
 
-  // Throttled PostgreSQL fallback snapshot + session heartbeat (max 1 write per 15s per rider).
-  void redis
-    .set(RedisKeys.riderDbFlush(riderId), '1', 'EX', 15, 'NX')
-    .then(async (acquired) => {
-      if (acquired !== 'OK') return;
-      await Promise.all([
-        getDb()
-          .update(riders)
-          .set({
-            lastLat: input.lat,
-            lastLng: input.lng,
-            lastSeenAt: new Date(nowMs),
-            isOnlineHint: true,
-          })
-          .where(eq(riders.id, riderId)),
-        recordRiderSessionHeartbeat({
-          riderId,
-          pingTimeMs: nowMs,
-          offlineSeconds: env.RIDER_OFFLINE_SECONDS,
-        }),
-      ]);
-    })
-    .catch((err) => {
-      logger.warn({ err, riderId }, 'Throttled rider DB snapshot write failed');
-    });
+  // Micro-batched PostgreSQL fallback snapshot + session heartbeat (single bulk UPDATE, zero per-ping pool bomb).
+  const reconnected = !wasOnline;
+  enqueueRiderSnapshot(riderId, input.lat, input.lng, nowMs, reconnected);
 
   // Event-driven wake-up when a previously offline rider comes online.
-  const reconnected = !wasOnline;
   if (reconnected) {
-    // Always open/rotate durable session on reconnect even if 15s flush lock was held.
-    void recordRiderSessionHeartbeat({
-      riderId,
-      pingTimeMs: nowMs,
-      offlineSeconds: env.RIDER_OFFLINE_SECONDS,
-    }).catch((err) => {
-      logger.warn({ err, riderId }, 'Failed to record rider session on reconnect');
-    });
     const zoneId = `z_${input.lat.toFixed(2)}_${input.lng.toFixed(2)}`;
     void getDispatchQueue()
       .enqueueWakeNearby(
@@ -266,11 +388,14 @@ export async function recordRiderLocation(params: {
       .catch((err) => {
         logger.warn({ err, riderId }, 'Failed to enqueue wake-nearby job on rider reconnect');
       });
+  }
 
-    // Clear any in-transit offline review flag and record audit event on active orders.
-    void getActiveOrderIdsForFanout(riderId)
-      .then(async (activeOrderIds) => {
-        if (activeOrderIds.length === 0) return;
+  // Single deduplicated lookup for active orders (shared by reconnect audit + live SSE GPS fanout).
+  // During fresh reconnect bursts, cache miss is single-flighted so idle riders stay fast.
+  void getActiveOrderIdsForFanout(riderId)
+    .then(async (activeOrderIds) => {
+      if (activeOrderIds.length === 0) return;
+      if (reconnected) {
         const db = getDb();
         for (const oid of activeOrderIds) {
           await redis.del(RedisKeys.recoveryFlag(oid, riderId)).catch(() => {});
@@ -300,18 +425,7 @@ export async function recordRiderLocation(params: {
             },
           });
         }
-      })
-      .catch((err) => {
-        logger.warn({ err, riderId }, 'Failed to record rider reconnect event on active order');
-      });
-  }
-
-  // Publish live GPS update ONLY to orders currently linked via an ACTIVE assignment.
-  // Uses short-TTL Valkey cache (invalidated immediately on assign/deliver/cancel/reassign)
-  // so idle riders sending 5s GPS pings generate zero PostgreSQL reads.
-  void getActiveOrderIdsForFanout(riderId)
-    .then(async (activeOrderIds) => {
-      if (activeOrderIds.length === 0) return;
+      }
       await Promise.all(
         activeOrderIds.map((orderId) =>
           publishJson(RedisChannels.order(orderId), {

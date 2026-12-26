@@ -1,0 +1,27 @@
+{
+  "artifact_schema": "tomato-bonus-security-v1",
+  "audited_at": "2026-12-26T12:00:53.587Z",
+  "environment": "Local isolated 2× Fastify API OS processes + Redis 8 + PG 18",
+  "b2_surge_and_aging": {
+    "low_multiplier": 1,
+    "high_multiplier": 2,
+    "priority_base": 10,
+    "priority_high_surge": 14,
+    "priority_aged_90s": 14,
+    "priority_capped_max": 15,
+    "passed": true
+  },
+  "b3_distributed_rate_limit": {
+    "cross_instance_429_triggered": true,
+    "retry_after_header_present": true,
+    "second_actor_not_throttled_and_idor_blocked_403": true,
+    "passed": true
+  },
+  "m1_role_matrix_and_idor": {
+    "unauth_order_read_401": true,
+    "cross_customer_read_403": true,
+    "rider_admin_overview_403": true,
+    "passed": true
+  },
+  "passed": true
+}

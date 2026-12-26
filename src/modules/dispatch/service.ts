@@ -1742,12 +1742,15 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
         ) < 2
     `),
     pool.query(`
-      SELECT COUNT(*)::int AS cnt FROM orders o
-      WHERE o.status IN ('DELIVERED', 'CANCELLED')
-        AND (
-          EXISTS (SELECT 1 FROM dispatch_offers f WHERE f.order_id = o.id AND f.state = 'PENDING')
-          OR EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
-        )
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT o.id FROM orders o
+        INNER JOIN dispatch_offers f ON f.order_id = o.id AND f.state = 'PENDING'
+        WHERE o.status IN ('DELIVERED', 'CANCELLED')
+        UNION
+        SELECT o.id FROM orders o
+        INNER JOIN assignments a ON a.order_id = o.id AND a.state = 'ACTIVE'
+        WHERE o.status IN ('DELIVERED', 'CANCELLED')
+      ) s
     `),
     pool.query(`
       SELECT COUNT(*)::int AS cnt FROM dispatch_offers
@@ -1756,14 +1759,15 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
         AND responded_at >= expires_at
     `),
     pool.query(`
-      SELECT COUNT(*)::int AS cnt FROM orders o
-      WHERE (
-        o.status IN ('PICKED_UP', 'DELIVERED')
-        AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state IN ('ACTIVE', 'COMPLETED'))
-      ) OR (
-        o.status IN ('PLACED', 'ACCEPTED')
-        AND EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
-      )
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT o.id FROM orders o
+        LEFT JOIN assignments a ON a.order_id = o.id AND a.state IN ('ACTIVE', 'COMPLETED')
+        WHERE o.status IN ('PICKED_UP', 'DELIVERED') AND a.id IS NULL
+        UNION
+        SELECT o.id FROM orders o
+        INNER JOIN assignments a ON a.order_id = o.id AND a.state = 'ACTIVE'
+        WHERE o.status IN ('PLACED', 'ACCEPTED')
+      ) s
     `),
     pool.query(`
       SELECT COUNT(*)::int AS cnt FROM orders
@@ -1810,14 +1814,15 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
         )
     `),
     pool.query(`
-      SELECT COUNT(*)::int AS cnt FROM orders o
-      WHERE (
-        o.dispatch_status = 'OFFERED'
-        AND NOT EXISTS (SELECT 1 FROM dispatch_offers f WHERE f.order_id = o.id AND f.state = 'PENDING')
-      ) OR (
-        o.dispatch_status = 'ASSIGNED'
-        AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
-      )
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT o.id FROM orders o
+        LEFT JOIN dispatch_offers f ON f.order_id = o.id AND f.state = 'PENDING'
+        WHERE o.dispatch_status = 'OFFERED' AND f.id IS NULL
+        UNION
+        SELECT o.id FROM orders o
+        LEFT JOIN assignments a ON a.order_id = o.id AND a.state = 'ACTIVE'
+        WHERE o.dispatch_status = 'ASSIGNED' AND a.id IS NULL
+      ) s
     `),
     pool.query(`
       SELECT COUNT(*)::int AS cnt FROM (

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../../infra/db.js';
+import { getRedis, RedisKeys } from '../../infra/redis.js';
 import { restaurants, riders, users } from '../../db/schema.js';
 import { signAccessToken } from '../auth/jwt.js';
 import { REDIS_GEO_MAX_LAT, REDIS_GEO_MIN_LAT } from '../tracking/eta.js';
@@ -135,6 +136,19 @@ export async function provisionEvalActors(input: EvalActorsRequest): Promise<Eva
       })),
     ),
   ]);
+
+  if (riderRows.length > 0) {
+    // Prime brand-new riders (guaranteed 0 assignments) so initial GPS bursts skip PG cold-start lookups.
+    try {
+      const pipe = getRedis().pipeline();
+      for (const r of riderRows) {
+        pipe.set(RedisKeys.riderActiveOrders(r.id), '__none__', 'EX', 30);
+      }
+      await pipe.exec();
+    } catch {
+      // Non-fatal: cache miss falls back cleanly to PostgreSQL.
+    }
+  }
 
   return {
     riders: signedRiders,

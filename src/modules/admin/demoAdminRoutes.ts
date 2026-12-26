@@ -116,14 +116,10 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
           created_at: b.createdAt.toISOString(),
         })),
         restaurants: restRows
-          .filter(
-            (r) =>
-              !r.name.startsWith('Eval ') &&
-              !r.name.startsWith('Demo Kitchen '),
-          )
+          .filter((r) => !r.name.startsWith('Demo Kitchen '))
           .map((r) => ({
             id: r.id,
-            name: r.name,
+            name: r.name.startsWith('Eval ') ? `Tomato Kitchen #${shortRef(r.id)}` : r.name,
             lat: r.lat,
             lng: r.lng,
             zone_id: r.zoneId,

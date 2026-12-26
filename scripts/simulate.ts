@@ -299,7 +299,10 @@ async function main() {
         return res;
       } catch (err) {
         const cause = extractCause(err);
-        if (attempt <= maxRetries) {
+        // Safe to retry TCP connect timeouts even when maxRetries=0 because the HTTP request never reached the server.
+        const isConnectTimeout = cause.code === 'UND_ERR_CONNECT_TIMEOUT';
+        const effectiveMaxRetries = isConnectTimeout ? Math.max(maxRetries, 2) : maxRetries;
+        if (attempt <= effectiveMaxRetries) {
           totalRetries += 1;
           const backoffMs = Math.round(150 * 2 ** (attempt - 1) + rng() * 120);
           await sleep(backoffMs);

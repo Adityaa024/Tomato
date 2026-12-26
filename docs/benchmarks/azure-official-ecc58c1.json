@@ -1,0 +1,132 @@
+{
+  "artifact_schema": "tomato-benchmark-v1",
+  "tested_commit_sha": "ecc58c1",
+  "run_id": "run_1798278789195_21d0c78f",
+  "environment": "Azure Central India Standard_D2s_v5 (2 vCPU, 8 GiB RAM, Caddy 2 + API + Worker + PostgreSQL 17 + Valkey 8)",
+  "methodology": "Real public HTTPS API traffic; no DB shortcuts; ~5s per-rider GPS cadence; 8s simulated trip; 10 concurrent SSE streams",
+  "reproduction_command": "pnpm simulate -- --base-url=https://tomato-live.centralindia.cloudapp.azure.com --scenario=eval --riders=100 --orders=300 --submit-window-sec=120 --ping-interval-sec=5 --seed=20261226",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 20261226,
+    "target": "https://tomato-live.centralindia.cloudapp.azure.com"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.61,
+    "totalSimulationElapsedSec": 129.74,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 20.29,
+    "totalLocationPings": 2633
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 299,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 1,
+    "httpErrors": 2,
+    "expectedBusinessConflicts": 1,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 1,
+    "unclassifiedErrors": 0,
+    "totalRetries": 9,
+    "retriesSucceeded": 9,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 117
+  },
+  "latency_ms": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 100,
+      "p95": 177,
+      "p99": 453,
+      "max": 689
+    },
+    "locationPing": {
+      "count": 2633,
+      "p50": 85,
+      "p95": 178,
+      "p99": 460,
+      "max": 1543
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 87,
+      "p95": 156,
+      "p99": 217,
+      "max": 472
+    },
+    "readyHttp": {
+      "count": 299,
+      "p50": 94,
+      "p95": 137,
+      "p99": 454,
+      "max": 554
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 299,
+      "p50": 740,
+      "p95": 1257,
+      "p99": 1470,
+      "max": 1587
+    },
+    "offerAccept": {
+      "count": 300,
+      "p50": 99,
+      "p95": 150,
+      "p99": 261,
+      "max": 447
+    },
+    "readyToAssignment": {
+      "count": 299,
+      "p50": 849,
+      "p95": 1361,
+      "p99": 1705,
+      "max": 1744
+    },
+    "fullDeliveryFromReady": {
+      "count": 299,
+      "p50": 9526,
+      "p95": 10088,
+      "p99": 10412,
+      "max": 10547
+    }
+  },
+  "db_run_scoped_stats": {
+    "total": 300,
+    "delivered": 299,
+    "batched": 226,
+    "db_r2o_p50_ms": 31.0,
+    "db_r2o_p95_ms": 58.1,
+    "db_r2o_p99_ms": 91.1
+  },
+  "invariants_11_checks": {
+    "passed": true,
+    "total_violations": 0
+  },
+  "errors": [
+    {
+      "status_code": 409,
+      "error_code": "BATCH_INCOMPATIBLE",
+      "cause_code": null,
+      "classification": "EXPECTED_CONFLICT"
+    },
+    {
+      "status_code": null,
+      "error_code": null,
+      "cause_code": "UND_ERR_CONNECT_TIMEOUT",
+      "classification": "NETWORK_ERROR"
+    }
+  ],
+  "limitations": [
+    "One order (5231b737-5197-48f4-b2f9-443bb470cf1a) hit a single client-side UND_ERR_CONNECT_TIMEOUT (10s TCP connect timeout) on POST /status ACCEPTED before retrying connect errors was enabled in scripts/simulate.ts; zero HTTP 5xx or 415 errors occurred.",
+    "Under 100 riders (200 slots) paced over 120s, supply exceeded demand so surge_multiplier stayed 1.00 during this run.",
+    "deliverySimSec=8 compresses real-world city travel time."
+  ]
+}

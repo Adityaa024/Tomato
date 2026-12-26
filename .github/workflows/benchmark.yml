@@ -1,0 +1,133 @@
+name: Benchmark (100r / 300o / 120s)
+
+on:
+  workflow_dispatch:
+    inputs:
+      riders:
+        description: 'Number of moving riders'
+        required: false
+        default: '100'
+      orders:
+        description: 'Number of orders to submit'
+        required: false
+        default: '300'
+      submit_window_sec:
+        description: 'Order submission window in seconds'
+        required: false
+        default: '120'
+
+jobs:
+  official-workload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tomato
+          POSTGRES_PASSWORD: tomato_bench_password
+          POSTGRES_DB: tomato_live_bench
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tomato -d tomato_live_bench"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://tomato:tomato_bench_password@127.0.0.1:5432/tomato_live_bench
+      DATABASE_DIRECT_URL: postgres://tomato:tomato_bench_password@127.0.0.1:5432/tomato_live_bench
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: ci-bench-only-ephemeral-signing-key-32chars-ok
+      ENABLE_EVAL_HOOKS: 'true'
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      ENABLE_SURGE: 'true'
+      ENABLE_BATCHING: 'true'
+      ENABLE_RATE_LIMIT: 'true'
+      LLM_PROVIDER: none
+      RUN_WORKER_IN_API: 'false'
+      CHECK_WORKER_HEALTH: 'true'
+      PORT: '3000'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies & build backend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Start API and dedicated dispatch worker
+        run: |
+          node dist/src/server.js > api.log 2>&1 &
+          echo $! > api.pid
+          node dist/src/worker.js > worker.log 2>&1 &
+          echo $! > worker.pid
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/ready | grep -q '"worker":true'; then
+              echo "API and worker ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat api.log worker.log
+          exit 1
+
+      - name: Execute official-scale workload
+        run: |
+          pnpm simulate -- \
+            --base-url=http://127.0.0.1:3000 \
+            --scenario=eval \
+            --riders=${{ github.event.inputs.riders }} \
+            --orders=${{ github.event.inputs.orders }} \
+            --submit-window-sec=${{ github.event.inputs.submit_window_sec }} \
+            --ping-interval-sec=5 \
+            --clean-db=false
+
+      - name: Run 11-check SQL dispatch invariant audit
+        run: |
+          node dist/scripts/audit-invariants.js | tee reports/ci-invariants-audit.json
+
+      - name: Stop API and worker
+        if: always()
+        run: |
+          [ -f api.pid ] && kill $(cat api.pid) || true
+          [ -f worker.pid ] && kill $(cat worker.pid) || true
+
+      - name: Upload sanitized benchmark & invariant artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tomato-benchmark-${{ github.sha }}
+          path: |
+            reports/sim-*.json
+            reports/ci-invariants-audit.json
+          retention-days: 30

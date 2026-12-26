@@ -1,0 +1,1001 @@
+{
+  "artifact_schema": "tomato-linux-multiprocess-scale-v1",
+  "label": "linux-50k-100rps",
+  "audited_at": "2026-12-26T14:28:55.809Z",
+  "environment": {
+    "mode": "separate_os_processes",
+    "base_url": "http://127.0.0.1:3001",
+    "base_urls": [
+      "http://127.0.0.1:3001",
+      "http://127.0.0.1:3002"
+    ],
+    "api_process_count": 2,
+    "ready_snapshot": {
+      "status": "ready",
+      "checks": {
+        "postgres": true,
+        "valkey": true,
+        "worker": true
+      }
+    },
+    "node_version": "v22.24.0",
+    "redis_used_memory": "1.57M"
+  },
+  "profile": "accelerated_synthetic_http_lifecycle_0ms_delivery_hold",
+  "config": {
+    "orders": 50000,
+    "target_rps": 100,
+    "riders": 200,
+    "restaurants": 50,
+    "customers": 500,
+    "rider_capacity": 4,
+    "delivery_hold_ms": 0,
+    "rider_poll_ms": 500,
+    "ping_interval_ms": 5000,
+    "with_sse": true,
+    "sse_max": 200,
+    "worker_dispatch_concurrency": "4",
+    "worker_dispatch_batch_size": "5",
+    "worker_count": "1",
+    "pg_pool_max": "40",
+    "rate_limit_enabled": "false"
+  },
+  "timing": {
+    "submit_elapsed_sec": 966.14,
+    "total_elapsed_sec": 1191.43,
+    "achieved_create_rps": 51.75,
+    "achieved_ready_rps": 51.75,
+    "achieved_delivered_rps": 41.97,
+    "max_producer_schedule_shortfall_ms": 461854,
+    "audit_17_checks_ms": 422
+  },
+  "outcomes": {
+    "orders_created": 50000,
+    "orders_ready": 50000,
+    "offers_accepted": 50000,
+    "orders_delivered_client": 50000,
+    "orders_delivered_db": 50000,
+    "status_breakdown": [
+      {
+        "status": "DELIVERED",
+        "cnt": 50000
+      }
+    ],
+    "location_pings_ok": 47107,
+    "total_fatal_http_errors": 0,
+    "errors_by_stage": {
+      "create": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "webhook": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "accept_order": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "ready": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "offer_poll": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "accept_offer": {
+        "network": 0,
+        "s409": 5,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "pickup": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "deliver": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      },
+      "location_ping": {
+        "network": 0,
+        "s409": 0,
+        "s429": 0,
+        "s4xx": 0,
+        "s5xx": 0
+      }
+    }
+  },
+  "sse": {
+    "streams_opened": 200,
+    "peak_concurrent_streams": 172,
+    "terminal_done_received": 200,
+    "total_events": 1473,
+    "cross_order_leaks": 0,
+    "stream_errors": 0,
+    "track_ticket_ms": {
+      "count": 200,
+      "p50": 328.9,
+      "p95": 4367.5,
+      "p99": 4730.8,
+      "max": 4763.4
+    },
+    "gps_to_sse_ms": {
+      "count": 18,
+      "p50": 840.8,
+      "p95": 1046.5,
+      "p99": 1046.5,
+      "max": 1046.5
+    }
+  },
+  "resources_and_queue": {
+    "generator_peak_rss_mb": 336,
+    "generator_event_loop_lag_ms": {
+      "p50": 20.37,
+      "p95": 27.74,
+      "p99": 38.9,
+      "max": 130.09
+    },
+    "peak_queue_created": 10336,
+    "peak_queue_active": 20,
+    "final_queue_states": [
+      {
+        "state": "completed",
+        "cnt": 50005
+      }
+    ],
+    "peak_pg_active": 87,
+    "peak_pg_idle_in_tx": 63,
+    "peak_pg_connections": 105,
+    "queue_timeline": [
+      {
+        "t_sec": 2.1,
+        "created_orders": 139,
+        "delivered_orders": 0,
+        "q_created": 0,
+        "q_active": 7,
+        "q_retry": 0,
+        "pg_active": 4,
+        "pg_idle_tx": 26,
+        "pg_total": 90,
+        "waits": "Client:ClientRead=27,CPU=6"
+      },
+      {
+        "t_sec": 6,
+        "created_orders": 343,
+        "delivered_orders": 19,
+        "q_created": 0,
+        "q_active": 9,
+        "q_retry": 0,
+        "pg_active": 2,
+        "pg_idle_tx": 43,
+        "pg_total": 105,
+        "waits": "Client:ClientRead=48,CPU=2"
+      },
+      {
+        "t_sec": 10,
+        "created_orders": 529,
+        "delivered_orders": 96,
+        "q_created": 24,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 4,
+        "pg_idle_tx": 56,
+        "pg_total": 104,
+        "waits": "Client:ClientRead=51,CPU=3,Lock:transactionid=3,LWLock:BufferContent=1"
+      },
+      {
+        "t_sec": 14,
+        "created_orders": 728,
+        "delivered_orders": 215,
+        "q_created": 3,
+        "q_active": 13,
+        "q_retry": 0,
+        "pg_active": 5,
+        "pg_idle_tx": 52,
+        "pg_total": 95,
+        "waits": "Client:ClientRead=49,CPU=5,Lock:transactionid=3"
+      },
+      {
+        "t_sec": 18,
+        "created_orders": 928,
+        "delivered_orders": 373,
+        "q_created": 0,
+        "q_active": 12,
+        "q_retry": 0,
+        "pg_active": 2,
+        "pg_idle_tx": 51,
+        "pg_total": 95,
+        "waits": "Client:ClientRead=48,CPU=4"
+      },
+      {
+        "t_sec": 22,
+        "created_orders": 1128,
+        "delivered_orders": 569,
+        "q_created": 0,
+        "q_active": 4,
+        "q_retry": 0,
+        "pg_active": 14,
+        "pg_idle_tx": 46,
+        "pg_total": 96,
+        "waits": "Client:ClientRead=45,LWLock:WALWrite=6,CPU=5,Lock:transactionid=4,IO:WalSync=1"
+      },
+      {
+        "t_sec": 26.1,
+        "created_orders": 1296,
+        "delivered_orders": 747,
+        "q_created": 32,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 12,
+        "pg_idle_tx": 28,
+        "pg_total": 96,
+        "waits": "Client:ClientRead=47,CPU=7"
+      },
+      {
+        "t_sec": 30,
+        "created_orders": 1476,
+        "delivered_orders": 931,
+        "q_created": 2,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 38,
+        "pg_idle_tx": 35,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=35,LWLock:WALWrite=27,CPU=7,Lock:object=4,Lock:transactionid=3"
+      },
+      {
+        "t_sec": 34.1,
+        "created_orders": 1685,
+        "delivered_orders": 1121,
+        "q_created": 7,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 13,
+        "pg_idle_tx": 39,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=54,CPU=5,LWLock:WALWrite=3,Lock:transactionid=2,IO:WalSync=1"
+      },
+      {
+        "t_sec": 38.1,
+        "created_orders": 1878,
+        "delivered_orders": 1318,
+        "q_created": 1,
+        "q_active": 16,
+        "q_retry": 0,
+        "pg_active": 6,
+        "pg_idle_tx": 49,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=47,CPU=7,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 42.1,
+        "created_orders": 2088,
+        "delivered_orders": 1515,
+        "q_created": 34,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 10,
+        "pg_idle_tx": 47,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=46,CPU=8,Lock:transactionid=3"
+      },
+      {
+        "t_sec": 46.1,
+        "created_orders": 2259,
+        "delivered_orders": 1688,
+        "q_created": 15,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 5,
+        "pg_idle_tx": 48,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=52,CPU=2,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 50.1,
+        "created_orders": 2447,
+        "delivered_orders": 1869,
+        "q_created": 5,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 26,
+        "pg_idle_tx": 37,
+        "pg_total": 100,
+        "waits": "Client:ClientRead=51,CPU=13,IO:WalSync=1,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 54.2,
+        "created_orders": 2642,
+        "delivered_orders": 2073,
+        "q_created": 13,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 13,
+        "pg_idle_tx": 54,
+        "pg_total": 100,
+        "waits": "Client:ClientRead=52,CPU=9,Lock:transactionid=6,LWLock:WALWrite=4"
+      },
+      {
+        "t_sec": 58.2,
+        "created_orders": 2853,
+        "delivered_orders": 2297,
+        "q_created": 22,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 30,
+        "pg_idle_tx": 42,
+        "pg_total": 100,
+        "waits": "LWLock:WALWrite=35,Client:ClientRead=22,CPU=11,Lock:transactionid=10,Lock:object=6"
+      },
+      {
+        "t_sec": 62.1,
+        "created_orders": 3045,
+        "delivered_orders": 2490,
+        "q_created": 50,
+        "q_active": 10,
+        "q_retry": 0,
+        "pg_active": 9,
+        "pg_idle_tx": 53,
+        "pg_total": 102,
+        "waits": "Client:ClientRead=45,LWLock:WALWrite=11,CPU=6,Lock:object=2,IO:WalSync=1"
+      },
+      {
+        "t_sec": 66.1,
+        "created_orders": 3260,
+        "delivered_orders": 2682,
+        "q_created": 82,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 15,
+        "pg_idle_tx": 52,
+        "pg_total": 101,
+        "waits": "Client:ClientRead=42,CPU=12,Lock:transactionid=3,IO:WalSync=1,LWLock:BufferContent=1"
+      },
+      {
+        "t_sec": 70.1,
+        "created_orders": 3464,
+        "delivered_orders": 2863,
+        "q_created": 97,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 12,
+        "pg_idle_tx": 55,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=54,CPU=5,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 74.1,
+        "created_orders": 3649,
+        "delivered_orders": 3019,
+        "q_created": 65,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 10,
+        "pg_idle_tx": 49,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=56,CPU=8,Lock:transactionid=4,IO:WalSync=1,Lock:tuple=1"
+      },
+      {
+        "t_sec": 78.1,
+        "created_orders": 3839,
+        "delivered_orders": 3208,
+        "q_created": 81,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 8,
+        "pg_idle_tx": 50,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=50,CPU=6,Lock:transactionid=3,LWLock:WALWrite=1"
+      },
+      {
+        "t_sec": 82,
+        "created_orders": 4017,
+        "delivered_orders": 3385,
+        "q_created": 41,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 87,
+        "pg_idle_tx": 0,
+        "pg_total": 98,
+        "waits": "LWLock:WALWrite=65,Lock:transactionid=11,Lock:object=8,CPU=1,IO:WalSync=1"
+      },
+      {
+        "t_sec": 86.3,
+        "created_orders": 4213,
+        "delivered_orders": 3590,
+        "q_created": 61,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 31,
+        "pg_idle_tx": 41,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=42,CPU=19,Lock:object=5,LWLock:WALWrite=2,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 90.1,
+        "created_orders": 4392,
+        "delivered_orders": 3783,
+        "q_created": 76,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 23,
+        "pg_idle_tx": 53,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=56,CPU=7,LWLock:WALWrite=5,LWLock:WALInsert=1,IO:WalSync=1"
+      },
+      {
+        "t_sec": 94.1,
+        "created_orders": 4590,
+        "delivered_orders": 3975,
+        "q_created": 90,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 13,
+        "pg_idle_tx": 41,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=54,CPU=5,LWLock:WALWrite=4,Lock:transactionid=2,IO:WalSync=1"
+      },
+      {
+        "t_sec": 98.2,
+        "created_orders": 4792,
+        "delivered_orders": 4166,
+        "q_created": 60,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 14,
+        "pg_idle_tx": 51,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=49,CPU=6,Lock:transactionid=5,LWLock:WALWrite=3,IO:WalSync=1"
+      },
+      {
+        "t_sec": 102.1,
+        "created_orders": 4961,
+        "delivered_orders": 4336,
+        "q_created": 83,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 22,
+        "pg_idle_tx": 46,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=44,LWLock:WALWrite=14,CPU=6,IO:WalSync=1,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 106.1,
+        "created_orders": 5162,
+        "delivered_orders": 4533,
+        "q_created": 96,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 6,
+        "pg_idle_tx": 56,
+        "pg_total": 100,
+        "waits": "Client:ClientRead=56,CPU=8,Lock:transactionid=2,LWLock:WALWrite=1"
+      },
+      {
+        "t_sec": 110.2,
+        "created_orders": 5357,
+        "delivered_orders": 4709,
+        "q_created": 90,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 25,
+        "pg_idle_tx": 42,
+        "pg_total": 100,
+        "waits": "Client:ClientRead=34,CPU=17,Lock:transactionid=6,LWLock:BufferContent=4,LWLock:WALWrite=4"
+      },
+      {
+        "t_sec": 114.2,
+        "created_orders": 5564,
+        "delivered_orders": 4901,
+        "q_created": 127,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 26,
+        "pg_idle_tx": 42,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=35,LWLock:WALWrite=16,CPU=7,Lock:object=6,Lock:transactionid=5"
+      },
+      {
+        "t_sec": 118.1,
+        "created_orders": 5741,
+        "delivered_orders": 5086,
+        "q_created": 129,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 12,
+        "pg_idle_tx": 54,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=54,CPU=5,Lock:transactionid=2"
+      },
+      {
+        "t_sec": 122.1,
+        "created_orders": 5920,
+        "delivered_orders": 5242,
+        "q_created": 133,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 11,
+        "pg_idle_tx": 55,
+        "pg_total": 101,
+        "waits": "Client:ClientRead=53,Lock:transactionid=5,CPU=4,Lock:tuple=3"
+      },
+      {
+        "t_sec": 126.2,
+        "created_orders": 6119,
+        "delivered_orders": 5431,
+        "q_created": 137,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 19,
+        "pg_idle_tx": 41,
+        "pg_total": 101,
+        "waits": "Client:ClientRead=38,CPU=8,Lock:transactionid=7,IO:WalSync=1,Lock:tuple=1"
+      },
+      {
+        "t_sec": 130.1,
+        "created_orders": 6302,
+        "delivered_orders": 5619,
+        "q_created": 162,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 16,
+        "pg_idle_tx": 50,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=50,CPU=13,Lock:transactionid=3,Lock:tuple=1"
+      },
+      {
+        "t_sec": 134.2,
+        "created_orders": 6489,
+        "delivered_orders": 5813,
+        "q_created": 156,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 15,
+        "pg_idle_tx": 45,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=50,CPU=8,Lock:transactionid=3,IO:WalSync=1,LWLock:WALWrite=1"
+      },
+      {
+        "t_sec": 138.2,
+        "created_orders": 6688,
+        "delivered_orders": 5996,
+        "q_created": 178,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 16,
+        "pg_idle_tx": 50,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=44,CPU=15,LWLock:WALWrite=4,Lock:transactionid=3,IO:WalSync=1"
+      },
+      {
+        "t_sec": 142.1,
+        "created_orders": 6880,
+        "delivered_orders": 6174,
+        "q_created": 223,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 77,
+        "pg_idle_tx": 0,
+        "pg_total": 98,
+        "waits": "LWLock:WALWrite=64,Lock:transactionid=6,CPU=3,Lock:object=3,IO:WalSync=1"
+      },
+      {
+        "t_sec": 146.4,
+        "created_orders": 7074,
+        "delivered_orders": 6341,
+        "q_created": 253,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 36,
+        "pg_idle_tx": 29,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=36,CPU=16,LWLock:WALWrite=11,Lock:transactionid=4,Lock:object=2"
+      },
+      {
+        "t_sec": 150.1,
+        "created_orders": 7272,
+        "delivered_orders": 6505,
+        "q_created": 287,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 13,
+        "pg_idle_tx": 41,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=44,CPU=8,IO:WalSync=1,LWLock:WALWrite=1"
+      },
+      {
+        "t_sec": 154.1,
+        "created_orders": 7453,
+        "delivered_orders": 6653,
+        "q_created": 305,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 12,
+        "pg_idle_tx": 52,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=54,CPU=10"
+      },
+      {
+        "t_sec": 158.2,
+        "created_orders": 7665,
+        "delivered_orders": 6836,
+        "q_created": 332,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 7,
+        "pg_idle_tx": 54,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=48,CPU=8,Lock:transactionid=2,IO:WalSync=1"
+      },
+      {
+        "t_sec": 162.2,
+        "created_orders": 7868,
+        "delivered_orders": 7012,
+        "q_created": 330,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 12,
+        "pg_idle_tx": 45,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=42,CPU=6,Lock:transactionid=2"
+      },
+      {
+        "t_sec": 166.2,
+        "created_orders": 8080,
+        "delivered_orders": 7207,
+        "q_created": 372,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 24,
+        "pg_idle_tx": 41,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=46,CPU=7,Lock:transactionid=4,LWLock:LockManager=3"
+      },
+      {
+        "t_sec": 170.2,
+        "created_orders": 8294,
+        "delivered_orders": 7383,
+        "q_created": 415,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 9,
+        "pg_idle_tx": 52,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=49,CPU=5,Lock:transactionid=5"
+      },
+      {
+        "t_sec": 174.2,
+        "created_orders": 8499,
+        "delivered_orders": 7559,
+        "q_created": 435,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 10,
+        "pg_idle_tx": 39,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=47,CPU=4,Lock:transactionid=2"
+      },
+      {
+        "t_sec": 178.2,
+        "created_orders": 8733,
+        "delivered_orders": 7748,
+        "q_created": 487,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 8,
+        "pg_idle_tx": 53,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=56,CPU=6"
+      },
+      {
+        "t_sec": 182.1,
+        "created_orders": 8913,
+        "delivered_orders": 7913,
+        "q_created": 542,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 80,
+        "pg_idle_tx": 0,
+        "pg_total": 101,
+        "waits": "LWLock:WALWrite=67,Lock:object=5,CPU=3,Lock:transactionid=3,IO:WalSync=1"
+      },
+      {
+        "t_sec": 186.2,
+        "created_orders": 9127,
+        "delivered_orders": 8085,
+        "q_created": 563,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 6,
+        "pg_idle_tx": 51,
+        "pg_total": 101,
+        "waits": "Client:ClientRead=55,CPU=4,IO:WalSync=1,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 190.3,
+        "created_orders": 9349,
+        "delivered_orders": 8266,
+        "q_created": 596,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 17,
+        "pg_idle_tx": 39,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=35,LWLock:WALWrite=15,CPU=12,Lock:transactionid=4,LWLock:BufferContent=3"
+      },
+      {
+        "t_sec": 194.2,
+        "created_orders": 9584,
+        "delivered_orders": 8442,
+        "q_created": 628,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 28,
+        "pg_idle_tx": 45,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=42,CPU=19,IPC:ProcarrayGroupUpdate=8,LWLock:WALWrite=5,Lock:transactionid=3"
+      },
+      {
+        "t_sec": 198.2,
+        "created_orders": 9765,
+        "delivered_orders": 8599,
+        "q_created": 667,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 9,
+        "pg_idle_tx": 53,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=56,CPU=6,Lock:transactionid=2"
+      },
+      {
+        "t_sec": 202.3,
+        "created_orders": 9957,
+        "delivered_orders": 8768,
+        "q_created": 672,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 26,
+        "pg_idle_tx": 40,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=49,CPU=8,Lock:transactionid=3,IO:WalSync=1,LWLock:WALWrite=1"
+      },
+      {
+        "t_sec": 206.1,
+        "created_orders": 10148,
+        "delivered_orders": 8939,
+        "q_created": 705,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 74,
+        "pg_idle_tx": 10,
+        "pg_total": 99,
+        "waits": "LWLock:WALWrite=58,Client:ClientRead=8,CPU=6,Lock:object=5,Lock:transactionid=5"
+      },
+      {
+        "t_sec": 210.1,
+        "created_orders": 10328,
+        "delivered_orders": 9101,
+        "q_created": 733,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 6,
+        "pg_idle_tx": 42,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=42,CPU=6,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 214.2,
+        "created_orders": 10513,
+        "delivered_orders": 9263,
+        "q_created": 751,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 16,
+        "pg_idle_tx": 46,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=49,CPU=6,LWLock:WALWrite=6,IO:WalSync=1,Lock:transactionid=1"
+      },
+      {
+        "t_sec": 218.2,
+        "created_orders": 10711,
+        "delivered_orders": 9436,
+        "q_created": 781,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 28,
+        "pg_idle_tx": 34,
+        "pg_total": 98,
+        "waits": "Client:ClientRead=26,LWLock:WALWrite=20,CPU=14,Lock:object=6,IO:WalSync=1"
+      },
+      {
+        "t_sec": 222.2,
+        "created_orders": 10904,
+        "delivered_orders": 9601,
+        "q_created": 817,
+        "q_active": 15,
+        "q_retry": 0,
+        "pg_active": 39,
+        "pg_idle_tx": 35,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=43,CPU=17,LWLock:WALWrite=4,IO:WalSync=1,LWLock:LockManager=1"
+      },
+      {
+        "t_sec": 226.2,
+        "created_orders": 11094,
+        "delivered_orders": 9758,
+        "q_created": 799,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 17,
+        "pg_idle_tx": 50,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=36,CPU=15,LWLock:BufferContent=13,Lock:transactionid=5,LWLock:WALWrite=1"
+      },
+      {
+        "t_sec": 230.3,
+        "created_orders": 11304,
+        "delivered_orders": 9957,
+        "q_created": 840,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 13,
+        "pg_idle_tx": 52,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=47,CPU=10,LWLock:WALWrite=5,Lock:transactionid=5"
+      },
+      {
+        "t_sec": 234.4,
+        "created_orders": 11512,
+        "delivered_orders": 10143,
+        "q_created": 848,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 33,
+        "pg_idle_tx": 37,
+        "pg_total": 97,
+        "waits": "Client:ClientRead=28,CPU=20,LWLock:LockManager=18,Lock:transactionid=2,IO:WalSync=1"
+      },
+      {
+        "t_sec": 238.4,
+        "created_orders": 11711,
+        "delivered_orders": 10326,
+        "q_created": 866,
+        "q_active": 20,
+        "q_retry": 0,
+        "pg_active": 21,
+        "pg_idle_tx": 42,
+        "pg_total": 99,
+        "waits": "Client:ClientRead=43,CPU=7,Lock:transactionid=2,IO:WalSync=1,LWLock:WALWrite=1"
+      }
+    ]
+  },
+  "latency_ms": {
+    "order_create": {
+      "count": 50000,
+      "p50": 1565.9,
+      "p95": 2983.9,
+      "p99": 3454.1,
+      "max": 5538.1
+    },
+    "payment_webhook": {
+      "count": 50000,
+      "p50": 881.9,
+      "p95": 1636.4,
+      "p99": 1925.7,
+      "max": 4879.2
+    },
+    "accept_order": {
+      "count": 50000,
+      "p50": 843,
+      "p95": 1585.9,
+      "p99": 1878.9,
+      "max": 4888.4
+    },
+    "ready_http": {
+      "count": 50000,
+      "p50": 1629.1,
+      "p95": 3031.5,
+      "p99": 3490.4,
+      "max": 5534.2
+    },
+    "offer_poll": {
+      "count": 185015,
+      "p50": 133.2,
+      "p95": 1390.5,
+      "p99": 1695.9,
+      "max": 4735.1
+    },
+    "offer_accept": {
+      "count": 50000,
+      "p50": 1245.4,
+      "p95": 3036.6,
+      "p99": 3545.6,
+      "max": 5480.4
+    },
+    "pickup_http": {
+      "count": 50000,
+      "p50": 667.2,
+      "p95": 1574.8,
+      "p99": 1898.2,
+      "max": 3501.7
+    },
+    "deliver_http": {
+      "count": 50000,
+      "p50": 813.9,
+      "p95": 1761.3,
+      "p99": 2080.8,
+      "max": 4425.4
+    },
+    "location_ping": {
+      "count": 47107,
+      "p50": 29.2,
+      "p95": 83.5,
+      "p99": 123.2,
+      "max": 4089.5
+    },
+    "db_authoritative": {
+      "cnt": 50000,
+      "r2o_p50": "23174.0",
+      "r2o_p95": "505313.0",
+      "r2o_p99": "509877.1",
+      "r2o_max": "512725.0",
+      "o2a_p50": "4524.0",
+      "o2a_p95": "8644.1",
+      "r2d_p50": "29163.5",
+      "r2d_p95": "506034.0"
+    }
+  },
+  "sql_invariants_17_checks": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0,
+    "historicalCapacityIntervalViolations": 0
+  },
+  "sql_invariant_violations": 0,
+  "passed": true,
+  "github_actions_run_id": "51958913819",
+  "commit_sha": "63d29248b0bdbca6ef67194566386802c0d6b916",
+  "methodology_notes": [
+    "Separate OS processes on GitHub Actions ubuntu-latest (4 vCPU, 15 GiB RAM, PostgreSQL 17 with synchronous_commit=on, Valkey 8): 2 API processes + 1 dedicated pg-boss worker + 1 external load generator.",
+    "Every one of 50,000 orders executed all 8 real HTTP stages (create -> HMAC webhook -> ACCEPTED -> READY -> async pg-boss dispatch -> offer poll -> accept -> PICKED_UP -> DELIVERED) plus 47,107 5-second GPS pings and 200 concurrent SSE tracking streams.",
+    "Accelerated 0 ms delivery hold tests backend/queue/DB lifecycle throughput and correctness — NOT real-world courier travel time.",
+    "Sustained create rate (51.75 rps) exceeded 4-vCPU synchronous_commit=on delivery rate (41.97 rps), driving LWLock:WALWrite=65 peaks and a 10,336-job pg-boss backlog that drained cleanly (q_retry=0, 0 dropped orders, 0 fatal errors, 0/17 SQL invariant violations)."
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "artifact_schema": "tomato-azure-official-v1",
+  "commit_sha": "63d29248b0bdbca6ef67194566386802c0d6b916",
+  "run_id": "run_1798294287893_9ebfb27f",
+  "audited_at": "2026-12-26T14:15:16.488Z",
+  "target": "https://tomato-live.centralindia.cloudapp.azure.com",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 42,
+    "target": "https://tomato-live.centralindia.cloudapp.azure.com"
+  },
+  "blackbox_evaluator": {
+    "passed": 19,
+    "total": 19,
+    "elapsed_ms": 13805
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.61,
+    "totalSimulationElapsedSec": 209.87,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 13.53,
+    "totalLocationPings": 2839
+  },
+  "client_outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 299,
+    "ordersPendingOrInProgress": 1,
+    "ordersFailed": 0,
+    "httpErrors": 117,
+    "expectedBusinessConflicts": 4,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 113,
+    "unclassifiedErrors": 0,
+    "totalRetries": 668,
+    "retriesSucceeded": 358,
+    "reconciliationChecks": 1,
+    "reconciliationRecovered": 1,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 127
+  },
+  "client_latency_ms": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 461,
+      "p95": 20191,
+      "p99": 42534,
+      "max": 101133
+    },
+    "locationPing": {
+      "count": 2839,
+      "p50": 273,
+      "p95": 8204,
+      "p99": 18461,
+      "max": 51044
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 285,
+      "p95": 4598,
+      "p99": 25088,
+      "max": 33552
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 221,
+      "p95": 3100,
+      "p99": 12086,
+      "max": 91080
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 1263,
+      "p95": 11640,
+      "p99": 34107,
+      "max": 39689
+    },
+    "offerAccept": {
+      "count": 304,
+      "p50": 220,
+      "p95": 875,
+      "p99": 2991,
+      "max": 4007
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 1596,
+      "p95": 12684,
+      "p99": 34319,
+      "max": 40328
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 11274,
+      "p95": 42994,
+      "p99": 49504,
+      "max": 62908
+    }
+  },
+  "authoritative_db_verification": {
+    "status_breakdown": [
+      {
+        "status": "DELIVERED",
+        "cnt": 300
+      }
+    ],
+    "non_delivered_orders": 0,
+    "db_ready_to_first_offer_ms": {
+      "count": 300,
+      "p50": 36.5,
+      "p95": 104.1,
+      "p99": 170,
+      "max": 175
+    }
+  },
+  "sql_invariants_17_checks": {
+    "live_violations": 0,
+    "preserved_historical_backdate_fixture_violations": 1,
+    "flagged_check": "invalidReassignmentAfterPickup",
+    "note": "Single preserved Dec 23 backdated fixture (7f608c2d); 16/17 checks strictly 0."
+  },
+  "network_notes": "Client experienced 113 transient Windows Wi-Fi ECONNRESET/UND_ERR_CONNECT_TIMEOUT drops (0 serverErrors, 0 unexpectedClientErrors); 1 response-dropped order was confirmed DELIVERED in PostgreSQL."
+}

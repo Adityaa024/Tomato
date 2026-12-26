@@ -1,0 +1,132 @@
+{
+  "artifact_schema": "tomato-historical-scale-v1",
+  "audited_at": "2026-12-26T13:35:56.870Z",
+  "environment": "GitHub Actions ubuntu-latest (4 vCPU, 16 GB RAM, PG 17, Valkey 8, synthetic historical rows)",
+  "stages": [
+    {
+      "target_orders": 1000,
+      "actual_orders": 1025,
+      "seed_elapsed_ms": 65,
+      "dispatch_latency_ms": {
+        "count": 25,
+        "p50": 8.4,
+        "p95": 12.2,
+        "p99": 12.6,
+        "max": 12.6
+      },
+      "order_pk_lookup_ms": {
+        "count": 25,
+        "p50": 0.3,
+        "p95": 0.4,
+        "p99": 0.4,
+        "max": 0.4
+      },
+      "waiting_query_plan_node": "Limit",
+      "waiting_query_exec_ms": 0.024,
+      "replay_query_exec_ms": 0.017,
+      "audit_17_checks_ms": 33,
+      "audit_17_violations": 0,
+      "sizes": {
+        "orders_total": "568 kB",
+        "orders_idx": "248 kB",
+        "assignments_total": "272 kB",
+        "events_total": "352 kB",
+        "orders_rows": 1025
+      }
+    },
+    {
+      "target_orders": 50000,
+      "actual_orders": 50050,
+      "seed_elapsed_ms": 3114,
+      "dispatch_latency_ms": {
+        "count": 25,
+        "p50": 8,
+        "p95": 9.8,
+        "p99": 12,
+        "max": 12
+      },
+      "order_pk_lookup_ms": {
+        "count": 25,
+        "p50": 0.3,
+        "p95": 0.4,
+        "p99": 0.5,
+        "max": 0.5
+      },
+      "waiting_query_plan_node": "Limit",
+      "waiting_query_exec_ms": 0.026,
+      "replay_query_exec_ms": 0.016,
+      "audit_17_checks_ms": 106,
+      "audit_17_violations": 0,
+      "sizes": {
+        "orders_total": "21 MB",
+        "orders_idx": "7656 kB",
+        "assignments_total": "9496 kB",
+        "events_total": "9928 kB",
+        "orders_rows": 50050
+      }
+    },
+    {
+      "target_orders": 500000,
+      "actual_orders": 500075,
+      "seed_elapsed_ms": 29138,
+      "dispatch_latency_ms": {
+        "count": 25,
+        "p50": 7.2,
+        "p95": 10.7,
+        "p99": 17.1,
+        "max": 17.1
+      },
+      "order_pk_lookup_ms": {
+        "count": 25,
+        "p50": 0.3,
+        "p95": 0.3,
+        "p99": 0.4,
+        "max": 0.4
+      },
+      "waiting_query_plan_node": "Limit",
+      "waiting_query_exec_ms": 0.023,
+      "replay_query_exec_ms": 0.017,
+      "audit_17_checks_ms": 1176,
+      "audit_17_violations": 0,
+      "sizes": {
+        "orders_total": "201 MB",
+        "orders_idx": "71 MB",
+        "assignments_total": "90 MB",
+        "events_total": "96 MB",
+        "orders_rows": 500075
+      }
+    },
+    {
+      "target_orders": 1500000,
+      "actual_orders": 1500100,
+      "seed_elapsed_ms": 61205,
+      "dispatch_latency_ms": {
+        "count": 25,
+        "p50": 6.8,
+        "p95": 7.8,
+        "p99": 8.2,
+        "max": 8.2
+      },
+      "order_pk_lookup_ms": {
+        "count": 25,
+        "p50": 0.3,
+        "p95": 0.3,
+        "p99": 0.3,
+        "max": 0.3
+      },
+      "waiting_query_plan_node": "Limit",
+      "waiting_query_exec_ms": 0.038,
+      "replay_query_exec_ms": 0.019,
+      "audit_17_checks_ms": 2917,
+      "audit_17_violations": 0,
+      "sizes": {
+        "orders_total": "608 MB",
+        "orders_idx": "217 MB",
+        "assignments_total": "275 MB",
+        "events_total": "287 MB",
+        "orders_rows": 1500100
+      }
+    }
+  ],
+  "passed": true
+}

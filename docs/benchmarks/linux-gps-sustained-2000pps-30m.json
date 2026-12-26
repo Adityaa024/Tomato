@@ -1,0 +1,471 @@
+{
+  "artifact_schema": "tomato-gps-sustained-v1",
+  "audited_at": "2026-12-26T14:04:18.165Z",
+  "environment": {
+    "mode": "separate_os_processes",
+    "api_targets": [
+      "http://127.0.0.1:3001",
+      "http://127.0.0.1:3002"
+    ],
+    "api_process_count": 2,
+    "rate_limit_enabled": "false",
+    "redis_used_memory": "9.14M",
+    "api_process_rate_limit_enabled": true,
+    "note_rate_limit_field": "API processes P1 & P2 were launched explicitly with ENABLE_RATE_LIMIT=true in scale-profile.yml; generator process inherited unset job-level ENABLE_RATE_LIMIT and logged \"false\" from server_default fallback."
+  },
+  "config": {
+    "riders": 10000,
+    "target_pps": 2000,
+    "target_duration_sec": 1800,
+    "target_total_pings": 3600000,
+    "effective_per_rider_cadence_sec": 5
+  },
+  "outcomes": {
+    "elapsed_sec": 1800,
+    "pings_ok": 3600000,
+    "pings_err": 0,
+    "rate_limited_429": 0,
+    "achieved_pps": 2000,
+    "error_rate_pct": 0,
+    "stale_packet_rejected": true,
+    "fresh_nearby_riders_found": 10000
+  },
+  "latency_ms": {
+    "count": 3600000,
+    "p50": 6.7,
+    "p95": 141.1,
+    "p99": 238.6,
+    "max": 5052.9
+  },
+  "generator_event_loop_lag_ms": {
+    "p50": 21.1,
+    "p95": 29.74,
+    "p99": 54.07,
+    "max": 290.98
+  },
+  "minute_windows": [
+    {
+      "minute": 1,
+      "elapsed_sec": 60,
+      "ok": 119991,
+      "err": 0,
+      "achieved_pps": 1999.8,
+      "latency_ms": {
+        "count": 119991,
+        "p50": 108.9,
+        "p95": 345.9,
+        "p99": 505.3,
+        "max": 5052.9
+      }
+    },
+    {
+      "minute": 2,
+      "elapsed_sec": 120,
+      "ok": 119999,
+      "err": 0,
+      "achieved_pps": 2000,
+      "latency_ms": {
+        "count": 119999,
+        "p50": 6.7,
+        "p95": 145.3,
+        "p99": 216.7,
+        "max": 307.2
+      }
+    },
+    {
+      "minute": 3,
+      "elapsed_sec": 180,
+      "ok": 120007,
+      "err": 0,
+      "achieved_pps": 2000.1,
+      "latency_ms": {
+        "count": 120007,
+        "p50": 6.8,
+        "p95": 195.7,
+        "p99": 274.2,
+        "max": 2113.7
+      }
+    },
+    {
+      "minute": 4,
+      "elapsed_sec": 240,
+      "ok": 119994,
+      "err": 0,
+      "achieved_pps": 1999.9,
+      "latency_ms": {
+        "count": 119994,
+        "p50": 7.2,
+        "p95": 216,
+        "p99": 301.6,
+        "max": 1253.5
+      }
+    },
+    {
+      "minute": 5,
+      "elapsed_sec": 300,
+      "ok": 120002,
+      "err": 0,
+      "achieved_pps": 2000,
+      "latency_ms": {
+        "count": 120002,
+        "p50": 6.8,
+        "p95": 152.2,
+        "p99": 247,
+        "max": 319.2
+      }
+    },
+    {
+      "minute": 6,
+      "elapsed_sec": 360,
+      "ok": 120006,
+      "err": 0,
+      "achieved_pps": 2000.1,
+      "latency_ms": {
+        "count": 120006,
+        "p50": 6.9,
+        "p95": 159.4,
+        "p99": 195.4,
+        "max": 258.3
+      }
+    },
+    {
+      "minute": 7,
+      "elapsed_sec": 420,
+      "ok": 119998,
+      "err": 0,
+      "achieved_pps": 1999.9,
+      "latency_ms": {
+        "count": 119998,
+        "p50": 6.6,
+        "p95": 183.3,
+        "p99": 260,
+        "max": 1610.9
+      }
+    },
+    {
+      "minute": 8,
+      "elapsed_sec": 480,
+      "ok": 119749,
+      "err": 0,
+      "achieved_pps": 1995.6,
+      "latency_ms": {
+        "count": 119749,
+        "p50": 6.5,
+        "p95": 116.7,
+        "p99": 172.4,
+        "max": 269.7
+      }
+    },
+    {
+      "minute": 9,
+      "elapsed_sec": 540,
+      "ok": 120275,
+      "err": 0,
+      "achieved_pps": 2004.6,
+      "latency_ms": {
+        "count": 120275,
+        "p50": 6.4,
+        "p95": 95.9,
+        "p99": 181.7,
+        "max": 1680.8
+      }
+    },
+    {
+      "minute": 10,
+      "elapsed_sec": 600,
+      "ok": 119999,
+      "err": 0,
+      "achieved_pps": 2000,
+      "latency_ms": {
+        "count": 119999,
+        "p50": 6.6,
+        "p95": 121.6,
+        "p99": 161.5,
+        "max": 290.1
+      }
+    },
+    {
+      "minute": 11,
+      "elapsed_sec": 660,
+      "ok": 119994,
+      "err": 0,
+      "achieved_pps": 1999.9,
+      "latency_ms": {
+        "count": 119994,
+        "p50": 6.6,
+        "p95": 55.8,
+        "p99": 94,
+        "max": 173
+      }
+    },
+    {
+      "minute": 12,
+      "elapsed_sec": 720,
+      "ok": 120002,
+      "err": 0,
+      "achieved_pps": 1999.8,
+      "latency_ms": {
+        "count": 120002,
+        "p50": 6.6,
+        "p95": 91.8,
+        "p99": 178.9,
+        "max": 1031.4
+      }
+    },
+    {
+      "minute": 13,
+      "elapsed_sec": 780,
+      "ok": 120011,
+      "err": 0,
+      "achieved_pps": 2000.2,
+      "latency_ms": {
+        "count": 120011,
+        "p50": 6.5,
+        "p95": 93.9,
+        "p99": 144.7,
+        "max": 500
+      }
+    },
+    {
+      "minute": 14,
+      "elapsed_sec": 840,
+      "ok": 120002,
+      "err": 0,
+      "achieved_pps": 2000,
+      "latency_ms": {
+        "count": 120002,
+        "p50": 6.6,
+        "p95": 84.2,
+        "p99": 166.6,
+        "max": 373.5
+      }
+    },
+    {
+      "minute": 15,
+      "elapsed_sec": 900,
+      "ok": 119847,
+      "err": 0,
+      "achieved_pps": 1997.3,
+      "latency_ms": {
+        "count": 119847,
+        "p50": 6.7,
+        "p95": 109.6,
+        "p99": 169.8,
+        "max": 218.4
+      }
+    },
+    {
+      "minute": 16,
+      "elapsed_sec": 960,
+      "ok": 120153,
+      "err": 0,
+      "achieved_pps": 2002.6,
+      "latency_ms": {
+        "count": 120153,
+        "p50": 6.6,
+        "p95": 153.4,
+        "p99": 222.2,
+        "max": 1106.1
+      }
+    },
+    {
+      "minute": 17,
+      "elapsed_sec": 1020,
+      "ok": 120016,
+      "err": 0,
+      "achieved_pps": 2000.3,
+      "latency_ms": {
+        "count": 120016,
+        "p50": 6.5,
+        "p95": 75,
+        "p99": 155,
+        "max": 218.6
+      }
+    },
+    {
+      "minute": 18,
+      "elapsed_sec": 1080,
+      "ok": 119987,
+      "err": 0,
+      "achieved_pps": 1999.8,
+      "latency_ms": {
+        "count": 119987,
+        "p50": 6.6,
+        "p95": 76.6,
+        "p99": 163.9,
+        "max": 513.4
+      }
+    },
+    {
+      "minute": 19,
+      "elapsed_sec": 1140,
+      "ok": 120004,
+      "err": 0,
+      "achieved_pps": 2000.1,
+      "latency_ms": {
+        "count": 120004,
+        "p50": 6.5,
+        "p95": 81.5,
+        "p99": 188.6,
+        "max": 277.3
+      }
+    },
+    {
+      "minute": 20,
+      "elapsed_sec": 1200,
+      "ok": 119998,
+      "err": 0,
+      "achieved_pps": 1999.9,
+      "latency_ms": {
+        "count": 119998,
+        "p50": 6.9,
+        "p95": 115.6,
+        "p99": 175.7,
+        "max": 249.5
+      }
+    },
+    {
+      "minute": 21,
+      "elapsed_sec": 1260,
+      "ok": 120011,
+      "err": 0,
+      "achieved_pps": 2000.2,
+      "latency_ms": {
+        "count": 120011,
+        "p50": 6.7,
+        "p95": 123.8,
+        "p99": 213,
+        "max": 715.8
+      }
+    },
+    {
+      "minute": 22,
+      "elapsed_sec": 1320,
+      "ok": 119854,
+      "err": 0,
+      "achieved_pps": 1997.5,
+      "latency_ms": {
+        "count": 119854,
+        "p50": 6.9,
+        "p95": 97.7,
+        "p99": 151,
+        "max": 224.8
+      }
+    },
+    {
+      "minute": 23,
+      "elapsed_sec": 1380,
+      "ok": 120149,
+      "err": 0,
+      "achieved_pps": 2002.5,
+      "latency_ms": {
+        "count": 120149,
+        "p50": 7.3,
+        "p95": 125.7,
+        "p99": 188.6,
+        "max": 592.4
+      }
+    },
+    {
+      "minute": 24,
+      "elapsed_sec": 1440,
+      "ok": 120001,
+      "err": 0,
+      "achieved_pps": 2000,
+      "latency_ms": {
+        "count": 120001,
+        "p50": 6.8,
+        "p95": 150.5,
+        "p99": 249.9,
+        "max": 1151.3
+      }
+    },
+    {
+      "minute": 25,
+      "elapsed_sec": 1500,
+      "ok": 119988,
+      "err": 0,
+      "achieved_pps": 1999.7,
+      "latency_ms": {
+        "count": 119988,
+        "p50": 6.7,
+        "p95": 113.7,
+        "p99": 221.3,
+        "max": 1249.8
+      }
+    },
+    {
+      "minute": 26,
+      "elapsed_sec": 1560,
+      "ok": 119786,
+      "err": 0,
+      "achieved_pps": 1996.2,
+      "latency_ms": {
+        "count": 119786,
+        "p50": 6.7,
+        "p95": 107.9,
+        "p99": 171.5,
+        "max": 283
+      }
+    },
+    {
+      "minute": 27,
+      "elapsed_sec": 1620,
+      "ok": 120239,
+      "err": 0,
+      "achieved_pps": 2004,
+      "latency_ms": {
+        "count": 120239,
+        "p50": 6.6,
+        "p95": 89.6,
+        "p99": 145.8,
+        "max": 241.4
+      }
+    },
+    {
+      "minute": 28,
+      "elapsed_sec": 1680,
+      "ok": 119991,
+      "err": 0,
+      "achieved_pps": 1999.9,
+      "latency_ms": {
+        "count": 119991,
+        "p50": 6.7,
+        "p95": 109.4,
+        "p99": 164.1,
+        "max": 1201.8
+      }
+    },
+    {
+      "minute": 29,
+      "elapsed_sec": 1740,
+      "ok": 120000,
+      "err": 0,
+      "achieved_pps": 2000,
+      "latency_ms": {
+        "count": 120000,
+        "p50": 6.7,
+        "p95": 137.7,
+        "p99": 193.5,
+        "max": 529.8
+      }
+    },
+    {
+      "minute": 30,
+      "elapsed_sec": 1800,
+      "ok": 119947,
+      "err": 0,
+      "achieved_pps": 2000.2,
+      "latency_ms": {
+        "count": 119947,
+        "p50": 6.4,
+        "p95": 106,
+        "p99": 177.4,
+        "max": 499.7
+      }
+    }
+  ],
+  "passed": true,
+  "github_actions_run_id": "51954999333",
+  "commit_sha": "67dbf78c98fcf315fc98223c124d076a3679ac17"
+}

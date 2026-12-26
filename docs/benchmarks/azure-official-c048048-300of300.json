@@ -1,0 +1,148 @@
+{
+  "artifact_schema": "tomato-azure-official-v1",
+  "commit_sha": "c048048",
+  "ci_run_id": "51967995049",
+  "ci_tests": {
+    "files_passed": 35,
+    "files_total": 35,
+    "tests_passed": 234,
+    "tests_total": 234,
+    "invariants_zero": 17
+  },
+  "run_id": "run_1798299083414_4807a6c5",
+  "audited_at": "2026-12-26T15:34:23.358Z",
+  "target": "https://tomato-live.centralindia.cloudapp.azure.com",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 42,
+    "target": "https://tomato-live.centralindia.cloudapp.azure.com"
+  },
+  "blackbox_evaluator": {
+    "passed": 19,
+    "total": 19,
+    "elapsed_ms": 11753
+  },
+  "bonus_and_security_probes": {
+    "openapi_demo_admin_tag": true,
+    "openapi_sse_replay_documented": true,
+    "openapi_restaurant_orders_stream": true,
+    "demo_admin_notifications_stream_status": 403,
+    "b3_rate_limit_header_observed": "x-ratelimit-limit: 60",
+    "b1_batched_orders_live": 166,
+    "b2_surge_zones_exposed": true
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.61,
+    "totalSimulationElapsedSec": 156.5,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 15.87,
+    "totalLocationPings": 2483
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 300,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 0,
+    "httpErrors": 1,
+    "expectedBusinessConflicts": 1,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 0,
+    "unclassifiedErrors": 0,
+    "totalRetries": 26,
+    "retriesSucceeded": 26,
+    "reconciliationChecks": 0,
+    "reconciliationRecovered": 0,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 128
+  },
+  "client_latency_ms": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 1034,
+      "p95": 3964,
+      "p99": 7694,
+      "max": 19197
+    },
+    "locationPing": {
+      "count": 2483,
+      "p50": 959,
+      "p95": 4895,
+      "p99": 8823,
+      "max": 41255
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 920,
+      "p95": 2706,
+      "p99": 4709,
+      "max": 19403
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 625,
+      "p95": 3747,
+      "p99": 9527,
+      "max": 10872
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 1900,
+      "p95": 8568,
+      "p99": 12987,
+      "max": 13120
+    },
+    "offerAccept": {
+      "count": 301,
+      "p50": 489,
+      "p95": 3472,
+      "p99": 6190,
+      "max": 8192
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 2626,
+      "p95": 10928,
+      "p99": 14048,
+      "max": 19062
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 14698,
+      "p95": 23802,
+      "p99": 33900,
+      "max": 38792
+    }
+  },
+  "authoritative_db_verification": {
+    "status_breakdown": [
+      {
+        "status": "DELIVERED",
+        "cnt": 300
+      }
+    ],
+    "batched_orders": 166,
+    "db_ready_to_first_offer_ms": {
+      "count": 300,
+      "p50": 31.5,
+      "p95": 97.2,
+      "p99": 175.1,
+      "max": 291
+    }
+  },
+  "sql_invariants_17_checks": {
+    "live_violations": 0,
+    "orphan_active_batches": 0,
+    "historical_capacity_interval_violations": 0,
+    "preserved_historical_backdate_fixture_violations": 1,
+    "flagged_check": "invalidReassignmentAfterPickup",
+    "note": "Single preserved Dec 23 backdated manual delay-test fixture (7f608c2d); 16/17 checks strictly 0."
+  }
+}

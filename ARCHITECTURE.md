@@ -281,7 +281,7 @@ In `63d2924`, hot-path double-`SELECT`s (`SELECT id ... FOR UPDATE` followed by 
 ### 17-Check SQL Invariant Auditor (`scripts/audit-invariants.ts`, `dispatch/service.ts`)
 1. `doubleAssignments` · 2. `capacityViolations` · 3. `duplicatePendingOffers` · 4. `reservedCounterDrifts` · 5. `activeCounterDrifts` · 6. `orphanActiveBatches` *(strict check: `0` or `>2` active orders, OR single-order active batch that never originated from a `>=2`-order batch or has mismatched/missing remaining dropoff stop)* · 7. `terminalOrdersWithActiveReservations` · 8. `expiredOffersIncorrectlyAccepted` · 9. `assignmentLifecycleInconsistencies` *(O(N) `UNION`/`LEFT JOIN` rewrite: cost `7.09B → 37.6K`)* · 10. `paymentGateViolations` · 11. `historicalDoubleActiveOverlap` (`tstzrange('[)')`) · 12. `invalidBatchMembership` · 13. `invalidRefundLifecycle` · 14. `missingRequiredOrderEvents` · 15. `queueDispatchStateInconsistencies` · 16. `invalidReassignmentAfterPickup` · 17. `historicalCapacityIntervalViolations` *(sweep-line window function over `assignments`)*.
 
-Audits **`1,500,100` orders (`1.17 GB`) in `2,917 ms`** (`0` violations) in CI `51954994420`.
+Audits **`1,500,100` orders (`1.17 GB`) in `2,917 ms`** (`0` violations) in CI `51954994420`. Latest frozen production release **`c048048`** passed CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049) (**`35/35` files · `234/234` tests · `17/17` invariants = `0`**) and live Azure `300/300` ([`docs/benchmarks/azure-official-c048048-300of300.json`](docs/benchmarks/azure-official-c048048-300of300.json), **`16/17` live invariants = `0`**, `orphanActiveBatches = 0`, `1` preserved Dec 23 backdate fixture).
 
 ---
 

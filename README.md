@@ -8,8 +8,8 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-63d2924-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/63d2924)
-[![Vitest](https://img.shields.io/badge/Vitest-32%2F32_Files_%7C_226%2F226_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
+[![App Revision](https://img.shields.io/badge/Deployed_App-c048048-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/c048048)
+[![Vitest](https://img.shields.io/badge/Vitest-35%2F35_Files_%7C_234%2F234_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -28,13 +28,13 @@
 
 ## 60-Second Proof Strip
 
-> **Live Azure revision:** [`63d2924`](https://github.com/Adityaa024/Tomato/commit/63d2924) (CI [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666) green). Latest local audit fixes are staged for your review and **not yet deployed** to Azure. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
+> **Frozen live Azure release:** [`c048048`](https://github.com/Adityaa024/Tomato/commit/c048048) (CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049) green: **`35/35` files · `234/234` tests · `17/17` SQL invariants = `0`**). Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
-| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · **`19 / 19`** external evaluator checks (`13.8s`) | `63d2924` (live Azure HTTPS) |
-| **Clean Automated Suite & Supply Chain** | **`32 / 32` files** passed in CI (`50.84s`, incl. Python `aiohttp` & `109/109` AI grounding) · **`pnpm audit --prod`: `0` vulnerabilities** | `63d2924` · CI [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666) |
-| **Live Azure Official-Scale (`63d2924`)** | Client `299/300` (`113` local Wi-Fi drops, `0` server errors) · **Authoritative PG `300/300 DELIVERED`**, **`db_r2o p50: 36.5 / p95: 104.1 / p99: 170.0 / max: 175.0 ms`**, **`16/17` live invariants = `0`** | `63d2924` · [`azure-official-63d2924-300of300db.json`](docs/benchmarks/azure-official-63d2924-300of300db.json) |
+| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths, `Demo Admin` tag, `replay` docs) · **`19 / 19`** external evaluator checks (`11.75s`) · `demo_admin` `/notifications/stream` `403` | `c048048` (live Azure HTTPS) |
+| **Clean Automated Suite & Supply Chain** | **`35 / 35` files · `234 / 234` tests** passed in CI (`60.23s`, incl. Python `aiohttp`, `perJobResults`, `SseHub` reconnect, GPS retry, `109/109` AI grounding) · **`pnpm audit --prod`: `0` vulnerabilities** | `c048048` · CI [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049) |
+| **Live Azure Official-Scale (`c048048`)** | **`300 / 300` `DELIVERED`** (`156.50s`, client & PG match), **`db_r2o p50: 31.5 / p95: 97.2 / p99: 175.1 / max: 291.0 ms`**, **`166` batched (`55.3%`)**, **`10/10` SSE (`128` events)**, **`0` `5xx`/network/unexp `4xx`**, `1` expected `409 BATCH_INCOMPATIBLE`, **`16/17` live invariants = `0`** | `c048048` · [`azure-official-c048048-300of300.json`](docs/benchmarks/azure-official-c048048-300of300.json) |
 | **50,000 Full HTTP Order Lifecycles** | **`50,000/50,000` delivered** (`1,191.43s`, `51.75 crt/s`, **`41.97 del/s`**, `0 ms` hold, `4 vCPU` `synchronous_commit=on`), `47,107` `5s` GPS pings, **`200/200` SSE `done`**, peak `q_created=10,336` drained (`q_retry=0`), **`0` fatal errors**, **`17/17` = `0` in `422 ms`** | `63d2924` · CI [`51958913819`](https://github.com/Adityaa024/Tomato/actions/runs/51958913819) · [`linux-http-50k.json`](docs/benchmarks/linux-http-50k.json) |
 | **30-Min Sustained GPS (`2,000 pps`)** | **`3,600,000/3,600,000` real HTTP pings** (`1,800s`, **`2,000.0 pps`**, `p50: 6.7 / p95: 141.1 / p99: 238.6 ms`, `win30 p50: 6.4 ms`), **`0` errors/`429`s**, stale dropped, `10k/10k` fresh, **`9.14 MB` Redis** | `67dbf78` · CI [`51954999333`](https://github.com/Adityaa024/Tomato/actions/runs/51954999333) · [`linux-gps-sustained-2000pps-30m.json`](docs/benchmarks/linux-gps-sustained-2000pps-30m.json) |
 | **1.5M-Row Historical DB Endurance** | **`1,500,100` orders (`1.17 GB` total)**: `dispatchOrder p50: 6.8 / p95: 7.8 / p99: 8.2 ms`, PK lookup `0.3 ms`, `waiting` plan `0.038 ms`, **`17/17` audit in `2,917 ms` = `0`** | `67dbf78` · CI [`51954994420`](https://github.com/Adityaa024/Tomato/actions/runs/51954994420) · [`linux-historical-1500k.json`](docs/benchmarks/linux-historical-1500k.json) |
@@ -378,7 +378,7 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 
 ### B. Automated Regression Suite & Supply Chain
 
-- **CI run (`63d2924`, [`51957368666`](https://github.com/Adityaa024/Tomato/actions/runs/51957368666)):** **`32 / 32` test files passed (`50.84s`)** across unit (`12`), contract (`1`), and integration (`19`, incl. Python `aiohttp`/`requests` bodyless POST compat, `nearest-rider-dispatch`, `surge-priority-scheduling`, `final-p2-upgrades`, `demo-admin`, marketplace isolation, multimodal Vision + refunds, and `qa-regressions`).
+- **CI run (`c048048`, [`51967995049`](https://github.com/Adityaa024/Tomato/actions/runs/51967995049)):** **`35 / 35` test files · `234 / 234` tests passed (`60.23s`)** across unit (`14`), contract (`1`), and integration (`20`, incl. Python `aiohttp`/`requests` bodyless POST compat, `perJobResults`, `SseHub` cold-start reconnect, GPS snapshot retry, `nearest-rider-dispatch`, `surge-priority-scheduling`, `final-p2-upgrades`, `audit-fixes-integration`, `demo-admin`, marketplace isolation, multimodal Vision + refunds, and `qa-regressions`).
 - **Dependency security (`pnpm audit --prod --audit-level=moderate`):** **`No known vulnerabilities found`**.
 - **Environment parity:** `.env.example` covers **`66 / 66`** configuration keys in `src/config/env.ts` (`missing = 0`, `AI_TIMEOUT_MS=12000`, `WORKER_DISPATCH_BATCH_SIZE=1`).
 

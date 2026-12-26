@@ -1,0 +1,122 @@
+{
+  "runId": "run_1798282177803_b97d9191",
+  "idsManifest": "reports/sim-run_1798282177803_b97d9191-ids.json",
+  "scenario": "eval",
+  "clockSource": {
+    "clientLatencies": "performance.now() (monotonic)",
+    "dbLatencies": "PostgreSQL offered_at - ready_at scoped to run orderIds"
+  },
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 20261226,
+    "target": "https://tomato-live.centralindia.cloudapp.azure.com"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.6,
+    "totalSimulationElapsedSec": 139.24,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 18.34,
+    "totalLocationPings": 2554
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 299,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 1,
+    "httpErrors": 1,
+    "expectedBusinessConflicts": 1,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 0,
+    "unclassifiedErrors": 0,
+    "totalRetries": 108,
+    "retriesSucceeded": 98,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 124
+  },
+  "latencyMs": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 112,
+      "p95": 5097,
+      "p99": 10973,
+      "max": 28273
+    },
+    "locationPing": {
+      "count": 2554,
+      "p50": 99,
+      "p95": 2955,
+      "p99": 8174,
+      "max": 15205
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 97,
+      "p95": 2041,
+      "p99": 4827,
+      "max": 8680
+    },
+    "readyHttp": {
+      "count": 299,
+      "p50": 103,
+      "p95": 1171,
+      "p99": 5982,
+      "max": 8974
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 299,
+      "p50": 872,
+      "p95": 6559,
+      "p99": 13101,
+      "max": 16851
+    },
+    "offerAccept": {
+      "count": 300,
+      "p50": 104,
+      "p95": 1122,
+      "p99": 3282,
+      "max": 7989
+    },
+    "readyToAssignment": {
+      "count": 299,
+      "p50": 1005,
+      "p95": 7565,
+      "p99": 14183,
+      "max": 16954
+    },
+    "fullDeliveryFromReady": {
+      "count": 299,
+      "p50": 9903,
+      "p95": 20800,
+      "p99": 27395,
+      "max": 28662
+    }
+  },
+  "errors": [
+    {
+      "timestamp": "2026-12-26T10:51:39.728Z",
+      "reqId": "sim-run_1798282177803_b97d9191-11596",
+      "serverRequestId": "sim-run_1798282177803_b97d9191-11596",
+      "method": "POST",
+      "path": "/api/riders/713963e3-db30-4954-b6d4-ec06c04ee763/offers/7c07e49d-6e22-4383-9ebf-28dca3b0c08e/accept",
+      "statusCode": 409,
+      "errorCode": "BATCH_INCOMPATIBLE",
+      "errorMessage": "Batch compatibility changed before acceptance; offer released and order re-dispatched",
+      "causeCode": null,
+      "causeMessage": null,
+      "classification": "EXPECTED_CONFLICT",
+      "attempts": 1,
+      "retried": false,
+      "eventuallySucceeded": false
+    }
+  ],
+  "invariants": null,
+  "timestamp": "2026-12-26T10:52:05.215Z"
+}

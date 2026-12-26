@@ -1,0 +1,35 @@
+{
+  "artifact_schema": "tomato-fault-recovery-v2",
+  "audited_at": "2026-12-26T11:01:35.132Z",
+  "environment": "Local isolated OS processes (1 API + 2 workers + PostgreSQL 17 + Valkey 8)",
+  "faults_injected": [
+    "Worker 1 hard SIGKILL at order 100/300 while Worker 2 kept serving",
+    "Valkey FLUSHDB total cache loss at order 200/300 followed by rider GPS reconnect"
+  ],
+  "riders": 60,
+  "orders_submitted": 300,
+  "orders_delivered": 300,
+  "lost_orders": 0,
+  "elapsed_ms": 59151,
+  "sql_invariants_16_checks": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0
+  },
+  "sql_invariant_violations": 0,
+  "passed": true,
+  "reproduction_command": "pnpm build && pnpm exec tsx scripts/bench-faults-300.ts --orders=300 --riders=60"
+}

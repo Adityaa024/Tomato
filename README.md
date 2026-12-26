@@ -8,7 +8,7 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-ecc58c1-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/ecc58c1)
+[![App Revision](https://img.shields.io/badge/Deployed_App-f6f7b36-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/f6f7b36)
 [![Vitest](https://img.shields.io/badge/Vitest-31%2F31_Files_%7C_225%2F225_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -28,22 +28,22 @@
 
 ## 60-Second Proof Strip
 
-> **Deployed application revision:** [`ecc58c1`](https://github.com/Adityaa024/Tomato/commit/ecc58c1) (frontend bundle `index-B0Ar7x8Q.js`). Documentation-only commits after `ecc58c1` do not change application runtime behavior. Every metric below is tied to its exact tested commit and run ID — never merged across runs.
+> **Deployed application revision:** [`f6f7b36`](https://github.com/Adityaa024/Tomato/commit/f6f7b36) (frontend bundle `index-B0Ar7x8Q.js`). Documentation/evidence-only commits after `f6f7b36` do not change application runtime behavior. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
-| **Live Production Health** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · `x-ratelimit-limit` active | `ecc58c1` · `index-B0Ar7x8Q.js` |
-| **Clean Automated Suite** | **`31 / 31` files · `225 / 225` tests** passed in one uninterrupted run (`80.86s`), incl. `108` AI grounding scenarios | Current `main` (isolated local Vitest) |
-| **SQL Dispatch Invariants** | **`16 / 16` checks = `0` violations** (incl. half-open `tstzrange('[)')` overlap, refund/batch/event/queue checks) | Local & post-deploy Azure audit |
-| **Concurrency & Fault Verification** | **`200 / 200`** real-PG concurrent race schedules · **`40 / 40`** recovered across `SIGKILL` + Valkey `FLUSHDB` · **`300 / 300`** SSE (`0` leaks) | Isolated local harnesses ([`docs/benchmarks/`](docs/benchmarks/)) |
-| **Latest Live HTTPS Official Bench** | **`299 / 300` delivered** (`129.74s`, `1` client TCP connect timeout) · **`226` batched** · **`db_r2o p50: 31.0 ms / p95: 58.1 ms / p99: 91.1 ms`** | `ecc58c1` · `run_1798278789195_21d0c78f` |
-| **Raw Benchmark Archive** | Sanitized public HTTPS JSON artifacts under [`docs/benchmarks/`](docs/benchmarks/) | `99c8548` & `1280abf` |
-| **Official-Scale Workload** | **`100` riders · `300` orders · `300 / 300` delivered** (`+240` at `t=120s`, `129.71s` drain) | `c1857a6` · `run_1798134505302_765e179a` |
-| **GPS Ingestion & SSE** | **`2,634` pings** (`~4.92s` avg cadence) · **`10` concurrent SSE streams / `124` live events** | `c1857a6` · `run_1798134505302_765e179a` |
-| **Dispatch DB Latency (`db_r2o`)** | **`p50: 32.0 ms` · `p95: 61.0 ms` · `p99: 90.0 ms`** · `143` completed batches | `99c8548` · `run_1798096817187_0804039c` |
-| **Bodyless POST Compat** | **`10 / 10` Python `aiohttp` HTTP `200`** · **`0` HTTP `415`** errors | `c1857a6` (post-fix live check) |
+| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · **`19 / 19`** zero-import external evaluator checks passed (`7.71s`) | `f6f7b36` (live Azure HTTPS) |
+| **Clean Automated Suite** | **`31 / 31` files · `225 / 225` tests** passed in one uninterrupted run (`80.86s`), incl. `108` AI grounding scenarios | `f6f7b36` (CI [`51936131471`](https://github.com/Adityaa024/Tomato/actions/runs/51936131471) + local) |
+| **Real-PG Concurrency Verifier** | **`10,750 / 10,750`** real PostgreSQL 17 + Valkey 8 concurrent race schedules (`2,598` unique parameterized signatures, `15` families + `1,000` chaos rounds, **`0` violations**, **`16/16` invariants = `0`**) | [`concurrency-verification.json`](docs/benchmarks/concurrency-verification.json) |
+| **OS-Process Fault Recovery (300o)** | **`300 / 300` delivered** (`0` lost, `59.15s`) across Worker 1 `SIGKILL` (`100/300`) + Valkey `FLUSHDB` (`200/300`), **`16/16` invariants = `0`** | [`local-fault-recovery-300.json`](docs/benchmarks/local-fault-recovery-300.json) |
+| **50,000-Order Historical Endurance** | `50,100` orders (`20 MB`): `dispatchOrder p50: 8.6 ms / p95: 12.7 ms / p99: 14.8 ms` (vs `9.9 / 18.0 / 32.8 ms` at `1,050`), **`16/16` audit in `191 ms` = `0`** | [`local-endurance-50k.json`](docs/benchmarks/local-endurance-50k.json) |
+| **SSE Scalability Stress** | **`50/50`, `100/100`, `300/300`** simultaneous streams connected (`0` leaks, `22–28 ms` live event propagation, `+58 MB` RSS at `300`) | [`local-sse-stress.json`](docs/benchmarks/local-sse-stress.json) |
+| **CI Official-Scale `100r / 300o / 120s`** | **`300 / 300` delivered** (`128.60s`), `2,672` pings (`p50: 2 ms / p95: 3 ms`), `0` errors/retries, `1` expected `409 BATCH_INCOMPATIBLE`, **`16/16` invariants = `0`** | `f6f7b36` · CI [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225) |
+| **Live Azure HTTPS `f6f7b36` Bench** | **`299 / 300` delivered** (`139.24s`), `db_r2o p50: 33.0 / p95: 146.4 / p99: 295.5 ms`, `179` batched, `0` `5xx`/network errors (`1` order left in `ACCEPTED`) | `f6f7b36` · [`azure-official-f6f7b36.json`](docs/benchmarks/azure-official-f6f7b36.json) |
+| **Live Azure 16-Check SQL Audit** | **`15 / 16` = `0` violations** (`1` preserved Dec 23 backdated manual delay-test fixture; `assign_count = 1`, zero actual reassignment) | `f6f7b36` (live `tomato-postgres`) |
+| **Earlier 300/300 Azure HTTPS Benches** | `c1857a6`: **`300 / 300`** (`129.71s`) · `99c8548`: **`300 / 300`** (`130.22s`, `db_r2o p50: 32 / p95: 61 ms`) · `1280abf` high-RTT: **`300 / 300`** (`232.02s`) | [`docs/benchmarks/`](docs/benchmarks/) |
+| **Bodyless POST Compat** | **`10 / 10` Python `aiohttp` HTTP `200`** · **`0` HTTP `415`** errors | `c1857a6` + `f6f7b36` live evaluator |
 | **Failover & Offline Thresholds** | **`30s`** offer expiry + inline cascade · **`60s`** mandatory rider offline eviction | Config defaults + `phase2`/`phase11` |
-| **Live SQL Dispatch Invariants** | **`0` double assigns · `0` capacity violations · `0` dup offers · `0` counter drift** | `119fada` (post-cleanup `201` retired) |
 
 ---
 
@@ -328,20 +328,26 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 
 | Run Type & Attribution | Commit / Run ID | `t = 120s` Snapshot | Final Drain | GPS Pings | `db_r2o` p50 / p95 / p99 | Batches | Errors (`415` / `5xx` / Expected `409`) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| **GitHub Actions CI `benchmark.yml`** | `f6f7b36` · [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225) (`run_1798282207371_ba0f280a`) | Submit `119.60s` | **`300 / 300`** (`128.60s`) | **`2,672`** (`p50: 2 / p95: 3 ms`) | `r2o` client `556 / 973 ms` | Active | **`0 / 0 / 1`** *(16/16 inv = 0)* |
+| **Live Azure HTTPS `f6f7b36`** | `f6f7b36` · `run_1798282177803_b97d9191` | Submit `119.60s` | **`299 / 300`** (`139.24s`) | `2,554` | **`33.0 / 146.4 / 295.5 ms`** | `179` batched | **`0 / 0 / 1`** *(1 order stuck `ACCEPTED`)* |
+| **Live Azure HTTPS `ecc58c1`** | `ecc58c1` · `run_1798278789195_21d0c78f` | Submit `119.61s` | **`299 / 300`** (`129.74s`) | `2,633` | **`31.0 / 58.1 / 91.1 ms`** | `226` batched | **`0 / 0 / 1`** *(1 client TCP timeout)* |
 | **Post-stabilization `simulate.ts`** | `c1857a6` · `run_1798134505302_765e179a` | `DELIVERED +240` | **`300 / 300`** (`129.71s`) | **`2,634`** (`~4.92s`) | Sub-60 ms verified | Active | **`0 / 0 / 2`** |
 | **Phase 11 Run #3 `simulate.ts`** | `99c8548` · `run_1798096817187_0804039c` | Submit `119.61s` | **`300 / 300`** (`130.22s`) | `2,638` | **`32.0 / 61.0 / 90.0 ms`** | `143` completed / `0` active | **`0 / 0 / 1`** |
 | **Independent Harness** *(high-RTT home ISP)* | `1280abf` · `indep_1798102136212_870b5cc9` | `created: 270`, `paid: 244`, `ready: 198`, `offered: 152`, `assigned: 86`, `pickedUp: 64`, `delivered: 63`, `failed: 0`, `pendingOrInProgress: 207` | **`300 / 300`** (`232.02s`) | `2,100` | **`27.0 / 57.0 ms`** | `8` completed | **`0 / 0 / 207`** *(client-queued `OFFER_EXPIRED`)* |
 
-- **SSE during load (`c1857a6`):** `10` concurrent SSE tracking streams connected, `124` live events delivered, `0` HTTP `415` / `5xx`.
-- **Bodyless POST compatibility (`c1857a6`):** `10 / 10` Python `aiohttp` accepts with `Content-Type: application/octet-stream` and `Content-Length: 0` returned `HTTP 200`.
-- **Raw benchmark JSON archive:** Sanitized, reproducible artifacts live in [`docs/benchmarks/`](docs/benchmarks/) ([`azure-official-ecc58c1.json`](docs/benchmarks/azure-official-ecc58c1.json), [`azure-official-99c8548.json`](docs/benchmarks/azure-official-99c8548.json), [`azure-independent-1280abf.json`](docs/benchmarks/azure-independent-1280abf.json)).
+- **SSE during load (`c1857a6` / `f6f7b36`):** `10` concurrent SSE tracking streams connected (`118–124` live events delivered), `0` HTTP `415` / `5xx`.
+- **Bodyless POST compatibility (`c1857a6` / `f6f7b36`):** `10 / 10` Python `aiohttp` accepts with `Content-Type: application/octet-stream` and `Content-Length: 0` returned `HTTP 200`; live external evaluator verified `200`.
+- **Raw benchmark JSON archive:** Sanitized, reproducible artifacts live in [`docs/benchmarks/`](docs/benchmarks/) ([`ci-official-f6f7b36.json`](docs/benchmarks/ci-official-f6f7b36.json), [`ci-invariants-f6f7b36.json`](docs/benchmarks/ci-invariants-f6f7b36.json), [`azure-official-f6f7b36.json`](docs/benchmarks/azure-official-f6f7b36.json), [`azure-official-ecc58c1.json`](docs/benchmarks/azure-official-ecc58c1.json), [`azure-official-99c8548.json`](docs/benchmarks/azure-official-99c8548.json), [`azure-independent-1280abf.json`](docs/benchmarks/azure-independent-1280abf.json)).
 - **16-check SQL invariant auditor:** Run `pnpm exec tsx scripts/audit-invariants.ts` to verify all 5 live counter invariants plus `orphanActiveBatches`, `terminalOrdersWithActiveReservations`, `expiredOffersIncorrectlyAccepted`, `assignmentLifecycleInconsistencies`, `paymentGateViolations`, `historicalDoubleActiveOverlap` (`tstzrange('[)')`), `invalidBatchMembership`, `invalidRefundLifecycle`, `missingRequiredOrderEvents`, `queueDispatchStateInconsistencies`, and `invalidReassignmentAfterPickup`.
-- **Additional standalone verification harnesses** (isolated local runs archived in [`docs/benchmarks/`](docs/benchmarks/)):
-  - `scripts/verify-concurrency.ts` — `200/200` real-PostgreSQL concurrent race schedules across 8 families (`5.67s`, `0` violations, `16/16` invariants = `0`).
-  - `scripts/bench-sse.ts` — `50/50`, `100/100`, `300/300` simultaneous SSE streams (`0` cross-order leaks, `22–28 ms` live event propagation, `+58 MB` RSS at `300`; also uncovered and fixed an `ioredis` subscriber cold-start `enableReadyCheck` race in `src/infra/redis.ts`).
-  - `scripts/bench-faults.ts` — dual OS worker processes (`1` API + `2` workers): hard `SIGKILL` of worker 1 at order `15/40` + Valkey `FLUSHDB` at order `25/40` → `40/40` offered/assigned, `0` lost orders, `16/16` invariants = `0`.
-  - `scripts/blackbox-evaluator.ts` — zero-import HTTP evaluator checking M1–M7 & rate limits externally.
-- **GitHub Actions CI & Benchmark workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite (with Python `aiohttp`/`requests`), and the 16-check SQL invariant audit on every push. [`.github/workflows/benchmark.yml`](.github/workflows/benchmark.yml) is a manual `workflow_dispatch` workflow executing the full `100r/300o/120s` workload and uploading sanitized JSON artifacts.
+  - **Preserved historical live DB anomaly (transparent disclosure):** On the live Azure database (`f6f7b36`), `15 / 16` checks return **`0`**. Check #16 (`invalidReassignmentAfterPickup`) reports **`1`** historical Dec 23 manual delay-test order (`7f608c2d-49af-4191-90e5-1381914867a2`), proven read-only from immutable `order_events` to have **`assign_count = 1`** (zero actual reassignment): `OFFER_ACCEPTED` at `2026-12-23 15:57:06.442Z`, `STATUS_PICKED_UP` at `15:57:06.540Z`, `STATUS_DELIVERED` at `15:58:57.691Z`, while `orders.picked_up_at` was manually backdated 40 min earlier to `15:17:17.412Z` (`< placed_at 15:57:05.747Z`). This historical row is preserved untouched, and the SQL check is intentionally **not** weakened.
+- **Standalone verification harnesses** (isolated local runs archived in [`docs/benchmarks/`](docs/benchmarks/)):
+  - `scripts/verify-concurrency.ts` ([`concurrency-verification.json`](docs/benchmarks/concurrency-verification.json)) — **`10,750 / 10,750`** real-PostgreSQL concurrent race schedules (`2,598` unique parameterized signatures) across `15` distinct families + `1,000` randomized multi-actor chaos rounds (`205.67s`, seed `20261226`, **`0` violations**, **`16/16` invariants = `0`**).
+  - `scripts/bench-faults-300.ts` ([`local-fault-recovery-300.json`](docs/benchmarks/local-fault-recovery-300.json)) — dual OS worker processes (`1` API + `2` workers, `60` riders, `300` orders): hard `SIGKILL` of Worker 1 at order `100/300` + Valkey `FLUSHDB` + rider reconnect at order `200/300` → **`300 / 300` delivered** (`0` lost, `59.15s`, **`16/16` invariants = `0`**).
+  - `scripts/bench-endurance-50k.ts` ([`local-endurance-50k.json`](docs/benchmarks/local-endurance-50k.json)) — accelerated synthetic 1-city-day historical DB (`50,100` orders, `50,000` assignments, `50,600` events, `ANALYZE`d): `dispatchOrder` latency **`p50: 8.6 ms / p95: 12.7 ms / p99: 14.8 ms`** (vs `9.9 / 18.0 / 32.8 ms` at `1,050` rows), **`16/16` audit in `191 ms` = `0`**.
+  - `scripts/bench-sse.ts` ([`local-sse-stress.json`](docs/benchmarks/local-sse-stress.json)) — `50/50`, `100/100`, `300/300` simultaneous SSE streams (`0` cross-order leaks, `22–28 ms` live event propagation, `+58 MB` RSS at `300`; also uncovered and fixed an `ioredis` subscriber cold-start `enableReadyCheck` race in `src/infra/redis.ts`).
+  - `scripts/bench-faults.ts` ([`local-fault-recovery.json`](docs/benchmarks/local-fault-recovery.json)) — initial `40`-order dual-worker `SIGKILL` + `FLUSHDB` smoke test (`40/40`, `0` lost, `16/16` invariants = `0`).
+  - `scripts/blackbox-evaluator.ts` — zero-import external HTTP evaluator (**`19 / 19` passed live on Azure `f6f7b36` in `7.71s`**).
+- **GitHub Actions CI & Benchmark workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite (with Python `aiohttp`/`requests`), and the 16-check SQL invariant audit on every push. [`.github/workflows/benchmark.yml`](.github/workflows/benchmark.yml) is a manual `workflow_dispatch` workflow executing the full `100r/300o/120s` workload and uploading sanitized JSON artifacts (verified **`300 / 300` delivered** in run [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225)).
 
 ### B. Automated Regression Suite (`119fada`)
 

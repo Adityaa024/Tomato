@@ -1,9 +1,13 @@
 {
-  "artifact_schema": "tomato-concurrency-v1",
-  "audited_at": "2026-12-26T10:37:53.937Z",
+  "artifact_schema": "tomato-concurrency-v2",
+  "audited_at": "2026-12-26T11:00:26.341Z",
+  "environment": "Local isolated PostgreSQL 17 + Valkey 8 (real pooled DB transactions, zero mocked locks)",
   "seed": 20261226,
-  "rounds": 25,
-  "total_race_schedules": 200,
+  "workers": 6,
+  "rounds_per_family": 650,
+  "chaos_rounds": 1000,
+  "total_race_schedules": 10750,
+  "unique_parameterized_signatures": 2598,
   "scenario_violations": 0,
   "sql_invariants_16_checks": {
     "doubleAssignments": 0,
@@ -24,54 +28,95 @@
     "invalidReassignmentAfterPickup": 0
   },
   "sql_invariant_violations": 0,
-  "elapsed_ms": 5665,
+  "elapsed_ms": 205669,
   "passed": true,
   "scenarios": {
-    "parallel_dispatch_8_workers": {
-      "runs": 25,
-      "passed": 25,
-      "violations": 0
-    },
-    "accept_vs_accept_6_way": {
-      "runs": 25,
-      "passed": 25,
-      "violations": 0
-    },
-    "delivery_vs_cancel_post_pickup": {
-      "runs": 25,
-      "passed": 25,
+    "parallel_dispatch_multi_worker": {
+      "runs": 650,
+      "passed": 650,
       "violations": 0
     },
     "accept_vs_expiry_after_deadline": {
-      "runs": 25,
-      "passed": 25,
+      "runs": 650,
+      "passed": 650,
       "violations": 0
     },
-    "accept_vs_decline_2_way": {
-      "runs": 25,
-      "passed": 25,
+    "accept_vs_rider_offline": {
+      "runs": 650,
+      "passed": 650,
       "violations": 0
     },
-    "duplicate_webhook_5_way": {
-      "runs": 25,
-      "passed": 25,
+    "accept_vs_decline_permuted": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "accept_vs_cancellation": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "accept_vs_accept_multi": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "expiry_vs_reassignment": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "duplicate_webhook_concurrent": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "idempotent_create_concurrent": {
+      "runs": 650,
+      "passed": 650,
       "violations": 0
     },
     "payment_vs_cancellation": {
-      "runs": 25,
-      "passed": 25,
+      "runs": 650,
+      "passed": 650,
       "violations": 0
     },
-    "idempotent_create_5_way": {
-      "runs": 25,
-      "passed": 25,
+    "pickup_vs_offline_evict": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "delivery_vs_cancel_post_pickup": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "two_orders_one_slot": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "three_orders_two_slots": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "reconnect_vs_wake_nearby": {
+      "runs": 650,
+      "passed": 650,
+      "violations": 0
+    },
+    "randomized_multi_actor_chaos": {
+      "runs": 1000,
+      "passed": 1000,
       "violations": 0
     }
   },
   "methodology_notes": [
-    "Every schedule executes real concurrent transactions against PostgreSQL 17 and Valkey 8 (zero mocked locks).",
-    "Covers accept/accept, parallel dispatch, expiry/accept, accept/decline, delivery/cancel, duplicate webhook, payment/cancel, and idempotent create races.",
-    "Does not claim exhaustive formal model checking beyond the executed schedules."
+    "Every schedule executes real concurrent transactions against PostgreSQL 17 and Valkey 8 across 16 distinct race families.",
+    "Parallel workers run inside geographically disjoint cells so concurrent cells never collide on unrelated riders while preserving full lock contention inside each cell.",
+    "Includes randomized arrival permutations, staggered millisecond jitter, multi-capacity contention, offline eviction races, webhook/payment races, and multi-actor chaos rounds.",
+    "Unique parameterized signatures report distinct (family, params, jitter, outcome) combinations executed — not an exhaustive formal model check."
   ],
-  "reproduction_command": "pnpm exec tsx scripts/verify-concurrency.ts --rounds=25 --seed=20261226"
+  "reproduction_command": "pnpm exec tsx scripts/verify-concurrency.ts --rounds=650 --chaos=1000 --workers=6 --seed=20261226"
 }

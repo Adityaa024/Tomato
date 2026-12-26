@@ -1,0 +1,28 @@
+{
+  "audited_at": "2026-12-26T10:52:23.682Z",
+  "passed": true,
+  "total_violations": 0,
+  "invariants": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0
+  },
+  "non_retrospective_limits": [
+    "Transient Valkey riders:geo positions prior to last 15s PG snapshot cannot be reconstructed retrospectively.",
+    "In-flight HTTP timeouts where client dropped connection before response cannot be distinguished from DB rows alone.",
+    "Exact momentary surge multiplier at every historical tick is only preserved on orders.surge_multiplier at offer time."
+  ]
+}

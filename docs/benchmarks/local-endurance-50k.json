@@ -1,0 +1,66 @@
+{
+  "artifact_schema": "tomato-endurance-50k-v1",
+  "audited_at": "2026-12-26T11:02:11.674Z",
+  "environment": "Local isolated PostgreSQL 17 + Valkey 8 (accelerated synthetic historical endurance test)",
+  "bulk_seed_rows": 49000,
+  "bulk_seed_elapsed_ms": 4979,
+  "probe_orders_per_stage": 50,
+  "baseline_1k": {
+    "label": "1k",
+    "total_orders_in_db": 1050,
+    "dispatch_latency_ms": {
+      "count": 50,
+      "p50": 9.9,
+      "p95": 18,
+      "p99": 32.8,
+      "max": 32.8
+    }
+  },
+  "at_50k": {
+    "label": "50k",
+    "total_orders_in_db": 50100,
+    "dispatch_latency_ms": {
+      "count": 50,
+      "p50": 8.6,
+      "p95": 12.7,
+      "p99": 14.8,
+      "max": 14.8
+    }
+  },
+  "table_stats": {
+    "orders_size": "20 MB",
+    "assignments_size": "9872 kB",
+    "order_events_size": "9992 kB",
+    "orders_rows": 50100,
+    "assignments_rows": 50000,
+    "order_events_rows": 50600
+  },
+  "audit_elapsed_ms": 191,
+  "sql_invariants_16_checks": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0
+  },
+  "sql_invariant_violations": 0,
+  "total_elapsed_ms": 10132,
+  "passed": true,
+  "methodology_notes": [
+    "Accelerated synthetic SQL bulk load models one full city-day (~50,000 terminal orders with matching COMPLETED assignments and DELIVERED events) rather than 24 hours of live traffic.",
+    "ANALYZE runs after bulk loading so PostgreSQL planner statistics reflect production autovacuum state.",
+    "All 16 SQL invariants are verified against the complete 50,000+ row historical database."
+  ],
+  "reproduction_command": "pnpm exec tsx scripts/bench-endurance-50k.ts --rows=50000"
+}

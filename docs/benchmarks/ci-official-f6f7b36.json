@@ -1,0 +1,122 @@
+{
+  "runId": "run_1798282207371_ba0f280a",
+  "idsManifest": "reports/sim-run_1798282207371_ba0f280a-ids.json",
+  "scenario": "eval",
+  "clockSource": {
+    "clientLatencies": "performance.now() (monotonic)",
+    "dbLatencies": "PostgreSQL offered_at - ready_at scoped to run orderIds"
+  },
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 42,
+    "target": "http://127.0.0.1:3000"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.6,
+    "totalSimulationElapsedSec": 128.6,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 20.78,
+    "totalLocationPings": 2672
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 300,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 0,
+    "httpErrors": 1,
+    "expectedBusinessConflicts": 1,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 0,
+    "unclassifiedErrors": 0,
+    "totalRetries": 0,
+    "retriesSucceeded": 0,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 118
+  },
+  "latencyMs": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 6,
+      "p95": 13,
+      "p99": 30,
+      "max": 71
+    },
+    "locationPing": {
+      "count": 2672,
+      "p50": 2,
+      "p95": 3,
+      "p99": 6,
+      "max": 21
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 5,
+      "p95": 11,
+      "p99": 20,
+      "max": 25
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 8,
+      "p95": 14,
+      "p99": 22,
+      "max": 49
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 556,
+      "p95": 973,
+      "p99": 1018,
+      "max": 1029
+    },
+    "offerAccept": {
+      "count": 301,
+      "p50": 11,
+      "p95": 19,
+      "p99": 26,
+      "max": 28
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 574,
+      "p95": 987,
+      "p99": 1032,
+      "max": 1457
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 8632,
+      "p95": 9034,
+      "p99": 9070,
+      "max": 9498
+    }
+  },
+  "errors": [
+    {
+      "timestamp": "2026-12-26T10:51:43.979Z",
+      "reqId": "sim-run_1798282207371_ba0f280a-12560",
+      "serverRequestId": "sim-run_1798282207371_ba0f280a-12560",
+      "method": "POST",
+      "path": "/api/riders/5a49edf8-a331-47a9-a8d8-f1127c660006/offers/4e9e0239-4a8b-4644-92f2-175abaf84034/accept",
+      "statusCode": 409,
+      "errorCode": "BATCH_INCOMPATIBLE",
+      "errorMessage": "Batch compatibility changed before acceptance; offer released and order re-dispatched",
+      "causeCode": null,
+      "causeMessage": null,
+      "classification": "EXPECTED_CONFLICT",
+      "attempts": 1,
+      "retried": false,
+      "eventuallySucceeded": false
+    }
+  ],
+  "invariants": null,
+  "timestamp": "2026-12-26T10:52:23.092Z"
+}

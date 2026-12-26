@@ -99,10 +99,13 @@ else
 end
 redis.call('EXPIRE', metaKey, metaTtlSec)
 
-local eventPayload = string.format(
-  '{"type":"rider_location","rider_id":"%s","lat":%s,"lng":%s,"ts_ms":%d}',
-  riderId, lat, lng, nowMs
-)
+local eventPayload = cjson.encode({
+  type = 'rider_location',
+  rider_id = riderId,
+  lat = nextLat,
+  lng = nextLng,
+  ts_ms = nowMs,
+})
 redis.call('PUBLISH', opsChannel, eventPayload)
 
 return { nowMs, wasOnline, 1, 'OK' }

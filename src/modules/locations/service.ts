@@ -552,20 +552,13 @@ export async function searchFreshNearbyRiders(params: {
   return fresh;
 }
 
-export async function getRiderHeartbeatStatus(
-  riderId: string,
-  offlineSeconds?: number,
-): Promise<RiderHeartbeatStatus> {
-  const env = getEnv();
-  const offlineMs = (offlineSeconds ?? env.RIDER_OFFLINE_SECONDS) * 1000;
-  const redis = getRedis();
-
-  const [serverNowMs, scoreStr, meta] = await Promise.all([
-    getRedisServerTimeMs(),
-    redis.zscore(RedisKeys.ridersHeartbeat, riderId),
-    redis.hgetall(RedisKeys.riderMeta(riderId)),
-  ]);
-
+function parseHeartbeatMeta(
+  serverNowMs: number,
+  scoreStr: string | null | undefined,
+  meta: Record<string, string>,
+  staleSeconds: number,
+  offlineSeconds: number,
+): RiderHeartbeatStatus {
   const lat = meta.lat !== undefined ? Number(meta.lat) : null;
   const lng = meta.lng !== undefined ? Number(meta.lng) : null;
   const accuracyRaw = meta.accuracy_m !== undefined && meta.accuracy_m !== '' ? Number(meta.accuracy_m) : null;
@@ -578,7 +571,7 @@ export async function getRiderHeartbeatStatus(
       ? Math.max(0, Math.round((serverNowMs - lastMoveMs) / 1000))
       : null;
 
-  if (scoreStr === null) {
+  if (scoreStr === null || scoreStr === undefined) {
     return {
       isOnline: false,
       isStale: true,
@@ -594,11 +587,7 @@ export async function getRiderHeartbeatStatus(
     };
   }
   const ageMs = Math.max(0, serverNowMs - Number(scoreStr));
-  const freshness = classifyRiderFreshness(
-    ageMs,
-    env.GPS_STALE_SECONDS,
-    offlineSeconds ?? env.RIDER_OFFLINE_SECONDS,
-  );
+  const freshness = classifyRiderFreshness(ageMs, staleSeconds, offlineSeconds);
   return {
     isOnline: freshness.isOnline,
     isStale: freshness.isStale,
@@ -612,6 +601,67 @@ export async function getRiderHeartbeatStatus(
     accuracyM,
     speedMps,
   };
+}
+
+/**
+ * Fetches heartbeat freshness and last coordinates for many riders in 3 Valkey
+ * round-trips (`TIME`, `ZMSCORE`, and a single pipelined `HMGET` batch).
+ */
+export async function getRiderHeartbeatsBatch(
+  riderIds: string[],
+  offlineSeconds?: number,
+): Promise<Map<string, RiderHeartbeatStatus>> {
+  const result = new Map<string, RiderHeartbeatStatus>();
+  if (riderIds.length === 0) return result;
+
+  const env = getEnv();
+  const offSec = offlineSeconds ?? env.RIDER_OFFLINE_SECONDS;
+  const redis = getRedis();
+
+  const [serverNowMs, scores] = await Promise.all([
+    getRedisServerTimeMs(),
+    redis.zmscore(RedisKeys.ridersHeartbeat, ...riderIds),
+  ]);
+
+  const pipe = redis.pipeline();
+  for (const id of riderIds) {
+    pipe.hmget(RedisKeys.riderMeta(id), 'lat', 'lng', 'accuracy_m', 'speed_mps', 'last_move_ms');
+  }
+  const replies = await pipe.exec();
+
+  for (let i = 0; i < riderIds.length; i++) {
+    const id = riderIds[i]!;
+    const reply = replies?.[i];
+    const values = reply && !reply[0] ? (reply[1] as Array<string | null> | null) : null;
+    const meta: Record<string, string> = {};
+    if (values) {
+      if (values[0] !== null && values[0] !== undefined) meta.lat = values[0];
+      if (values[1] !== null && values[1] !== undefined) meta.lng = values[1];
+      if (values[2] !== null && values[2] !== undefined) meta.accuracy_m = values[2];
+      if (values[3] !== null && values[3] !== undefined) meta.speed_mps = values[3];
+      if (values[4] !== null && values[4] !== undefined) meta.last_move_ms = values[4];
+    }
+    result.set(id, parseHeartbeatMeta(serverNowMs, scores[i], meta, env.GPS_STALE_SECONDS, offSec));
+  }
+
+  return result;
+}
+
+export async function getRiderHeartbeatStatus(
+  riderId: string,
+  offlineSeconds?: number,
+): Promise<RiderHeartbeatStatus> {
+  const env = getEnv();
+  const offSec = offlineSeconds ?? env.RIDER_OFFLINE_SECONDS;
+  const redis = getRedis();
+
+  const [serverNowMs, scoreStr, meta] = await Promise.all([
+    getRedisServerTimeMs(),
+    redis.zscore(RedisKeys.ridersHeartbeat, riderId),
+    redis.hgetall(RedisKeys.riderMeta(riderId)),
+  ]);
+
+  return parseHeartbeatMeta(serverNowMs, scoreStr, meta, env.GPS_STALE_SECONDS, offSec);
 }
 
 /**

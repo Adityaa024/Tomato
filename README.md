@@ -587,7 +587,7 @@ docker exec tomato-api node dist/scripts/seed-marketplace.js
 
 ## Honest AI Usage Log
 
-Over this solo build (**December 21–26, 2026**, `84` commits), I used **Google Antigravity (Gemini)** across three main workflows — primary full-stack building (`1b3b4e0a`), independent adversarial judging (`30d9d09c`), and stabilization, product QA, scale profiling, and zero-trust auditing (`c9c12d89`) — while retaining ownership of product scope, architecture decisions, safety rules, and verification acceptance criteria.
+Over this solo build (**December 21–27, 2026**, `94` commits), I used **Google Antigravity (Gemini)** across three main workflows — primary full-stack building (`1b3b4e0a`), independent adversarial judging (`30d9d09c`), and stabilization, product QA, scale profiling, and zero-trust auditing (`c9c12d89`) — while retaining ownership of product scope, architecture decisions, safety rules, and verification acceptance criteria.
 
 ### How I Split Responsibility
 - **My decisions & direction:** Setting the exact problem statement contract and non-negotiable eval hooks; requiring an original implementation with zero copied code; choosing PostgreSQL 17 + `pg-boss` transactional queueing, Valkey GEO + Lua on the GPS hot path, strict global lock ordering, and Haversine ETA (`1.25`, `20 km/h`); rejecting "AI-generated" UI styling and demanding all 4 roles; catching the cross-city delivery bug and customer-rider disconnect manually; deciding to migrate to Azure VM + Caddy HTTPS; requiring read-only `demo_admin` instead of publishing privileged admin credentials; insisting on separate-process Linux profiling instead of trusting laptop numbers; preserving rollback tags and historical anomalies honestly rather than weakening checks.

@@ -178,7 +178,7 @@ export function verifyGroundedAnswer(
 
   // 6. Invented refund / compensation promises when payment is not refunded
   const hasRefundClaim =
-    /(?<!\bno\s)(?<!\bnot\s)(?<!\bcannot\s)(?<!\bcan't\s)\b(?:refund (?:has been |was |is )?(?:issued|processed|completed|approved|initiated)|i have (?:issued|approved|processed) (?:a |your )?refund|compensation (?:has been |was )?(?:issued|added|approved))\b/.test(
+    /(?<!\bno\s)(?<!\bnot\s)(?<!\bcannot\s)(?<!\bcan't\s)(?<!\bwon't\s)(?<!\bnever\s)\b(?:refund(?:\s+(?:has been|was|is|already))?\s+(?:issued|processed|completed|approved|initiated|confirmed|credited)|(?:issued|approved|processed|initiated|confirmed|credited)\s+(?:a|your|the)(?:\s+[\w₹$€£.,-]+){0,3}\s+refund|refunded\s+(?:your|the)\s+(?:order|payment|amount|full|partial)|compensation(?:\s+(?:has been|was|is))?\s+(?:issued|added|approved|credited))\b/.test(
       lower,
     );
   const hasRefundedRecord =

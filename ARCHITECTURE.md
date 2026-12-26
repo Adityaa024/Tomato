@@ -131,7 +131,7 @@ stateDiagram-v2
     READY --> PICKED_UP: Assigned Rider (prunes completed PICKUP stop)
     PICKED_UP --> DELIVERED: Assigned Rider (releases active_count once)
     PLACED --> CANCELLED: Customer / Restaurant / Admin
-    ACCEPTED --> CANCELLED: Customer / Restaurant / Admin
+    ACCEPTED --> CANCELLED: Restaurant / Admin
     READY --> CANCELLED: Restaurant / Admin (releases offer/assignment)
     DELIVERED --> [*]
     CANCELLED --> [*]

@@ -33,11 +33,10 @@ const SSE_STREAM_PATHS: Record<
     authNote:
       'Authenticate via `Authorization: Bearer <jwt>` or a single-use 20-second `?ticket=` from `POST /api/orders/{id}/track-ticket`.',
     example: [
-      'id: 1',
+      'id: 42',
       'event: snapshot',
       'data: {"order_id":"11111111-1111-4111-8111-111111111111","status":"PICKED_UP","payment_status":"SUCCEEDED","dispatch_status":"ASSIGNED","assigned_rider_id":"22222222-2222-4222-8222-222222222222","rider_location":{"lat":28.6155,"lng":77.209,"is_online":true,"is_stale":false,"gps_status":"ONLINE","age_seconds":2},"eta":{"eta_seconds":420,"eta_status":"LIVE","distance_km":1.9,"method":"haversine_road_factor"}}',
       '',
-      'id: 2',
       'event: location',
       'data: {"order_id":"11111111-1111-4111-8111-111111111111","rider_id":"22222222-2222-4222-8222-222222222222","lat":28.617,"lng":77.211,"is_online":true,"is_stale":false,"gps_status":"ONLINE","updated_at":"2026-12-24T12:00:05.000Z"}',
       '',
@@ -342,6 +341,65 @@ export function enhanceOpenApiDocument<T extends object>(doc: T): T {
         enhanceCreateOrderOperation(op);
       }
 
+      if (method === 'post' && pathKey === '/api/payments/webhook') {
+        const params = Array.isArray(op.parameters)
+          ? [...(op.parameters as Array<Record<string, unknown>>)]
+          : [];
+        const sigParam = params.find(
+          (p) => p.in === 'header' && String(p.name).toLowerCase() === 'x-signature',
+        );
+        if (sigParam) {
+          sigParam.required = true;
+          sigParam.description =
+            'HMAC-SHA256 signature header in format `t=<unix_seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`. Missing or invalid signature returns `401`.';
+        } else {
+          params.push({
+            name: 'X-Signature',
+            in: 'header',
+            required: true,
+            description:
+              'HMAC-SHA256 signature header in format `t=<unix_seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`. Missing or invalid signature returns `401`.',
+            schema: { type: 'string' },
+          });
+        }
+        op.parameters = params;
+        op.requestBody = {
+          required: true,
+          description: 'Signed payment webhook JSON payload (verified over unmodified raw bytes).',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['id', 'type', 'data'],
+                properties: {
+                  id: { type: 'string', description: 'Provider event ID (used for idempotent deduplication).' },
+                  type: { type: 'string', enum: ['payment.succeeded', 'payment.failed'] },
+                  data: {
+                    type: 'object',
+                    required: ['order_id', 'amount'],
+                    properties: {
+                      order_id: { type: 'string', format: 'uuid' },
+                      amount: {
+                        oneOf: [{ type: 'number', minimum: 0 }, { type: 'string' }],
+                        description: 'Major currency amount matching the order total.',
+                      },
+                    },
+                  },
+                },
+              },
+              example: {
+                id: 'evt_pay_12345',
+                type: 'payment.succeeded',
+                data: {
+                  order_id: '11111111-1111-4111-8111-111111111111',
+                  amount: 499,
+                },
+              },
+            },
+          },
+        };
+      }
+
       if (method === 'get' && SSE_STREAM_PATHS[pathKey]) {
         const sseMeta = SSE_STREAM_PATHS[pathKey]!;
         const params = Array.isArray(op.parameters)
@@ -378,7 +436,7 @@ export function enhanceOpenApiDocument<T extends object>(doc: T): T {
             'Bodyless action endpoint. Supports omitted body (no `Content-Type`), `application/json` with `{}` or empty body, and `application/octet-stream` strictly with 0 bytes (`Content-Length: 0`). Non-empty `application/octet-stream` fails with `415 UNSUPPORTED_MEDIA_TYPE`.',
           content: {
             'application/json': {
-              schema: { type: 'object', additionalProperties: false },
+              schema: { type: 'object', additionalProperties: true },
               example: {},
             },
             'application/octet-stream': {

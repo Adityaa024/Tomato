@@ -95,6 +95,21 @@ export interface ReplayableOrderEvent {
  * Last-Event-ID cursor. Never leaks events from another order; returns empty when the
  * supplied cursor does not belong to `orderId`.
  */
+/**
+ * Returns the latest durable order_events.id for an order so SSE status/dispatch
+ * frames preserve Last-Event-ID monotonicity without using connection-local counters.
+ */
+export async function getLatestOrderEventId(orderId: string): Promise<number | null> {
+  const db = getDb();
+  const [latest] = await db
+    .select({ id: orderEvents.id })
+    .from(orderEvents)
+    .where(eq(orderEvents.orderId, orderId))
+    .orderBy(desc(orderEvents.id))
+    .limit(1);
+  return latest ? Number(latest.id) : null;
+}
+
 export async function getReplayableOrderEvents(
   orderId: string,
   lastEventId: number,

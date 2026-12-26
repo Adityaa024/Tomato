@@ -121,6 +121,10 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
           return { orders: [] };
         }
         conditions.push(eq(orders.assignedRiderId, claims.riderId));
+      } else if (claims.role === 'admin') {
+        // Admins may inspect all orders across actors.
+      } else {
+        throw Errors.forbidden('FORBIDDEN_ROLE', 'Role is not permitted to list orders');
       }
       if (req.query.status) {
         conditions.push(eq(orders.status, req.query.status));

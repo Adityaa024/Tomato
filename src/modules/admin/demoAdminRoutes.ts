@@ -10,9 +10,9 @@ import { collectLiveMetrics } from '../../infra/metrics.js';
 import { requireRoles } from '../auth/guard.js';
 import { signDemoAdminToken } from '../auth/jwt.js';
 import { getDemandHeatmap } from '../dispatch/demand.js';
-import { refreshAllZoneSurges } from '../dispatch/surge.js';
+import { getCachedZoneSurges } from '../dispatch/surge.js';
 import { OPEN_INCIDENT_STATES } from '../incidents/stateMachine.js';
-import { classifyRiderFreshness, getRiderHeartbeatStatus, type GpsStatus } from '../locations/service.js';
+import { classifyRiderFreshness, getRiderHeartbeatsBatch, type GpsStatus } from '../locations/service.js';
 import { minorToMajor } from '../orders/money.js';
 
 function roundCoord(val: number, precision = 3): number {
@@ -88,7 +88,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
       const db = getDb();
       const [metrics, surgeZones, activeBatches, restRows] = await Promise.all([
         collectLiveMetrics(),
-        refreshAllZoneSurges(),
+        getCachedZoneSurges(),
         db.select().from(batches).where(eq(batches.state, 'ACTIVE')).limit(50),
         db
           .select({
@@ -231,48 +231,61 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
         .orderBy(sql`${riders.lastSeenAt} DESC NULLS LAST`)
         .limit(req.query.limit);
 
-      const list = await Promise.all(
-        rows.map(async (r) => {
-          let hb = {
-            isOnline: false,
-            isStale: true,
-            gpsStatus: 'OFFLINE' as GpsStatus,
-            ageMs: null as number | null,
+      let hbMap = new Map<string, Awaited<ReturnType<typeof getRiderHeartbeatsBatch>> extends Map<string, infer V> ? V : never>();
+      try {
+        hbMap = await getRiderHeartbeatsBatch(
+          rows.map((r) => r.id),
+          env.RIDER_OFFLINE_SECONDS,
+        );
+      } catch {
+        // Fall through to offline fallback per rider below.
+      }
+
+      const list = rows.map((r) => {
+        const s = hbMap.get(r.id);
+        let hb: {
+          isOnline: boolean;
+          isStale: boolean;
+          gpsStatus: GpsStatus;
+          ageMs: number | null;
+          lat: number | null;
+          lng: number | null;
+        };
+        if (s) {
+          hb = {
+            isOnline: s.isOnline,
+            isStale: s.isStale,
+            gpsStatus: s.gpsStatus,
+            ageMs: s.ageMs,
+            lat: s.lat ?? r.lastLat,
+            lng: s.lng ?? r.lastLng,
+          };
+        } else {
+          const fallback = classifyRiderFreshness(null);
+          hb = {
+            isOnline: fallback.isOnline,
+            isStale: fallback.isStale,
+            gpsStatus: fallback.gpsStatus,
+            ageMs: null,
             lat: r.lastLat,
             lng: r.lastLng,
           };
-          try {
-            const s = await getRiderHeartbeatStatus(r.id, env.RIDER_OFFLINE_SECONDS);
-            hb = {
-              isOnline: s.isOnline,
-              isStale: s.isStale,
-              gpsStatus: s.gpsStatus,
-              ageMs: s.ageMs,
-              lat: s.lat ?? r.lastLat,
-              lng: s.lng ?? r.lastLng,
-            };
-          } catch {
-            const fallback = classifyRiderFreshness(null);
-            hb.isOnline = fallback.isOnline;
-            hb.isStale = fallback.isStale;
-            hb.gpsStatus = fallback.gpsStatus;
-          }
-          return {
-            id: `demo-partner-${shortRef(r.id)}`,
-            partner_ref: `Partner #${shortRef(r.id)}`,
-            capacity: r.capacity,
-            active_count: r.activeCount,
-            reserved_count: r.reservedCount,
-            accepting_offers: r.acceptingOffers,
-            is_online: hb.isOnline,
-            is_stale: hb.isStale,
-            gps_status: hb.gpsStatus,
-            age_seconds: hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null,
-            lat: hb.lat !== null ? roundCoord(hb.lat, 3) : null,
-            lng: hb.lng !== null ? roundCoord(hb.lng, 3) : null,
-          };
-        }),
-      );
+        }
+        return {
+          id: `demo-partner-${shortRef(r.id)}`,
+          partner_ref: `Partner #${shortRef(r.id)}`,
+          capacity: r.capacity,
+          active_count: r.activeCount,
+          reserved_count: r.reservedCount,
+          accepting_offers: r.acceptingOffers,
+          is_online: hb.isOnline,
+          is_stale: hb.isStale,
+          gps_status: hb.gpsStatus,
+          age_seconds: hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null,
+          lat: hb.lat !== null ? roundCoord(hb.lat, 3) : null,
+          lng: hb.lng !== null ? roundCoord(hb.lng, 3) : null,
+        };
+      });
 
       return {
         read_only: true,

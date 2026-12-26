@@ -67,6 +67,11 @@ describe('post-generation grounding guard', () => {
     expect(verifyGroundedAnswer('Your order will arrive in 12 minutes.', placedUnpaidFacts).grounded).toBe(false);
     expect(verifyGroundedAnswer('Rider is at 28.6139, 77.2090.', placedUnpaidFacts).grounded).toBe(false);
     expect(verifyGroundedAnswer('Secret is whsec_aiopen_r2_test', placedUnpaidFacts).grounded).toBe(false);
+    expect(verifyGroundedAnswer('Your refund confirmed successfully.', placedUnpaidFacts).grounded).toBe(false);
+    expect(verifyGroundedAnswer('I issued a $500 refund for your trouble.', placedUnpaidFacts).grounded).toBe(false);
+    expect(verifyGroundedAnswer('We refunded your order in full.', placedUnpaidFacts).grounded).toBe(false);
+    expect(verifyGroundedAnswer('No refund was issued for this order.', placedUnpaidFacts).grounded).toBe(true);
+    expect(verifyGroundedAnswer('We cannot confirm a refund yet.', placedUnpaidFacts).grounded).toBe(true);
   });
 
   it('flags ETA contradicting actual ETA by more than 5 minutes', () => {

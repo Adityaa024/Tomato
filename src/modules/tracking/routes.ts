@@ -17,6 +17,7 @@ import {
   authorizeTrackingOrder,
   buildTrackingSnapshot,
   getActiveBatchStopsForEta,
+  getLatestOrderEventId,
   getReplayableOrderEvents,
 } from './service.js';
 import { consumeSseTicket, issueSseTicket, sseHub } from './sseHub.js';
@@ -94,8 +95,9 @@ async function authenticateStreamRequest(params: {
   throw Errors.unauthorized('MISSING_TOKEN', 'Authorization: Bearer <token> header or single-use ticket is required');
 }
 
-function formatSseFrame(id: number, event: string, data: unknown): string {
-  return `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+export function formatSseFrame(id: number | undefined, event: string, data: unknown): string {
+  const idLine = id && Number.isSafeInteger(id) && id > 0 ? `id: ${id}\n` : '';
+  return `${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
 export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -200,7 +202,6 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
       rawRes.flushHeaders();
 
       let closed = false;
-      let seq = 0;
       let lastVersion = 0;
       let currentStatus = '';
       let currentRiderId: string | null = null;
@@ -243,7 +244,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         if (droppable && rawRes.writableLength > SOFT_BACKPRESSURE_BYTES) {
           return false; // Shed stale GPS frames rather than growing unbounded RAM
         }
-        const frameId = explicitId && Number.isSafeInteger(explicitId) && explicitId > 0 ? explicitId : ++seq;
+        const frameId = explicitId && Number.isSafeInteger(explicitId) && explicitId > 0 ? explicitId : undefined;
         try {
           rawRes.write(formatSseFrame(frameId, event, data));
           return true;
@@ -360,7 +361,10 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
           if (evtVersion !== null && evtVersion < lastVersion) return;
 
           // Reconcile full authoritative state so assignment/rider/ETA stay 100% consistent.
-          const snap = await buildTrackingSnapshot(orderId, streamAuth.claims.role);
+          const [snap, latestEventId] = await Promise.all([
+            buildTrackingSnapshot(orderId, streamAuth.claims.role),
+            getLatestOrderEventId(orderId),
+          ]);
           if (!snap || closed) return;
           if (snap.version < lastVersion) return;
 
@@ -383,18 +387,23 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
             lastOfflineNotified = false;
           }
 
-          safeWrite(type === 'dispatch' ? 'dispatch' : 'status', {
-            order_id: orderId,
-            status: snap.status,
-            payment_status: snap.payment_status,
-            dispatch_status: snap.dispatch_status,
-            assigned_rider_id: snap.assigned_rider_id,
-            version: snap.version,
-            eta: snap.eta,
-            rider_location: snap.rider_location,
-            changed_status: prevStatus !== snap.status,
-            timestamp: snap.snapshot_at,
-          });
+          safeWrite(
+            type === 'dispatch' ? 'dispatch' : 'status',
+            {
+              order_id: orderId,
+              status: snap.status,
+              payment_status: snap.payment_status,
+              dispatch_status: snap.dispatch_status,
+              assigned_rider_id: snap.assigned_rider_id,
+              version: snap.version,
+              eta: snap.eta,
+              rider_location: snap.rider_location,
+              changed_status: prevStatus !== snap.status,
+              timestamp: snap.snapshot_at,
+            },
+            false,
+            latestEventId ?? undefined,
+          );
 
           if (TERMINAL_STATUSES.has(snap.status as 'DELIVERED' | 'CANCELLED')) {
             safeWrite('done', { order_id: orderId, status: snap.status, version: snap.version });

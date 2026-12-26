@@ -146,6 +146,89 @@ export async function computeZoneSurge(zoneId: string): Promise<ZoneSurgeMetrics
   return metrics;
 }
 
+const SURGE_CACHE_TTL_MS = 15_000;
+const SURGE_REFRESH_CONCURRENCY = 8;
+let surgeSnapshotCache: { data: ZoneSurgeMetrics[]; expiresAtMs: number } | null = null;
+let surgeSnapshotInFlight: Promise<ZoneSurgeMetrics[]> | null = null;
+
+/**
+ * Returns zone surge metrics using a short in-memory TTL cache + single-flight
+ * deduplication and pipelined Valkey reads before falling back to recomputation.
+ * Protects public read-only snapshots from N+1 sequential zone queries.
+ */
+export async function getCachedZoneSurges(maxAgeMs = SURGE_CACHE_TTL_MS): Promise<ZoneSurgeMetrics[]> {
+  const now = Date.now();
+  if (surgeSnapshotCache && surgeSnapshotCache.expiresAtMs > now) {
+    return surgeSnapshotCache.data;
+  }
+  if (surgeSnapshotInFlight) {
+    return surgeSnapshotInFlight;
+  }
+
+  surgeSnapshotInFlight = (async () => {
+    try {
+      const db = getDb();
+      const zones = await db
+        .selectDistinct({ zoneId: restaurants.zoneId })
+        .from(restaurants)
+        .where(eq(restaurants.isActive, true));
+
+      if (zones.length === 0) {
+        surgeSnapshotCache = { data: [], expiresAtMs: Date.now() + maxAgeMs };
+        return [];
+      }
+
+      const cachedByZone = new Map<string, ZoneSurgeMetrics>();
+      try {
+        const redis = getRedis();
+        const pipe = redis.pipeline();
+        for (const z of zones) {
+          pipe.hgetall(RedisKeys.surgeZone(z.zoneId));
+        }
+        const replies = await pipe.exec();
+        if (replies) {
+          for (let i = 0; i < zones.length; i++) {
+            const z = zones[i]!;
+            const row = replies[i];
+            if (!row || row[0]) continue;
+            const h = row[1] as Record<string, string> | null;
+            if (h && h.zone_id && h.surge_multiplier !== undefined && h.computed_at) {
+              cachedByZone.set(z.zoneId, {
+                zone_id: h.zone_id,
+                waiting_orders: Number(h.waiting_orders ?? 0),
+                online_riders: Number(h.online_riders ?? 0),
+                free_capacity_slots: Number(h.free_capacity_slots ?? 0),
+                demand_supply_ratio: Number(h.demand_supply_ratio ?? 0),
+                surge_multiplier: Number(h.surge_multiplier),
+                computed_at: h.computed_at,
+              });
+            }
+          }
+        }
+      } catch {
+        // Fall through to DB recomputation for uncached zones.
+      }
+
+      const missingZones = zones.filter((z) => !cachedByZone.has(z.zoneId));
+      for (let i = 0; i < missingZones.length; i += SURGE_REFRESH_CONCURRENCY) {
+        const chunk = missingZones.slice(i, i + SURGE_REFRESH_CONCURRENCY);
+        const computed = await Promise.all(chunk.map((z) => computeZoneSurge(z.zoneId)));
+        for (const m of computed) {
+          cachedByZone.set(m.zone_id, m);
+        }
+      }
+
+      const data = zones.map((z) => cachedByZone.get(z.zoneId)!);
+      surgeSnapshotCache = { data, expiresAtMs: Date.now() + maxAgeMs };
+      return data;
+    } finally {
+      surgeSnapshotInFlight = null;
+    }
+  })();
+
+  return surgeSnapshotInFlight;
+}
+
 /**
  * Refreshes surge metrics across all active zones with restaurants.
  */
@@ -157,8 +240,10 @@ export async function refreshAllZoneSurges(): Promise<ZoneSurgeMetrics[]> {
     .where(eq(restaurants.isActive, true));
 
   const results: ZoneSurgeMetrics[] = [];
-  for (const z of zones) {
-    results.push(await computeZoneSurge(z.zoneId));
+  for (let i = 0; i < zones.length; i += SURGE_REFRESH_CONCURRENCY) {
+    const chunk = zones.slice(i, i + SURGE_REFRESH_CONCURRENCY);
+    results.push(...(await Promise.all(chunk.map((z) => computeZoneSurge(z.zoneId)))));
   }
+  surgeSnapshotCache = { data: results, expiresAtMs: Date.now() + SURGE_CACHE_TTL_MS };
   return results;
 }

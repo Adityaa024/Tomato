@@ -208,7 +208,15 @@ export class OpenAiCompatProvider implements LlmProvider {
           function: {
             name: t.name,
             description: t.description,
-            parameters: { type: 'object', properties: {} },
+            parameters: {
+              type: 'object',
+              properties: Object.fromEntries(
+                Object.entries(t.parameters.properties).map(([k, v]) => [
+                  k,
+                  { type: v.type.toLowerCase(), description: v.description },
+                ]),
+              ),
+            },
           },
         })),
       }),

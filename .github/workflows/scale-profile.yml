@@ -16,7 +16,19 @@ on:
       workers:
         description: 'Number of separate dispatch worker OS processes'
         required: false
+        default: '1'
+      apis:
+        description: 'Number of separate Fastify API OS processes'
+        required: false
         default: '2'
+      pg_pool_max:
+        description: 'PG_POOL_MAX per API process'
+        required: false
+        default: '50'
+      poll_ms:
+        description: 'Rider offer poll interval in ms'
+        required: false
+        default: '250'
       worker_concurrency:
         description: 'WORKER_DISPATCH_CONCURRENCY per worker process'
         required: false
@@ -143,18 +155,24 @@ jobs:
       - name: Run progressive HTTP lifecycle profile (10, 25, 50, 100 rps + SSE)
         if: github.event.inputs.mode == 'profile'
         run: |
-          PORT=3000 node dist/src/server.js > reports/api.log 2>&1 &
-          API_PID=$!
+          API_PIDS=""
+          API_URLS=""
+          for a in $(seq 1 "${{ github.event.inputs.apis }}"); do
+            PORT=$((3000 + a))
+            PG_POOL_MAX="${{ github.event.inputs.pg_pool_max }}" PORT="$PORT" node dist/src/server.js > "reports/api-${a}.log" 2>&1 &
+            API_PIDS="$API_PIDS $!"
+            if [ -z "$API_URLS" ]; then API_URLS="http://127.0.0.1:${PORT}"; else API_URLS="${API_URLS},http://127.0.0.1:${PORT}"; fi
+          done
           WORKER_PIDS=""
           for w in $(seq 1 "${{ github.event.inputs.workers }}"); do
-            PG_POOL_MAX=30 node dist/src/worker.js > "reports/worker-${w}.log" 2>&1 &
+            PG_POOL_MAX=25 node dist/src/worker.js > "reports/worker-${w}.log" 2>&1 &
             WORKER_PIDS="$WORKER_PIDS $!"
           done
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3000/ready | grep -q '"worker":true'; then break; fi
+            if curl -sf http://127.0.0.1:3001/ready | grep -q '"worker":true'; then break; fi
             sleep 1
           done
-          curl -sf http://127.0.0.1:3000/ready | tee reports/ready.json
+          curl -sf http://127.0.0.1:3001/ready | tee reports/ready.json
 
           set +e
           ANY_FAIL=0
@@ -162,45 +180,51 @@ jobs:
             IFS=':' read -r RATE ORDS RIDERS RESTS <<< "$spec"
             echo "=== Stage ${RATE} rps / ${ORDS} orders ==="
             timeout 300 node dist/scripts/bench-scale-linux.js \
-              --base-url=http://127.0.0.1:3000 \
+              --base-url="$API_URLS" \
               --rate="$RATE" --orders="$ORDS" --riders="$RIDERS" --restaurants="$RESTS" --customers=200 \
-              --capacity=4 --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
+              --capacity=4 --poll-ms="${{ github.event.inputs.poll_ms }}" --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
               --with-sse=true --sse-max=100 --drain-timeout-sec=180 \
               --label="linux-${RATE}rps-${ORDS}" \
               --out="reports/scale-linux-${RATE}rps.json" || { echo "Stage ${RATE} rps exited non-zero"; ANY_FAIL=1; }
           done
           set -e
 
-          kill $API_PID $WORKER_PIDS 2>/dev/null || true
-          wait $API_PID $WORKER_PIDS 2>/dev/null || true
+          kill $API_PIDS $WORKER_PIDS 2>/dev/null || true
+          wait $API_PIDS $WORKER_PIDS 2>/dev/null || true
           exit $ANY_FAIL
 
       - name: Run 50,000 complete HTTP order lifecycles
         if: github.event.inputs.mode == 'full50k'
         run: |
-          PORT=3000 node dist/src/server.js > reports/api-50k.log 2>&1 &
-          API_PID=$!
+          API_PIDS=""
+          API_URLS=""
+          for a in $(seq 1 "${{ github.event.inputs.apis }}"); do
+            PORT=$((3000 + a))
+            PG_POOL_MAX="${{ github.event.inputs.pg_pool_max }}" PORT="$PORT" node dist/src/server.js > "reports/api-50k-${a}.log" 2>&1 &
+            API_PIDS="$API_PIDS $!"
+            if [ -z "$API_URLS" ]; then API_URLS="http://127.0.0.1:${PORT}"; else API_URLS="${API_URLS},http://127.0.0.1:${PORT}"; fi
+          done
           WORKER_PIDS=""
           for w in $(seq 1 "${{ github.event.inputs.workers }}"); do
-            PG_POOL_MAX=30 node dist/src/worker.js > "reports/worker-50k-${w}.log" 2>&1 &
+            PG_POOL_MAX=25 node dist/src/worker.js > "reports/worker-50k-${w}.log" 2>&1 &
             WORKER_PIDS="$WORKER_PIDS $!"
           done
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3000/ready | grep -q '"worker":true'; then break; fi
+            if curl -sf http://127.0.0.1:3001/ready | grep -q '"worker":true'; then break; fi
             sleep 1
           done
 
           RC=0
           timeout 1800 node dist/scripts/bench-scale-linux.js \
-            --base-url=http://127.0.0.1:3000 \
+            --base-url="$API_URLS" \
             --rate=100 --orders=50000 --riders=200 --restaurants=50 --customers=500 \
-            --capacity=4 --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
-            --poll-ms=120 --with-sse=true --sse-max=200 --drain-timeout-sec=300 \
+            --capacity=4 --poll-ms="${{ github.event.inputs.poll_ms }}" --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
+            --with-sse=true --sse-max=200 --drain-timeout-sec=300 \
             --label="linux-50k-100rps" \
             --out="reports/scale-linux-50k.json" || { echo "50k run exited non-zero"; RC=1; }
 
-          kill $API_PID $WORKER_PIDS 2>/dev/null || true
-          wait $API_PID $WORKER_PIDS 2>/dev/null || true
+          kill $API_PIDS $WORKER_PIDS 2>/dev/null || true
+          wait $API_PIDS $WORKER_PIDS 2>/dev/null || true
           exit $RC
 
       - name: Run sustained 2,000 GPS pings/sec (2 separate API processes)

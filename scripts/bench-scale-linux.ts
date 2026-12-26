@@ -29,7 +29,13 @@ function arg(name: string, fallback: string): string {
   return hit ? hit.slice(prefix.length) : fallback;
 }
 
-const BASE_URL = arg('base-url', 'http://127.0.0.1:3000').replace(/\/$/, '');
+const BASE_URLS = arg('base-url', 'http://127.0.0.1:3000')
+  .split(',')
+  .map((s) => s.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+const BASE_URL = BASE_URLS[0]!;
+let rrIdx = 0;
+const pickBase = () => BASE_URLS[(rrIdx++) % BASE_URLS.length]!;
 const DB_URL = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL ?? '';
 const REDIS_URL = process.env.REDIS_URL ?? process.env.TEST_REDIS_URL ?? '';
 const ORDERS = Number(arg('orders', '1000'));
@@ -284,6 +290,7 @@ async function main() {
     pg_active: number;
     pg_idle_tx: number;
     pg_total: number;
+    waits?: string;
   }> = [];
 
   const loopDelay = monitorEventLoopDelay({ resolution: 20 });
@@ -316,6 +323,14 @@ async function main() {
           WHERE datname = current_database()
         `)
       ).rows[0] as { total: number; active: number; idle_tx: number };
+      const waitRows = (
+        await pool.query(`
+          SELECT COALESCE(wait_event_type || ':' || wait_event, 'CPU') AS ev, COUNT(*)::int AS cnt
+          FROM pg_stat_activity
+          WHERE datname = current_database() AND state IN ('active', 'idle in transaction')
+          GROUP BY 1 ORDER BY 2 DESC LIMIT 5
+        `)
+      ).rows as Array<{ ev: string; cnt: number }>;
       if (pgRows.active > peakPgActive) peakPgActive = pgRows.active;
       if (pgRows.idle_tx > peakPgIdleInTx) peakPgIdleInTx = pgRows.idle_tx;
       if (pgRows.total > peakPgTotal) peakPgTotal = pgRows.total;
@@ -330,6 +345,7 @@ async function main() {
         pg_active: pgRows.active,
         pg_idle_tx: pgRows.idle_tx,
         pg_total: pgRows.total,
+        waits: waitRows.map((w) => `${w.ev}=${w.cnt}`).join(','),
       });
     } catch {
       // Non-fatal telemetry probe failure
@@ -355,7 +371,8 @@ async function main() {
     const task = (async () => {
       try {
         const t0 = performance.now();
-        const tr = await fetch(`${BASE_URL}/api/orders/${orderId}/track-ticket`, {
+        const targetBase = pickBase();
+        const tr = await fetch(`${targetBase}/api/orders/${orderId}/track-ticket`, {
           method: 'POST',
           headers: { authorization: `Bearer ${customerToken}` },
           signal: ac.signal,
@@ -368,7 +385,7 @@ async function main() {
         const { ticket } = (await tr.json()) as { ticket: string };
 
         const sr = await fetch(
-          `${BASE_URL}/api/orders/${orderId}/track?ticket=${encodeURIComponent(ticket)}`,
+          `${targetBase}/api/orders/${orderId}/track?ticket=${encodeURIComponent(ticket)}`,
           { signal: ac.signal },
         );
         if (!sr.ok || !sr.body) {
@@ -427,7 +444,7 @@ async function main() {
       while (running) {
         const sentAt = performance.now();
         riderLastPingAt.set(r.id, sentAt);
-        const pr = await fetch(`${BASE_URL}/api/riders/${r.id}/location`, {
+        const pr = await fetch(`${pickBase()}/api/riders/${r.id}/location`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${r.token}` },
           body: JSON.stringify({
@@ -453,7 +470,7 @@ async function main() {
       await sleep(Math.floor(DELIVERY_HOLD_MS / 2));
     }
     const p0 = performance.now();
-    const p1 = await fetch(`${BASE_URL}/api/orders/${orderId}/status`, {
+    const p1 = await fetch(`${pickBase()}/api/orders/${orderId}/status`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${riderToken}` },
       body: JSON.stringify({ status: 'PICKED_UP' }),
@@ -468,7 +485,7 @@ async function main() {
       await sleep(Math.ceil(DELIVERY_HOLD_MS / 2));
     }
     const d0 = performance.now();
-    const d1 = await fetch(`${BASE_URL}/api/orders/${orderId}/status`, {
+    const d1 = await fetch(`${pickBase()}/api/orders/${orderId}/status`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${riderToken}` },
       body: JSON.stringify({ status: 'DELIVERED' }),
@@ -487,7 +504,7 @@ async function main() {
       await sleep(i % POLL_MS);
       while (running) {
         const poll0 = performance.now();
-        const or = await fetch(`${BASE_URL}/api/riders/${r.id}/offers`, {
+        const or = await fetch(`${pickBase()}/api/riders/${r.id}/offers`, {
           headers: { authorization: `Bearer ${r.token}` },
         }).catch(() => null);
         if (!or?.ok) {
@@ -499,7 +516,7 @@ async function main() {
         const { offers } = (await or.json()) as { offers: Array<{ offer_id: string; order_id: string }> };
         for (const f of offers) {
           const a0 = performance.now();
-          const ar = await fetch(`${BASE_URL}/api/riders/${r.id}/offers/${f.offer_id}/accept`, {
+          const ar = await fetch(`${pickBase()}/api/riders/${r.id}/offers/${f.offer_id}/accept`, {
             method: 'POST',
             headers: { authorization: `Bearer ${r.token}` },
           }).catch(() => null);
@@ -529,7 +546,7 @@ async function main() {
     const cust = actors.customers[i % actors.customers.length]!;
     const rest = actors.restaurants[i % actors.restaurants.length]!;
     const t0 = performance.now();
-    const cr = await fetch(`${BASE_URL}/api/orders`, {
+    const cr = await fetch(`${pickBase()}/api/orders`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -564,7 +581,7 @@ async function main() {
       type: 'payment.succeeded',
       data: { order_id: ord.id, amount: 299 },
     });
-    const wr = await fetch(`${BASE_URL}/api/payments/webhook`, {
+    const wr = await fetch(`${pickBase()}/api/payments/webhook`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -579,7 +596,7 @@ async function main() {
     latWebhook.add(performance.now() - w0);
 
     const ac0 = performance.now();
-    const ar = await fetch(`${BASE_URL}/api/orders/${ord.id}/status`, {
+    const ar = await fetch(`${pickBase()}/api/orders/${ord.id}/status`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${rest.token}` },
       body: JSON.stringify({ status: 'ACCEPTED' }),
@@ -591,7 +608,7 @@ async function main() {
     latAcceptOrd.add(performance.now() - ac0);
 
     const r0 = performance.now();
-    const rr = await fetch(`${BASE_URL}/api/orders/${ord.id}/status`, {
+    const rr = await fetch(`${pickBase()}/api/orders/${ord.id}/status`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${rest.token}` },
       body: JSON.stringify({ status: 'READY' }),
@@ -710,6 +727,8 @@ async function main() {
     environment: {
       mode: 'separate_os_processes',
       base_url: BASE_URL,
+      base_urls: BASE_URLS,
+      api_process_count: BASE_URLS.length,
       ready_snapshot: readyBody,
       node_version: process.version,
       redis_used_memory: redisMemMatch ? redisMemMatch[1]?.trim() : 'unknown',

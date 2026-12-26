@@ -133,7 +133,7 @@ export function CustomerApp({
   const [addrLabel, setAddrLabel] = useState<'HOME' | 'WORK' | 'OTHER'>('HOME');
   const [addrHouse, setAddrHouse] = useState('');
   const [addrLandmark, setAddrLandmark] = useState('');
-  const [addrPin, setAddrPin] = useState<SelectedLocation | null>(DEFAULT_DELIVERY_LOC);
+  const [addrPin, setAddrPin] = useState<SelectedLocation | null>(null);
 
   // Marketplace discovery state
   const [restaurants, setRestaurants] = useState<MarketplaceRestaurant[]>([]);
@@ -554,20 +554,21 @@ export function CustomerApp({
 
   async function handleSaveAddress(e: React.FormEvent) {
     e.preventDefault();
-    if (!addrPin) return;
+    const pin = addrPin ?? deliveryLoc;
     setBusy('save-addr');
     try {
       const res = await api.createAddress({
         label: addrLabel,
         house_flat: addrHouse.trim() || undefined,
         landmark: addrLandmark.trim() || undefined,
-        formatted_address: addrPin.formattedAddress,
-        lat: addrPin.lat,
-        lng: addrPin.lng,
+        formatted_address: pin.formattedAddress,
+        lat: pin.lat,
+        lng: pin.lng,
         is_default: addresses.length === 0,
       });
       setAddrHouse('');
       setAddrLandmark('');
+      setAddrPin(null);
       await loadAddresses();
       setSelectedAddressId(res.address.id);
       setDeliveryLoc({
@@ -1367,7 +1368,7 @@ export function CustomerApp({
                 className="h-9 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs"
               />
             </div>
-            <Button type="submit" size="sm" disabled={busy === 'save-addr' || !addrPin}>
+            <Button type="submit" size="sm" disabled={busy === 'save-addr'}>
               {busy === 'save-addr' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Address'}
             </Button>
           </form>

@@ -273,6 +273,17 @@ export function AddressPicker({
     }
   }, [value?.lat, value?.lng]);
 
+  // Keep map & manual coordinate fields synced to active defaultCenter before user picks a pin.
+  useEffect(() => {
+    if (value || !defaultCenter) return;
+    setManualLat(String(defaultCenter.lat));
+    setManualLng(String(defaultCenter.lng));
+    if (mapRef.current && markerRef.current) {
+      markerRef.current.setLngLat([defaultCenter.lng, defaultCenter.lat]);
+      mapRef.current.jumpTo({ center: [defaultCenter.lng, defaultCenter.lat] });
+    }
+  }, [value, defaultCenter?.lat, defaultCenter?.lng]);
+
   function handleUseGps() {
     if (!navigator.geolocation) {
       setGeoMessage('Browser GPS is unavailable here. Search a place or drop a pin on the map.');

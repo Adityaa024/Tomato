@@ -200,9 +200,17 @@ describe('Final Release Focused Checks (perJobResults, SSE reconnect, GPS recove
     expect(await flushPendingRiderSnapshots()).toBe(0);
 
     // Simulate transient PG failure during micro-batch flush -> entries MUST be re-queued, not dropped!
+    // Use a fresh rider so the 15s per-rider snapshot throttle on actors.riders[0] does not skip enqueue.
+    const retryActor = await provisionEvalActors({
+      riders: 1,
+      restaurants: 0,
+      customers: 0,
+      near: { lat: 28.6255, lng: 77.2255 },
+      rider_capacity: 2,
+    });
     const retryLat = 28.6255;
     const retryLng = 77.2255;
-    const probe = actors.riders[0]!;
+    const probe = retryActor.riders[0]!;
     await recordRiderLocation({
       claims: { actorId: randomUUID(), role: 'rider', riderId: probe.id },
       riderId: probe.id,

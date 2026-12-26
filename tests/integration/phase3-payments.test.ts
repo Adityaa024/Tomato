@@ -123,8 +123,8 @@ describe('Phase 3 Integration — M6 Signed Payment Webhooks', () => {
     const staleSig = signWebhookPayload(WEBHOOK_SECRET, body, nowSec - 301).header;
     expect((await sendRawWebhook(body, staleSig)).statusCode).toBe(401);
 
-    // Future-dated replay (>300s ahead)
-    const futureSig = signWebhookPayload(WEBHOOK_SECRET, body, nowSec + 301).header;
+    // Future-dated replay (>300s ahead) — recompute now so prior requests crossing a second boundary cannot flake.
+    const futureSig = signWebhookPayload(WEBHOOK_SECRET, body, Math.floor(Date.now() / 1000) + 305).header;
     expect((await sendRawWebhook(body, futureSig)).statusCode).toBe(401);
 
     // Order must remain UNPAID after all failed attempts

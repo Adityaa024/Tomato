@@ -1,0 +1,60 @@
+{
+  "artifact_schema": "tomato-full-tracking-300sse-v1",
+  "audited_at": "2026-12-26T11:32:17.819Z",
+  "environment": "Local isolated HTTP (1 Fastify + worker + PG 17 + Valkey 8)",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "submit_window_sec": 120,
+    "bonuses_enabled": true
+  },
+  "t120_snapshot": {
+    "elapsed_sec": 120,
+    "delivered": 279,
+    "streams_established": 300,
+    "active_streams": 21,
+    "terminal_done": 279
+  },
+  "outcomes": {
+    "orders_delivered": 300,
+    "tracking_streams_established": 300,
+    "peak_simultaneous_streams": 24,
+    "terminal_done_observed": 300,
+    "total_sse_events": 3560,
+    "cross_order_leaks": 0,
+    "ownership_probe_blocked_403": true,
+    "max_observed_rider_load": 2,
+    "expected_conflicts": 0,
+    "http_errors": 0,
+    "server_errors": 0
+  },
+  "gps_to_sse_propagation_ms": {
+    "count": 430,
+    "p50": 13,
+    "p95": 48,
+    "p99": 81,
+    "max": 120
+  },
+  "elapsed_sec": 132.62,
+  "sql_invariants_17_checks": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0,
+    "historicalCapacityIntervalViolations": 0
+  },
+  "sql_invariant_violations": 0,
+  "passed": true
+}

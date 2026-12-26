@@ -1,0 +1,103 @@
+{
+  "artifact_schema": "tomato-profiles-abc-v1",
+  "audited_at": "2026-12-26T11:35:31.836Z",
+  "environment": "Local isolated HTTP (1 Fastify + worker + PG 17 + Valkey 8, all 3 bonuses ON)",
+  "results": {
+    "profile_a": {
+      "profile": "A_capacity_saturation",
+      "riders": 100,
+      "capacity": 2,
+      "max_system_slots": 200,
+      "orders": 300,
+      "saturation_phase": {
+        "total_used_slots": 200,
+        "max_rider_load": 2,
+        "waiting_orders": 100,
+        "offered_orders": 200
+      },
+      "final_delivered": 300,
+      "sql_invariants_17_checks": {
+        "doubleAssignments": 0,
+        "capacityViolations": 0,
+        "duplicatePendingOffers": 0,
+        "reservedCounterDrifts": 0,
+        "activeCounterDrifts": 0,
+        "orphanActiveBatches": 0,
+        "terminalOrdersWithActiveReservations": 0,
+        "expiredOffersIncorrectlyAccepted": 0,
+        "assignmentLifecycleInconsistencies": 0,
+        "paymentGateViolations": 0,
+        "historicalDoubleActiveOverlap": 0,
+        "invalidBatchMembership": 0,
+        "invalidRefundLifecycle": 0,
+        "missingRequiredOrderEvents": 0,
+        "queueDispatchStateInconsistencies": 0,
+        "invalidReassignmentAfterPickup": 0,
+        "historicalCapacityIntervalViolations": 0
+      },
+      "passed": true
+    },
+    "profile_b": {
+      "profile": "B_intentional_failures_real_30s_expiry",
+      "orders": 40,
+      "ignored_offers": 4,
+      "real_expired_offers": 4,
+      "late_accepts_rejected_409": 4,
+      "expected_409_conflicts": 0,
+      "final_delivered": 40,
+      "sql_invariants_17_checks": {
+        "doubleAssignments": 0,
+        "capacityViolations": 0,
+        "duplicatePendingOffers": 0,
+        "reservedCounterDrifts": 0,
+        "activeCounterDrifts": 0,
+        "orphanActiveBatches": 0,
+        "terminalOrdersWithActiveReservations": 0,
+        "expiredOffersIncorrectlyAccepted": 0,
+        "assignmentLifecycleInconsistencies": 0,
+        "paymentGateViolations": 0,
+        "historicalDoubleActiveOverlap": 0,
+        "invalidBatchMembership": 0,
+        "invalidRefundLifecycle": 0,
+        "missingRequiredOrderEvents": 0,
+        "queueDispatchStateInconsistencies": 0,
+        "invalidReassignmentAfterPickup": 0,
+        "historicalCapacityIntervalViolations": 0
+      },
+      "passed": true
+    },
+    "profile_c": {
+      "profile": "C_double_scale_200r_600o_120s",
+      "riders": 200,
+      "orders": 600,
+      "final_delivered": 600,
+      "expected_409_conflicts": 0,
+      "elapsed_sec": 127.81,
+      "db_ready_to_first_offer_ms": {
+        "p50_ms": "29.0",
+        "p95_ms": "85.1",
+        "p99_ms": "157.0"
+      },
+      "sql_invariants_17_checks": {
+        "doubleAssignments": 0,
+        "capacityViolations": 0,
+        "duplicatePendingOffers": 0,
+        "reservedCounterDrifts": 0,
+        "activeCounterDrifts": 0,
+        "orphanActiveBatches": 0,
+        "terminalOrdersWithActiveReservations": 0,
+        "expiredOffersIncorrectlyAccepted": 0,
+        "assignmentLifecycleInconsistencies": 0,
+        "paymentGateViolations": 0,
+        "historicalDoubleActiveOverlap": 0,
+        "invalidBatchMembership": 0,
+        "invalidRefundLifecycle": 0,
+        "missingRequiredOrderEvents": 0,
+        "queueDispatchStateInconsistencies": 0,
+        "invalidReassignmentAfterPickup": 0,
+        "historicalCapacityIntervalViolations": 0
+      },
+      "passed": true
+    }
+  }
+}

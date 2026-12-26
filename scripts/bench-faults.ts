@@ -8,6 +8,7 @@ import { closeDb, getDb, getPool } from '../src/infra/db.js';
 import { closeRedis, getRedis } from '../src/infra/redis.js';
 import { checkExtendedDispatchInvariants } from '../src/modules/dispatch/service.js';
 import { signWebhookPayload } from '../src/modules/payments/signature.js';
+import { assertDisposableEnvironment } from './_guard.js';
 
 /**
  * Controlled local fault-injection & recovery verification:
@@ -52,6 +53,7 @@ async function waitReady(baseUrl: string) {
 
 async function main() {
   resetEnvCacheForTests();
+  assertDisposableEnvironment({ databaseUrl: TEST_DB, redisUrl: TEST_REDIS, scriptName: 'bench-faults' });
   Object.assign(process.env, SHARED_ENV);
   loadEnv();
 

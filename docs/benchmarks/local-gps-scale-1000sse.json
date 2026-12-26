@@ -1,0 +1,90 @@
+{
+  "artifact_schema": "tomato-gps-scale-1000sse-v1",
+  "audited_at": "2026-12-26T11:36:57.390Z",
+  "environment": "Local isolated loopback (1 Fastify + PG 17 + Valkey 8, real HTTP POST /location)",
+  "rate_limit_enabled_for_bench": false,
+  "gps_tiers": [
+    {
+      "riders": 1000,
+      "elapsed_ms": 1744,
+      "pings_per_sec": 573.4,
+      "projected_5s_cadence_required_pps": 200,
+      "meets_5s_cadence_headroom": true,
+      "rejected_writes": 0,
+      "latency_ms": {
+        "count": 1000,
+        "p50": 126.8,
+        "p95": 256.6,
+        "p99": 344.4,
+        "max": 346.9
+      },
+      "event_loop_lag_p95_ms": 78.6,
+      "valkey_used_memory": "2.10M",
+      "stale_packet_rejected": true,
+      "nearest_query_returned_riders": 1000,
+      "rss_mb": 286
+    },
+    {
+      "riders": 5000,
+      "elapsed_ms": 5892,
+      "pings_per_sec": 848.7,
+      "projected_5s_cadence_required_pps": 1000,
+      "meets_5s_cadence_headroom": false,
+      "rejected_writes": 0,
+      "latency_ms": {
+        "count": 5000,
+        "p50": 101.9,
+        "p95": 141.1,
+        "p99": 271.1,
+        "max": 275.3
+      },
+      "event_loop_lag_p95_ms": 64.7,
+      "valkey_used_memory": "4.74M",
+      "stale_packet_rejected": true,
+      "nearest_query_returned_riders": 5000,
+      "rss_mb": 551
+    },
+    {
+      "riders": 10000,
+      "elapsed_ms": 14614,
+      "pings_per_sec": 684.3,
+      "projected_5s_cadence_required_pps": 2000,
+      "meets_5s_cadence_headroom": false,
+      "rejected_writes": 0,
+      "latency_ms": {
+        "count": 10000,
+        "p50": 119.9,
+        "p95": 236.4,
+        "p99": 327.2,
+        "max": 331.7
+      },
+      "event_loop_lag_p95_ms": 96.6,
+      "valkey_used_memory": "7.81M",
+      "stale_packet_rejected": true,
+      "nearest_query_returned_riders": 10000,
+      "rss_mb": 816
+    }
+  ],
+  "sse_1000_viewers": {
+    "target_viewers": 1000,
+    "connected": 1000,
+    "connection_success_rate": 1,
+    "cross_order_leaks": 0,
+    "snapshot_latency_ms": {
+      "count": 1000,
+      "p50": 214.4,
+      "p95": 273,
+      "p99": 281.3,
+      "max": 281.6
+    },
+    "rss_before_mb": 813,
+    "rss_peak_mb": 820,
+    "rss_delta_mb": 7,
+    "passed": true
+  },
+  "methodology_notes": [
+    "Every rider GPS ping executes a real authenticated HTTP POST /api/riders/:id/location (no direct Redis writes).",
+    "Projected 5s cadence headroom compares measured burst throughput (pings/s) against riderCount/5.",
+    "All 1,000 SSE viewers hold separate authenticated orders simultaneously against a single shared Valkey Pub/Sub subscriber socket."
+  ]
+}

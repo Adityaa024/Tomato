@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
-import { assignments, batches, orders, restaurants, riders } from '../../db/schema.js';
+import { assignments, batches, orderEvents, orders, restaurants, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
 import { Errors } from '../../infra/errors.js';
 import type { AuthClaims } from '../auth/jwt.js';
@@ -78,6 +78,78 @@ export async function authorizeTrackingOrder(claims: AuthClaims, orderId: string
   }
   await assertCanReadOrder(claims, order);
   return order;
+}
+
+export interface ReplayableOrderEvent {
+  id: number;
+  order_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  order_version: number;
+  created_at: string;
+}
+
+/**
+ * Fetches bounded durable order events strictly scoped to `orderId` after a verified
+ * Last-Event-ID cursor. Never leaks events from another order; returns empty when the
+ * supplied cursor does not belong to `orderId`.
+ */
+export async function getReplayableOrderEvents(
+  orderId: string,
+  lastEventId: number,
+  limit = 50,
+): Promise<{ events: ReplayableOrderEvent[]; latestEventId: number | null }> {
+  const db = getDb();
+  const [latest] = await db
+    .select({ id: orderEvents.id })
+    .from(orderEvents)
+    .where(eq(orderEvents.orderId, orderId))
+    .orderBy(desc(orderEvents.id))
+    .limit(1);
+  const latestEventId = latest ? Number(latest.id) : null;
+
+  if (!Number.isSafeInteger(lastEventId) || lastEventId <= 0) {
+    return { events: [], latestEventId };
+  }
+
+  // Verify cursor belongs strictly to this order before replaying (prevents ID probing).
+  const [cursor] = await db
+    .select({ id: orderEvents.id })
+    .from(orderEvents)
+    .where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.id, lastEventId)))
+    .limit(1);
+  if (!cursor) {
+    return { events: [], latestEventId };
+  }
+
+  const rows = await db
+    .select({
+      id: orderEvents.id,
+      orderId: orderEvents.orderId,
+      eventType: orderEvents.eventType,
+      fromStatus: orderEvents.fromStatus,
+      toStatus: orderEvents.toStatus,
+      orderVersion: orderEvents.orderVersion,
+      createdAt: orderEvents.createdAt,
+    })
+    .from(orderEvents)
+    .where(and(eq(orderEvents.orderId, orderId), gt(orderEvents.id, lastEventId)))
+    .orderBy(asc(orderEvents.id))
+    .limit(limit);
+
+  return {
+    events: rows.map((r) => ({
+      id: Number(r.id),
+      order_id: r.orderId,
+      event_type: r.eventType,
+      from_status: r.fromStatus,
+      to_status: r.toStatus,
+      order_version: r.orderVersion,
+      created_at: r.createdAt.toISOString(),
+    })),
+    latestEventId,
+  };
 }
 
 /**

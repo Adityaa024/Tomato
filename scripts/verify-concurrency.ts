@@ -22,6 +22,7 @@ import { createOrder, updateOrderStatus } from '../src/modules/orders/service.js
 import { processPaymentWebhook } from '../src/modules/payments/service.js';
 import { signWebhookPayload } from '../src/modules/payments/signature.js';
 import type { AuthClaims } from '../src/modules/auth/jwt.js';
+import { assertDisposableEnvironment } from './_guard.js';
 
 /**
  * Systematic real-PostgreSQL & Valkey concurrency verifier.
@@ -158,6 +159,7 @@ async function safeCancelOrDeliver(ctx: ShardCtx, orderId: string) {
 
 async function main() {
   resetEnvCacheForTests();
+  assertDisposableEnvironment({ databaseUrl: TEST_DB, redisUrl: TEST_REDIS, scriptName: 'verify-concurrency' });
   process.env.DATABASE_URL = TEST_DB;
   process.env.DATABASE_DIRECT_URL = TEST_DB;
   process.env.REDIS_URL = TEST_REDIS;

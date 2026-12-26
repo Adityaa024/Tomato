@@ -15,6 +15,7 @@ import { createOrder, updateOrderStatus } from '../src/modules/orders/service.js
 import { processPaymentWebhook } from '../src/modules/payments/service.js';
 import { signWebhookPayload } from '../src/modules/payments/signature.js';
 import type { AuthClaims } from '../src/modules/auth/jwt.js';
+import { assertDisposableEnvironment } from './_guard.js';
 
 /**
  * Local 50,000-order synthetic historical database & dispatch endurance benchmark.
@@ -129,6 +130,7 @@ async function runDispatchProbes(label: string, restId: string, restLat: number,
 
 async function main() {
   resetEnvCacheForTests();
+  assertDisposableEnvironment({ databaseUrl: TEST_DB, redisUrl: TEST_REDIS, scriptName: 'bench-endurance-50k' });
   process.env.DATABASE_URL = TEST_DB;
   process.env.DATABASE_DIRECT_URL = TEST_DB;
   process.env.REDIS_URL = TEST_REDIS;

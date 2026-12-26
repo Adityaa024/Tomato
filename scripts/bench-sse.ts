@@ -6,6 +6,7 @@ import { loadEnv, resetEnvCacheForTests } from '../src/config/env.js';
 import { closeDb, getPool } from '../src/infra/db.js';
 import { closeRedis, getRedis } from '../src/infra/redis.js';
 import { signWebhookPayload } from '../src/modules/payments/signature.js';
+import { assertDisposableEnvironment } from './_guard.js';
 
 /**
  * Real concurrent SSE scalability & isolation benchmark (50 / 100 / 300 subscribers).
@@ -119,6 +120,7 @@ async function runTier(baseUrl: string, count: number) {
 
 async function main() {
   resetEnvCacheForTests();
+  assertDisposableEnvironment({ databaseUrl: TEST_DB, redisUrl: TEST_REDIS, scriptName: 'bench-sse' });
   process.env.DATABASE_URL = TEST_DB;
   process.env.DATABASE_DIRECT_URL = TEST_DB;
   process.env.REDIS_URL = TEST_REDIS;

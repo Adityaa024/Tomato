@@ -17,6 +17,7 @@ import {
   authorizeTrackingOrder,
   buildTrackingSnapshot,
   getActiveBatchStopsForEta,
+  getReplayableOrderEvents,
 } from './service.js';
 import { consumeSseTicket, issueSseTicket, sseHub } from './sseHub.js';
 
@@ -155,7 +156,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['Tracking'],
         summary: 'Subscribe to live order status, assigned rider GPS, and dynamic ETA via Server-Sent Events',
         description:
-          'Server-Sent Events (`text/event-stream`) stream emitting `snapshot`, `status`, `dispatch`, `location`, `eta`, `rider_offline`, `auth_expired`, and terminal `done` events. Authenticate via `Authorization: Bearer <jwt>` or a single-use 20-second `?ticket=` from `POST /api/orders/:id/track-ticket`. Reconnect semantics: every new or resumed connection (including reconnects after missed status transitions) immediately sends an authoritative `snapshot` event hydrated from PostgreSQL + Valkey rather than replaying a historical event log.',
+          'Server-Sent Events (`text/event-stream`) stream emitting `snapshot`, `replay`, `status`, `dispatch`, `location`, `eta`, `rider_offline`, `auth_expired`, and terminal `done` events. Authenticate via `Authorization: Bearer <jwt>` or a single-use 20-second `?ticket=` from `POST /api/orders/:id/track-ticket`. Reconnect semantics: if a valid `Last-Event-ID` header matching an event on this exact order is provided, up to 50 missed durable lifecycle events are replayed as `event: replay` before sending the authoritative `snapshot` event (hydrated from PostgreSQL + Valkey with `id:` set to the latest durable order event ID). Invalid or cross-order cursors fall back cleanly to `snapshot`.',
         security: [{ bearerAuth: [] }],
         params: orderIdParamSchema,
         querystring: z.object({
@@ -232,7 +233,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       };
 
-      const safeWrite = (event: string, data: unknown, droppable = false): boolean => {
+      const safeWrite = (event: string, data: unknown, droppable = false, explicitId?: number): boolean => {
         if (closed || rawRes.writableEnded || rawRes.destroyed) return false;
         if (rawRes.writableLength > HARD_BACKPRESSURE_BYTES) {
           logger.warn({ orderId }, 'Closing slow SSE consumer exceeding hard buffer cap');
@@ -242,9 +243,9 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         if (droppable && rawRes.writableLength > SOFT_BACKPRESSURE_BYTES) {
           return false; // Shed stale GPS frames rather than growing unbounded RAM
         }
-        seq += 1;
+        const frameId = explicitId && Number.isSafeInteger(explicitId) && explicitId > 0 ? explicitId : ++seq;
         try {
-          rawRes.write(formatSseFrame(seq, event, data));
+          rawRes.write(formatSseFrame(frameId, event, data));
           return true;
         } catch {
           cleanup();
@@ -252,9 +253,25 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       };
 
-      const emitSnapshot = async () => {
-        const snap = await buildTrackingSnapshot(orderId, streamAuth.claims.role);
+      const rawLastEventIdHeader = req.headers['last-event-id'];
+      const parsedLastEventId =
+        typeof rawLastEventIdHeader === 'string' && /^\d+$/.test(rawLastEventIdHeader.trim())
+          ? Number(rawLastEventIdHeader.trim())
+          : 0;
+
+      const emitSnapshot = async (withReplay = false) => {
+        const [snap, replay] = await Promise.all([
+          buildTrackingSnapshot(orderId, streamAuth.claims.role),
+          getReplayableOrderEvents(orderId, withReplay ? parsedLastEventId : 0, 50),
+        ]);
         if (!snap || closed) return;
+
+        if (withReplay && replay.events.length > 0) {
+          for (const ev of replay.events) {
+            if (closed) return;
+            safeWrite('replay', ev, false, ev.id);
+          }
+        }
 
         lastVersion = Math.max(lastVersion, snap.version);
         currentStatus = snap.status;
@@ -274,7 +291,7 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
           lastOfflineNotified = false;
         }
 
-        safeWrite('snapshot', snap);
+        safeWrite('snapshot', snap, false, replay.latestEventId ?? undefined);
 
         if (TERMINAL_STATUSES.has(snap.status as 'DELIVERED' | 'CANCELLED')) {
           safeWrite('done', { order_id: orderId, status: snap.status, version: snap.version });
@@ -409,8 +426,8 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         logger.warn({ err, orderId }, 'SSE Valkey subscription failed; serving snapshot only');
       }
 
-      // 4. Send authoritative snapshot.
-      await emitSnapshot();
+      // 4. Replay bounded missed durable events (if valid Last-Event-ID belongs to this order) + send authoritative snapshot.
+      await emitSnapshot(true);
       bootstrapping = false;
 
       if (closed) return;

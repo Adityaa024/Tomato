@@ -57,6 +57,7 @@ export interface ExtendedDispatchInvariantReport extends DispatchInvariantReport
   missingRequiredOrderEvents: number;
   queueDispatchStateInconsistencies: number;
   invalidReassignmentAfterPickup: number;
+  historicalCapacityIntervalViolations: number;
 }
 
 function assertRiderOwnership(claims: AuthClaims, riderId: string): void {
@@ -1729,6 +1730,7 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
     missingEvents,
     queueStateBad,
     reassignAfterPickup,
+    histCapViolations,
   ] = await Promise.all([
     checkDispatchInvariants(),
     pool.query(`
@@ -1826,6 +1828,30 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
         GROUP BY o.id
       ) s
     `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM (
+        WITH ev AS (
+          SELECT a.rider_id, a.accepted_at AS ts, 1 AS delta
+          FROM assignments a
+          WHERE a.ended_at IS NULL OR a.ended_at > a.accepted_at
+          UNION ALL
+          SELECT a.rider_id, a.ended_at AS ts, -1 AS delta
+          FROM assignments a
+          WHERE a.ended_at IS NOT NULL AND a.ended_at > a.accepted_at
+        ),
+        running AS (
+          SELECT ev.rider_id, r.capacity,
+            SUM(ev.delta) OVER (
+              PARTITION BY ev.rider_id
+              ORDER BY ev.ts, ev.delta ASC
+              ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ) AS concurrent
+          FROM ev
+          JOIN riders r ON r.id = ev.rider_id
+        )
+        SELECT rider_id FROM running WHERE concurrent > capacity GROUP BY rider_id
+      ) s
+    `),
   ]);
 
   return {
@@ -1841,5 +1867,6 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
     missingRequiredOrderEvents: missingEvents.rows[0].cnt,
     queueDispatchStateInconsistencies: queueStateBad.rows[0].cnt,
     invalidReassignmentAfterPickup: reassignAfterPickup.rows[0].cnt,
+    historicalCapacityIntervalViolations: histCapViolations.rows[0].cnt,
   };
 }

@@ -112,7 +112,7 @@ jobs:
             --ping-interval-sec=5 \
             --clean-db=false
 
-      - name: Run 16-check SQL dispatch invariant audit
+      - name: Run 17-check SQL dispatch invariant audit
         run: |
           node dist/scripts/audit-invariants.js | tee reports/ci-invariants-audit.json
 

@@ -8,7 +8,7 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-f6f7b36-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/f6f7b36)
+[![App Revision](https://img.shields.io/badge/Deployed_App-2939140-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/2939140)
 [![Vitest](https://img.shields.io/badge/Vitest-32%2F32_Files_%7C_226%2F226_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -28,12 +28,16 @@
 
 ## 60-Second Proof Strip
 
-> **Deployed application revision:** [`f6f7b36`](https://github.com/Adityaa024/Tomato/commit/f6f7b36) (frontend bundle `index-B0Ar7x8Q.js`). Documentation/evidence-only commits after `f6f7b36` do not change application runtime behavior. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
+> **Deployed application revision:** [`2939140`](https://github.com/Adityaa024/Tomato/commit/2939140) (frontend bundle `index-B0Ar7x8Q.js`). Documentation/evidence-only commits after `2939140` do not change application runtime behavior. Every metric below is tied to its exact tested commit, environment, and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
-| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · **`19 / 19`** zero-import external evaluator checks passed (`7.71s`) | `f6f7b36` (live Azure HTTPS) |
-| **Clean Automated Suite** | **`31 / 31` files · `225 / 225` tests** passed in one uninterrupted run (`80.86s`), incl. `108` AI grounding scenarios | `f6f7b36` (CI [`51936131471`](https://github.com/Adityaa024/Tomato/actions/runs/51936131471) + local) |
+| **Live Production Health & Contract** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · **`19 / 19`** zero-import external evaluator checks passed | `2939140` (live Azure HTTPS) |
+| **Clean Automated Suite** | **`32 / 32` files · `226 / 226` tests** passed in one uninterrupted run (`100.91s`), incl. `109/109` AI grounding & `Last-Event-ID` SSE replay | `2939140` (CI [`51950646503`](https://github.com/Adityaa024/Tomato/actions/runs/51950646503) + local) |
+| **Live Azure HTTPS `2939140` (Latest)** | **`300 / 300` delivered** (`131.72s`), `2,627` pings, **`db_r2o p50: 32.0 / p95: 61.1 / p99: 71.1 / max: 110.0 ms`**, **`244` batched (`81.3%`)**, `0` `5xx`/network/retries, `2` expected `409 BATCH_INCOMPATIBLE` | `2939140` · [`azure-official-2939140-300of300.json`](docs/benchmarks/azure-official-2939140-300of300.json) |
+| **Live Azure 17-Check SQL Audit** | **`16 / 17` = `0` violations** (incl. sweep-line `historicalCapacityIntervalViolations = 0`; `1` preserved Dec 23 backdated manual delay-test fixture, `assign_count = 1`) | `2939140` (live `tomato-postgres`) |
+| **Real HTTP GPS Optimization (`RL ON`)** | `1k`: **`963.6 pps`** (`+68%`) · `5k`: **`1,348.7 pps`** (`+59%`, beats `1,000 pps`) · `10k`: **`1,340.5 pps`** (`+96%`, RSS `816→483 MB`, lag p95 `96.6→42.7 ms`, `0` `429`/rejected) · `2×` API `10k`: **`1,467.3 pps`** | [`local-gps-optimized-1000sse.json`](docs/benchmarks/local-gps-optimized-1000sse.json) |
+| **500,100-Row Historical DB Endurance** | `500,100` orders (`201 MB` / `71 MB` idx): `waiting` plan `0.035 ms`; **`17/17` full-DB audit in `2,517 ms` = `0`** (O(N) fix: cost `7.09B → 37.6K`, `2,773s` timeout → `852.7 ms`) | [`local-historical-scale.json`](docs/benchmarks/local-historical-scale.json) |
 | **Real-PG Concurrency Verifier** | **`10,750 / 10,750`** real PostgreSQL 17 + Valkey 8 concurrent race schedules (`2,598` unique parameterized signatures, `15` families + `1,000` chaos rounds, **`0` violations**, **`16/16` invariants = `0`**) | [`concurrency-verification.json`](docs/benchmarks/concurrency-verification.json) |
 | **OS-Process Fault Recovery (300o)** | **`300 / 300` delivered** (`0` lost, `59.15s`) across Worker 1 `SIGKILL` (`100/300`) + Valkey `FLUSHDB` (`200/300`), **`16/16` invariants = `0`** | [`local-fault-recovery-300.json`](docs/benchmarks/local-fault-recovery-300.json) |
 | **50,000-Order Historical Endurance** | `50,100` orders (`20 MB`): `dispatchOrder p50: 8.6 ms / p95: 12.7 ms / p99: 14.8 ms` (vs `9.9 / 18.0 / 32.8 ms` at `1,050`), **`16/16` audit in `191 ms` = `0`** | [`local-endurance-50k.json`](docs/benchmarks/local-endurance-50k.json) |
@@ -329,6 +333,7 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 
 | Run Type & Attribution | Commit / Run ID | `t = 120s` Snapshot | Final Drain | GPS Pings | `db_r2o` p50 / p95 / p99 | Batches | Errors (`415` / `5xx` / Expected `409`) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| **Live Azure HTTPS `2939140` (Latest)** | `2939140` · `run_1798290199945_36a31df4` | Submit `119.61s` | **`300 / 300`** (`131.72s`) | **`2,627`** (`p50: 170 / p95: 602 ms`) | **`32.0 / 61.1 / 71.1 ms`** (`max: 110`) | **`244` batched** | **`0 / 0 / 2`** *(0 retries)* |
 | **Live Azure HTTPS `f6f7b36` (Final)** | `f6f7b36` · `run_1798283497818_e2e2e2ac` | Submit `119.61s` | **`300 / 300`** (`129.19s`) | **`2,624`** (`p50: 76 / p95: 152 ms`) | **`31.0 / 52.0 / 85.0 ms`** | **`216` batched** | **`0 / 0 / 2`** *(0 retries)* |
 | **GitHub Actions CI `benchmark.yml`** | `f6f7b36` · [`51936967225`](https://github.com/Adityaa024/Tomato/actions/runs/51936967225) (`run_1798282207371_ba0f280a`) | Submit `119.60s` | **`300 / 300`** (`128.60s`) | **`2,672`** (`p50: 2 / p95: 3 ms`) | `r2o` client `556 / 973 ms` | Active | **`0 / 0 / 1`** *(16/16 inv = 0)* |
 | **Live Azure HTTPS `f6f7b36` (Earlier)** | `f6f7b36` · `run_1798282177803_b97d9191` | Submit `119.60s` | **`299 / 300`** (`139.24s`) | `2,554` | **`33.0 / 146.4 / 295.5 ms`** | `179` batched | **`0 / 0 / 1`** *(1 order stuck `ACCEPTED`)* |

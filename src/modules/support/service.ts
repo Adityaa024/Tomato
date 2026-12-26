@@ -141,7 +141,7 @@ export async function askOrderSupport(params: {
         toolTrace.push({ name: toolName, ok: true, summary: result });
       }
     }
-    answerText = buildDeterministicAnswer(input.question, facts);
+    answerText = buildDeterministicAnswer(input.question, facts, claims.role);
   }
 
   return {

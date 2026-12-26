@@ -157,6 +157,7 @@ jobs:
           curl -sf http://127.0.0.1:3000/ready | tee reports/ready.json
 
           set +e
+          ANY_FAIL=0
           for spec in "10:300:100:25" "25:500:150:50" "50:1000:200:50" "100:2000:200:50"; do
             IFS=':' read -r RATE ORDS RIDERS RESTS <<< "$spec"
             echo "=== Stage ${RATE} rps / ${ORDS} orders ==="
@@ -166,12 +167,13 @@ jobs:
               --capacity=4 --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
               --with-sse=true --sse-max=100 --drain-timeout-sec=180 \
               --label="linux-${RATE}rps-${ORDS}" \
-              --out="reports/scale-linux-${RATE}rps.json" || echo "Stage ${RATE} rps exited non-zero"
+              --out="reports/scale-linux-${RATE}rps.json" || { echo "Stage ${RATE} rps exited non-zero"; ANY_FAIL=1; }
           done
           set -e
 
           kill $API_PID $WORKER_PIDS 2>/dev/null || true
           wait $API_PID $WORKER_PIDS 2>/dev/null || true
+          exit $ANY_FAIL
 
       - name: Run 50,000 complete HTTP order lifecycles
         if: github.event.inputs.mode == 'full50k'
@@ -188,16 +190,18 @@ jobs:
             sleep 1
           done
 
+          RC=0
           timeout 1800 node dist/scripts/bench-scale-linux.js \
             --base-url=http://127.0.0.1:3000 \
             --rate=100 --orders=50000 --riders=200 --restaurants=50 --customers=500 \
             --capacity=4 --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
             --poll-ms=120 --with-sse=true --sse-max=200 --drain-timeout-sec=300 \
             --label="linux-50k-100rps" \
-            --out="reports/scale-linux-50k.json" || echo "50k run exited non-zero"
+            --out="reports/scale-linux-50k.json" || { echo "50k run exited non-zero"; RC=1; }
 
           kill $API_PID $WORKER_PIDS 2>/dev/null || true
           wait $API_PID $WORKER_PIDS 2>/dev/null || true
+          exit $RC
 
       - name: Run sustained 2,000 GPS pings/sec (2 separate API processes)
         if: github.event.inputs.mode == 'gps30m'
@@ -233,5 +237,10 @@ jobs:
         with:
           name: scale-${{ github.event.inputs.mode }}-${{ github.run_id }}
           path: |
-            reports/*
+            reports/runner-specs.txt
+            reports/ready.json
+            reports/scale-*.json
+            reports/gps-sustained-*.json
+            reports/linux-historical-*.json
+            reports/*.log
           retention-days: 30

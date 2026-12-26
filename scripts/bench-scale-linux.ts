@@ -182,8 +182,20 @@ async function main() {
   const pool = getPool();
   const redis = getRedis();
 
+  // Verify target server is alive before resetting disposable state.
+  const readyResp = await fetch(`${BASE_URL}/ready`);
+  if (!readyResp.ok) {
+    throw new Error(`Target ${BASE_URL}/ready returned HTTP ${readyResp.status}`);
+  }
+  const readyBody = await readyResp.json();
+
   if (CLEAN_DB) {
+    // Preserve workerHeartbeat so /ready stays true across consecutive stages.
+    const savedBeat = await redis.get(RedisKeys.workerHeartbeat);
     await redis.flushdb();
+    if (savedBeat) {
+      await redis.set(RedisKeys.workerHeartbeat, savedBeat, 'EX', 30);
+    }
     await pool.query(`
       TRUNCATE TABLE refund_events, refunds, complaint_evidence, support_messages, support_conversations,
         incident_events, incidents, notifications, order_reviews, favourite_restaurants, customer_addresses,
@@ -193,13 +205,6 @@ async function main() {
     await pool.query(`DELETE FROM pgboss.job WHERE name IN ('dispatch.order', 'dispatch.offer-expire', 'dispatch.wake-nearby', 'dispatch.dlq')`);
     await redis.del(RedisKeys.ridersGeo, RedisKeys.ridersHeartbeat);
   }
-
-  // Verify target server is alive before generating load.
-  const readyResp = await fetch(`${BASE_URL}/ready`);
-  if (!readyResp.ok) {
-    throw new Error(`Target ${BASE_URL}/ready returned HTTP ${readyResp.status}`);
-  }
-  const readyBody = await readyResp.json();
 
   const center = { lat: 12.9716, lng: 77.5946 };
   const actors = await provisionInBatches(center);

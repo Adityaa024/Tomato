@@ -217,6 +217,8 @@ async function main() {
   let reqSeq = 0;
   let totalRetries = 0;
   let retriesSucceeded = 0;
+  let reconciliationChecks = 0;
+  let reconciliationRecovered = 0;
   let pingCount = 0;
   let sseEventsReceived = 0;
   let sseConnectedCount = 0;
@@ -229,12 +231,13 @@ async function main() {
   ): Promise<Response | null> {
     const idempotent = opts?.idempotent ?? false;
     const maxRetries = idempotent ? (opts?.maxRetries ?? 2) : 0;
+    let maxAttempts = 1 + maxRetries;
     const method = (init.method ?? 'GET').toUpperCase();
     const urlPath = url.replace(baseUrl, '');
     const reqId = `sim-${runId}-${++reqSeq}`;
     let attempt = 0;
 
-    while (attempt <= maxRetries) {
+    while (attempt < maxAttempts) {
       attempt += 1;
       const t0 = performance.now();
       const headers = new Headers(init.headers ?? {});
@@ -266,7 +269,7 @@ async function main() {
           res.status === 409 && errorCode !== null && EXPECTED_CONFLICT_CODES.has(errorCode);
         const isTransientServer = res.status === 502 || res.status === 503 || res.status === 504;
 
-        if (isTransientServer && attempt <= maxRetries) {
+        if (isTransientServer && attempt < maxAttempts) {
           totalRetries += 1;
           const backoffMs = Math.round(150 * 2 ** (attempt - 1) + rng() * 120);
           await sleep(backoffMs);
@@ -299,10 +302,12 @@ async function main() {
         return res;
       } catch (err) {
         const cause = extractCause(err);
-        // Safe to retry TCP connect timeouts even when maxRetries=0 because the HTTP request never reached the server.
-        const isConnectTimeout = cause.code === 'UND_ERR_CONNECT_TIMEOUT';
-        const effectiveMaxRetries = isConnectTimeout ? Math.max(maxRetries, 2) : maxRetries;
-        if (attempt <= effectiveMaxRetries) {
+        // Safe to retry TCP connect timeouts because the HTTP request never reached the server.
+        // Update maxAttempts directly so the while loop NEVER exits silently without logging.
+        if (cause.code === 'UND_ERR_CONNECT_TIMEOUT') {
+          maxAttempts = Math.max(maxAttempts, 3);
+        }
+        if (attempt < maxAttempts) {
           totalRetries += 1;
           const backoffMs = Math.round(150 * 2 ** (attempt - 1) + rng() * 120);
           await sleep(backoffMs);
@@ -328,6 +333,24 @@ async function main() {
       }
     }
     return null;
+  }
+
+  // Read authoritative server state after an ambiguous mutation response (never blindly retry non-idempotent transitions).
+  async function readOrderStatus(orderId: string, token: string): Promise<string | null> {
+    reconciliationChecks += 1;
+    const res = await timedFetch(
+      `${baseUrl}/api/orders/${orderId}`,
+      { method: 'GET', headers: { authorization: `Bearer ${token}` } },
+      undefined,
+      { idempotent: true, maxRetries: 2 },
+    );
+    if (!res?.ok) return null;
+    try {
+      const body = (await res.json()) as { status?: string };
+      return typeof body.status === 'string' ? body.status : null;
+    } catch {
+      return null;
+    }
   }
 
   // 1. Provision actors via official evaluator hook
@@ -602,21 +625,42 @@ async function main() {
       }
       st.status = 'PAID';
 
-      // Restaurant accepts
-      const accRes = await timedFetch(`${baseUrl}/api/orders/${ord.id}/status`, {
+      // Restaurant accepts (reconcile authoritative state on ambiguous response; never blindly retry)
+      let accRes = await timedFetch(`${baseUrl}/api/orders/${ord.id}/status`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${rest.token}` },
         body: JSON.stringify({ status: 'ACCEPTED' }),
       });
       if (!accRes?.ok) {
-        st.status = 'FAILED';
-        return;
+        const authStatus = await readOrderStatus(ord.id, rest.token);
+        if (authStatus === 'PLACED') {
+          accRes = await timedFetch(`${baseUrl}/api/orders/${ord.id}/status`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${rest.token}` },
+            body: JSON.stringify({ status: 'ACCEPTED' }),
+          });
+          if (accRes?.ok) reconciliationRecovered += 1;
+        } else if (authStatus === 'ACCEPTED') {
+          reconciliationRecovered += 1;
+          st.status = 'ACCEPTED';
+        } else if (authStatus === 'READY' || authStatus === 'PICKED_UP' || authStatus === 'DELIVERED') {
+          reconciliationRecovered += 1;
+          st.status = authStatus;
+          return;
+        } else {
+          st.status = 'FAILED';
+          return;
+        }
+        if (!accRes?.ok && st.status !== 'ACCEPTED') {
+          st.status = 'FAILED';
+          return;
+        }
       }
       st.status = 'ACCEPTED';
 
-      // Restaurant marks READY (monotonic clock for client-observed READY->offer / assign / delivery)
+      // Restaurant marks READY (reconcile authoritative state on ambiguous response; never blindly retry)
       st.readyAt = performance.now();
-      const readyRes = await timedFetch(
+      let readyRes = await timedFetch(
         `${baseUrl}/api/orders/${ord.id}/status`,
         {
           method: 'POST',
@@ -626,8 +670,30 @@ async function main() {
         latReadyHttp,
       );
       if (!readyRes?.ok) {
-        st.status = 'FAILED';
-        return;
+        const authStatus = await readOrderStatus(ord.id, rest.token);
+        if (authStatus === 'ACCEPTED') {
+          readyRes = await timedFetch(
+            `${baseUrl}/api/orders/${ord.id}/status`,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', authorization: `Bearer ${rest.token}` },
+              body: JSON.stringify({ status: 'READY' }),
+            },
+            latReadyHttp,
+          );
+          if (readyRes?.ok) reconciliationRecovered += 1;
+        } else if (authStatus === 'READY' || authStatus === 'PICKED_UP' || authStatus === 'DELIVERED') {
+          reconciliationRecovered += 1;
+          st.status = authStatus;
+          return;
+        } else {
+          st.status = 'FAILED';
+          return;
+        }
+        if (!readyRes?.ok) {
+          st.status = 'FAILED';
+          return;
+        }
       }
       st.status = 'READY';
     })();
@@ -741,6 +807,8 @@ async function main() {
       unclassifiedErrors,
       totalRetries,
       retriesSucceeded,
+      reconciliationChecks,
+      reconciliationRecovered,
       sseSampleStreamsConnected: sseConnectedCount,
       sseEventsReceived,
     },

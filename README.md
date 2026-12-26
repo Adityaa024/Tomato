@@ -8,8 +8,8 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-119fada-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/119fada)
-[![Vitest](https://img.shields.io/badge/Vitest-29%2F29_Files_%7C_115%2F115_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
+[![App Revision](https://img.shields.io/badge/Deployed_App-ecc58c1-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/ecc58c1)
+[![Vitest](https://img.shields.io/badge/Vitest-30%2F30_Files_%7C_116%2F116_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -28,13 +28,14 @@
 
 ## 60-Second Proof Strip
 
-> **Deployed application revision:** [`119fada`](https://github.com/Adityaa024/Tomato/commit/119fada) (frontend bundle `index-B0Ar7x8Q.js`). Documentation-only commits after `119fada` do not change application runtime behavior. Every metric below is tied to its exact tested commit and run ID — never merged across runs.
+> **Deployed application revision:** [`ecc58c1`](https://github.com/Adityaa024/Tomato/commit/ecc58c1) (frontend bundle `index-B0Ar7x8Q.js`). Documentation-only commits after `ecc58c1` do not change application runtime behavior. Every metric below is tied to its exact tested commit and run ID — never merged across runs.
 
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
-| **Live Production Health** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · `x-ratelimit-limit` active | `119fada` · `index-B0Ar7x8Q.js` |
-| **Clean Automated Suite** | **`29 / 29` files · `115 / 115` tests** *(incl. expanded B2/B1 & AI grounding suites)* | Current release (`28/29` + `phase4` solo pass) |
-| **SQL Dispatch Invariants** | **`11` checks** (`scripts/audit-invariants.ts`, incl. half-open `tstzrange` overlap) | Live + CI audited |
+| **Live Production Health** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · `x-ratelimit-limit` active | `ecc58c1` · `index-B0Ar7x8Q.js` |
+| **Clean Automated Suite** | **`30 / 30` files · `116 / 116` tests** passed in one uninterrupted run (`124.58s`) | `ecc58c1` (isolated local Vitest) |
+| **SQL Dispatch Invariants** | **`11 / 11` checks = `0` violations** (incl. half-open `tstzrange('[)')` overlap) | `ecc58c1` (live `tomato-postgres`) |
+| **Latest Live HTTPS Official Bench** | **`299 / 300` delivered** (`129.74s`, `1` client TCP connect timeout) · **`226` batched** · **`db_r2o p50: 31.0 ms / p95: 58.1 ms / p99: 91.1 ms`** | `ecc58c1` · `run_1798278789195_21d0c78f` |
 | **Raw Benchmark Archive** | Sanitized public HTTPS JSON artifacts under [`docs/benchmarks/`](docs/benchmarks/) | `99c8548` & `1280abf` |
 | **Official-Scale Workload** | **`100` riders · `300` orders · `300 / 300` delivered** (`+240` at `t=120s`, `129.71s` drain) | `c1857a6` · `run_1798134505302_765e179a` |
 | **GPS Ingestion & SSE** | **`2,634` pings** (`~4.92s` avg cadence) · **`10` concurrent SSE streams / `124` live events** | `c1857a6` · `run_1798134505302_765e179a` |

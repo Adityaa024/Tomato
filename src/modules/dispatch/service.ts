@@ -21,6 +21,7 @@ import {
   searchFreshNearbyRiders,
 } from '../locations/service.js';
 import { evaluateTwoOrderBatch } from './batching.js';
+import { computeDispatchJobPriority } from './surge.js';
 import { minorToMajor } from '../orders/money.js';
 import { haversineKm } from '../tracking/eta.js';
 import type { RiderOffersResponse } from './schemas.js';
@@ -42,6 +43,15 @@ export interface DispatchInvariantReport {
   duplicatePendingOffers: number;
   reservedCounterDrifts: number;
   activeCounterDrifts: number;
+}
+
+export interface ExtendedDispatchInvariantReport extends DispatchInvariantReport {
+  orphanActiveBatches: number;
+  terminalOrdersWithActiveReservations: number;
+  expiredOffersIncorrectlyAccepted: number;
+  assignmentLifecycleInconsistencies: number;
+  paymentGateViolations: number;
+  historicalDoubleActiveOverlap: number;
 }
 
 function assertRiderOwnership(claims: AuthClaims, riderId: string): void {
@@ -792,9 +802,16 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
         })
         .where(eq(orders.id, orderId));
 
+      const waitSec = initial.readyAt ? Math.max(0, (Date.now() - initial.readyAt.getTime()) / 1000) : 0;
+      const expandPriority = computeDispatchJobPriority({
+        basePriority: DISPATCH_PRIORITY.FRESH,
+        surgeMultiplier: currentSurgeMultiplier,
+        waitSeconds: waitSec,
+        enableSurge: env.ENABLE_SURGE,
+      });
       await queue.enqueueDispatchOrder(
         { orderId, round: nextRound },
-        { tx, priority: DISPATCH_PRIORITY.FRESH, singletonKey: `dispatch:${orderId}:r${nextRound}` },
+        { tx, priority: expandPriority, singletonKey: `dispatch:${orderId}:r${nextRound}` },
       );
     });
 
@@ -838,11 +855,18 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       })
       .where(eq(orders.id, orderId));
 
+    const waitSec = initial.readyAt ? Math.max(0, (Date.now() - initial.readyAt.getTime()) / 1000) : 0;
+    const retryPriority = computeDispatchJobPriority({
+      basePriority: DISPATCH_PRIORITY.RETRY,
+      surgeMultiplier: currentSurgeMultiplier,
+      waitSeconds: waitSec,
+      enableSurge: env.ENABLE_SURGE,
+    });
     await queue.enqueueDispatchOrder(
       { orderId, round: nextRound },
       {
         tx,
-        priority: DISPATCH_PRIORITY.RETRY,
+        priority: retryPriority,
         startAfterSeconds: delaySeconds,
         singletonKey: `dispatch:${orderId}:r${nextRound}`,
       },
@@ -1582,9 +1606,14 @@ export async function wakeNearbyWaitingOrders(zoneId: string, _riderId?: string)
       )
     : eq(restaurants.zoneId, zoneId);
 
-  // B2 Surge: prioritize highest surge-multiplier zones first, then freshest READY orders.
+  // B2 Surge: prioritize highest surge-multiplier zones first, then oldest waiting READY orders (starvation-free).
   const waiting = await db
-    .select({ id: orders.id, dispatchRound: orders.dispatchRound })
+    .select({
+      id: orders.id,
+      dispatchRound: orders.dispatchRound,
+      surgeMultiplier: orders.surgeMultiplier,
+      readyAt: orders.readyAt,
+    })
     .from(orders)
     .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
     .where(
@@ -1602,15 +1631,24 @@ export async function wakeNearbyWaitingOrders(zoneId: string, _riderId?: string)
         )`,
       ),
     )
-    .orderBy(desc(orders.surgeMultiplier), desc(orders.readyAt))
+    .orderBy(desc(orders.surgeMultiplier), asc(orders.readyAt))
     .limit(20);
 
+  const env = getEnv();
   const bucket = Math.floor(Date.now() / 15_000);
+  const nowMs = Date.now();
   let enqueued = 0;
   for (const ord of waiting) {
+    const waitSec = ord.readyAt ? Math.max(0, (nowMs - ord.readyAt.getTime()) / 1000) : 0;
+    const wakePriority = computeDispatchJobPriority({
+      basePriority: DISPATCH_PRIORITY.WAKE,
+      surgeMultiplier: ord.surgeMultiplier,
+      waitSeconds: waitSec,
+      enableSurge: env.ENABLE_SURGE,
+    });
     await queue.enqueueDispatchOrder(
       { orderId: ord.id, round: ord.dispatchRound },
-      { priority: DISPATCH_PRIORITY.WAKE, singletonKey: `dispatch:${ord.id}:wake:${bucket}` },
+      { priority: wakePriority, singletonKey: `dispatch:${ord.id}:wake:${bucket}` },
     );
     enqueued += 1;
   }
@@ -1618,7 +1656,8 @@ export async function wakeNearbyWaitingOrders(zoneId: string, _riderId?: string)
 }
 
 /**
- * Direct SQL invariant audit comparing counters against real rows.
+ * Direct SQL invariant audit comparing live counters against real rows (5 core checks).
+ * Kept strictly backward-compatible for callers expecting the original 5-field report.
  */
 export async function checkDispatchInvariants(): Promise<DispatchInvariantReport> {
   const pool = getPool();
@@ -1662,5 +1701,72 @@ export async function checkDispatchInvariants(): Promise<DispatchInvariantReport
     duplicatePendingOffers: dupOffers.rows[0].cnt,
     reservedCounterDrifts: resDrift.rows[0].cnt,
     activeCounterDrifts: actDrift.rows[0].cnt,
+  };
+}
+
+/**
+ * Extended SQL invariant audit (11 checks) covering live counters, batch/terminal
+ * integrity, payment gates, offer deadlines, and historical half-open interval overlaps.
+ */
+export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatchInvariantReport> {
+  const pool = getPool();
+  const [core, orphanBatches, terminalRes, expiredAccepted, lifecycleBad, payGateBad, histOverlap] =
+    await Promise.all([
+      checkDispatchInvariants(),
+      pool.query(`
+        SELECT COUNT(*)::int AS cnt FROM batches b
+        WHERE b.state = 'ACTIVE'
+          AND (
+            SELECT COUNT(*) FROM assignments a
+            WHERE a.batch_id = b.id AND a.state = 'ACTIVE' AND a.rider_id = b.rider_id
+          ) < 2
+      `),
+      pool.query(`
+        SELECT COUNT(*)::int AS cnt FROM orders o
+        WHERE o.status IN ('DELIVERED', 'CANCELLED')
+          AND (
+            EXISTS (SELECT 1 FROM dispatch_offers f WHERE f.order_id = o.id AND f.state = 'PENDING')
+            OR EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
+          )
+      `),
+      pool.query(`
+        SELECT COUNT(*)::int AS cnt FROM dispatch_offers
+        WHERE state = 'ACCEPTED'
+          AND responded_at IS NOT NULL
+          AND responded_at >= expires_at
+      `),
+      pool.query(`
+        SELECT COUNT(*)::int AS cnt FROM orders o
+        WHERE (
+          o.status IN ('PICKED_UP', 'DELIVERED')
+          AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state IN ('ACTIVE', 'COMPLETED'))
+        ) OR (
+          o.status IN ('PLACED', 'ACCEPTED')
+          AND EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
+        )
+      `),
+      pool.query(`
+        SELECT COUNT(*)::int AS cnt FROM orders
+        WHERE status IN ('ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED')
+          AND payment_status NOT IN ('SUCCEEDED', 'REFUND_PENDING', 'REFUNDED')
+      `),
+      pool.query(`
+        SELECT COUNT(*)::int AS cnt FROM assignments a1
+        JOIN assignments a2
+          ON a1.order_id = a2.order_id
+         AND a1.id < a2.id
+         AND tstzrange(a1.accepted_at, COALESCE(a1.ended_at, 'infinity'::timestamptz), '[)')
+             && tstzrange(a2.accepted_at, COALESCE(a2.ended_at, 'infinity'::timestamptz), '[)')
+      `),
+    ]);
+
+  return {
+    ...core,
+    orphanActiveBatches: orphanBatches.rows[0].cnt,
+    terminalOrdersWithActiveReservations: terminalRes.rows[0].cnt,
+    expiredOffersIncorrectlyAccepted: expiredAccepted.rows[0].cnt,
+    assignmentLifecycleInconsistencies: lifecycleBad.rows[0].cnt,
+    paymentGateViolations: payGateBad.rows[0].cnt,
+    historicalDoubleActiveOverlap: histOverlap.rows[0].cnt,
   };
 }

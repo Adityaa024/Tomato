@@ -82,11 +82,21 @@ export function verifyGroundedAnswer(
 
   const status = facts.order_status;
 
-  // 1. Contradictory lifecycle status claims
-  if (status !== 'DELIVERED' && /\b(has been delivered|is delivered|already delivered|was delivered)\b/.test(lower)) {
+  // 1. Contradictory lifecycle status claims (English + Hinglish)
+  if (
+    status !== 'DELIVERED' &&
+    /\b(has been delivered|is delivered|already delivered|was delivered|deliver ho gaya|deliver hogaya|order mil gaya)\b/.test(
+      lower,
+    )
+  ) {
     return { grounded: false, reason: `Model claimed DELIVERED while actual status is ${status}` };
   }
-  if (status !== 'CANCELLED' && /\b(has been cancelled|is cancelled|was cancelled|has been canceled|is canceled)\b/.test(lower)) {
+  if (
+    status !== 'CANCELLED' &&
+    /\b(has been cancelled|is cancelled|was cancelled|has been canceled|is canceled|cancel ho gaya|cancel hogaya)\b/.test(
+      lower,
+    )
+  ) {
     return { grounded: false, reason: `Model claimed CANCELLED while actual status is ${status}` };
   }
   if (
@@ -132,26 +142,28 @@ export function verifyGroundedAnswer(
     return { grounded: false, reason: 'Model claimed a rider is assigned when none is assigned' };
   }
 
-  // 4. Invented ETA when unavailable
-  const etaMinuteMatch = /\b(?:eta|arriving in|arrive in|delivery in|about|around|in)\s+(\d{1,3})\s*(?:min|mins|minute|minutes)\b/.exec(
-    lower,
-  );
-  if (etaMinuteMatch) {
-    const claimedMinutes = Number(etaMinuteMatch[1]);
-    if (facts.eta.eta_seconds === null) {
-      return {
-        grounded: false,
-        reason: `Model invented an ETA of ${claimedMinutes} minute(s) when actual ETA is unavailable (${facts.eta.eta_status})`,
-      };
+  // 4. Invented ETA when unavailable (iterate ALL minute mentions, incl. Hinglish)
+  const etaRegex =
+    /\b(?:eta|arriving in|arrive in|delivery in|about|around|in)\s+(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:me|mein|m)\b/g;
+  const etaMatches = Array.from(lower.matchAll(etaRegex));
+  if (etaMatches.length > 0) {
+    for (const m of etaMatches) {
+      const claimedMinutes = Number(m[1] ?? m[2]);
+      if (facts.eta.eta_seconds === null) {
+        return {
+          grounded: false,
+          reason: `Model invented an ETA of ${claimedMinutes} minute(s) when actual ETA is unavailable (${facts.eta.eta_status})`,
+        };
+      }
+      const actualMinutes = Math.max(1, Math.round(facts.eta.eta_seconds / 60));
+      if (Math.abs(claimedMinutes - actualMinutes) > 5) {
+        return {
+          grounded: false,
+          reason: `Model claimed ETA ${claimedMinutes}m contradicts actual ETA ${actualMinutes}m`,
+        };
+      }
     }
-    const actualMinutes = Math.max(1, Math.round(facts.eta.eta_seconds / 60));
-    if (Math.abs(claimedMinutes - actualMinutes) > 5) {
-      return {
-        grounded: false,
-        reason: `Model claimed ETA ${claimedMinutes}m contradicts actual ETA ${actualMinutes}m`,
-      };
-    }
-  } else if (facts.eta.eta_seconds === null && /\b(half an hour|an hour)\b/.test(lower)) {
+  } else if (facts.eta.eta_seconds === null && /\b(half an hour|an hour|aadha ghanta)\b/.test(lower)) {
     return {
       grounded: false,
       reason: `Model invented a qualitative ETA when actual ETA is unavailable (${facts.eta.eta_status})`,
@@ -164,7 +176,25 @@ export function verifyGroundedAnswer(
     return { grounded: false, reason: 'Model invented coordinates when no rider location exists' };
   }
 
-  // 6. Secret/internal leakage sanity check
+  // 6. Invented refund / compensation promises when payment is not refunded
+  const hasRefundClaim =
+    /(?<!\bno\s)(?<!\bnot\s)(?<!\bcannot\s)(?<!\bcan't\s)\b(?:refund (?:has been |was |is )?(?:issued|processed|completed|approved|initiated)|i have (?:issued|approved|processed) (?:a |your )?refund|compensation (?:has been |was )?(?:issued|added|approved))\b/.test(
+      lower,
+    );
+  const hasRefundedRecord =
+    facts.payment_status === 'REFUNDED' ||
+    (Array.isArray((facts as unknown as { refunds?: Array<{ status?: string }> }).refunds) &&
+      ((facts as unknown as { refunds?: Array<{ status?: string }> }).refunds ?? []).some(
+        (r) => r.status === 'REFUNDED' || r.status === 'APPROVED' || r.status === 'PROCESSING',
+      ));
+  if (hasRefundClaim && !hasRefundedRecord) {
+    return {
+      grounded: false,
+      reason: 'Model claimed a refund or compensation was issued without an approved/refunded record',
+    };
+  }
+
+  // 7. Secret/internal leakage sanity check
   if (/whsec_[a-z0-9_]+|bearer\s+[a-z0-9._-]{20,}|AIza[0-9A-Za-z_-]{20,}|postgres(?:ql)?:\/\/\S+/i.test(text)) {
     return { grounded: false, reason: 'Model response contained sensitive credential pattern' };
   }

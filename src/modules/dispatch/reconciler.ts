@@ -8,8 +8,8 @@ import { sweepStaleRiders } from '../locations/service.js';
 import { closeStaleRiderSessions } from '../locations/sessions.js';
 import { runProactiveIncidentDetection } from '../incidents/detector.js';
 import { recoverOfflineAssignedOrders } from './recovery.js';
-import { refreshAllZoneSurges } from './surge.js';
-import { checkDispatchInvariants, expireOffer } from './service.js';
+import { computeDispatchJobPriority, refreshAllZoneSurges } from './surge.js';
+import { checkExtendedDispatchInvariants, expireOffer } from './service.js';
 
 export interface ReconcileSummary {
   expiredOffersProcessed: number;
@@ -62,7 +62,12 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
   //    - Exclude stale historical orders (> 30 min since READY) so old leftovers never starve fresh orders.
   //    - Prioritize most recently READY orders and enqueue at RETRY priority.
   const strandedOrders = await db
-    .select({ id: orders.id, dispatchRound: orders.dispatchRound })
+    .select({
+      id: orders.id,
+      dispatchRound: orders.dispatchRound,
+      surgeMultiplier: orders.surgeMultiplier,
+      readyAt: orders.readyAt,
+    })
     .from(orders)
     .where(
       and(
@@ -78,16 +83,24 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
         )`,
       ),
     )
-    .orderBy(desc(orders.readyAt))
+    .orderBy(desc(orders.surgeMultiplier), asc(orders.readyAt))
     .limit(20);
 
+  const nowMs = Date.now();
   for (const row of strandedOrders) {
     try {
+      const waitSec = row.readyAt ? Math.max(0, (nowMs - row.readyAt.getTime()) / 1000) : 0;
+      const priority = computeDispatchJobPriority({
+        basePriority: DISPATCH_PRIORITY.RETRY,
+        surgeMultiplier: row.surgeMultiplier,
+        waitSeconds: waitSec,
+        enableSurge: env.ENABLE_SURGE,
+      });
       await queue.enqueueDispatchOrder(
         { orderId: row.id, round: row.dispatchRound },
         {
-          priority: DISPATCH_PRIORITY.RETRY,
-          singletonKey: `dispatch:${row.id}:reconcile:${Math.floor(Date.now() / 30_000)}`,
+          priority,
+          singletonKey: `dispatch:${row.id}:reconcile:${Math.floor(nowMs / 30_000)}`,
         },
       );
       waitingOrdersRequeued += 1;
@@ -131,13 +144,19 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
 
   // 5. Audit DB invariants loudly (never hide drift!)
   try {
-    const invariants = await checkDispatchInvariants();
+    const invariants = await checkExtendedDispatchInvariants();
     if (
       invariants.doubleAssignments > 0 ||
       invariants.capacityViolations > 0 ||
       invariants.duplicatePendingOffers > 0 ||
       invariants.reservedCounterDrifts > 0 ||
-      invariants.activeCounterDrifts > 0
+      invariants.activeCounterDrifts > 0 ||
+      invariants.orphanActiveBatches > 0 ||
+      invariants.terminalOrdersWithActiveReservations > 0 ||
+      invariants.expiredOffersIncorrectlyAccepted > 0 ||
+      invariants.assignmentLifecycleInconsistencies > 0 ||
+      invariants.paymentGateViolations > 0 ||
+      invariants.historicalDoubleActiveOverlap > 0
     ) {
       logger.error({ invariants }, 'CRITICAL: Dispatch invariant violation detected!');
     }

@@ -1,0 +1,103 @@
+{
+  "artifact_schema": "tomato-benchmark-v1",
+  "tested_commit_sha": "1280abf",
+  "run_id": "indep_1798102136212_870b5cc9",
+  "environment": "Azure Central India Standard_D2s_v5 driven from a high-RTT home ISP client",
+  "methodology": "Independent harness over public HTTPS with keep-alive agent (maxConcurrency=40); exact t=120s snapshot separated from final drain",
+  "timing": {
+    "submitElapsedSec": 119.61,
+    "totalElapsedSec": 232.02
+  },
+  "t120_snapshot": {
+    "elapsedSec": 120,
+    "created": 270,
+    "paid": 244,
+    "ready": 198,
+    "offered": 152,
+    "assigned": 86,
+    "pickedUp": 64,
+    "delivered": 63,
+    "failed": 0,
+    "pendingOrInProgress": 207
+  },
+  "final_drain": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 300,
+    "assigned": 300,
+    "pickedUp": 300,
+    "delivered": 300,
+    "failed": 0,
+    "pendingOrInProgress": 0
+  },
+  "retries": {
+    "total": 2,
+    "succeeded": 2
+  },
+  "latency_ms": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 9724,
+      "p95": 14155,
+      "p99": 15221,
+      "max": 17903
+    },
+    "locationPing": {
+      "count": 2100,
+      "p50": 6922,
+      "p95": 12011,
+      "p99": 13966,
+      "max": 18374
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 10116,
+      "p95": 14387,
+      "p99": 14939,
+      "max": 20930
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 10223,
+      "p95": 13944,
+      "p99": 14638,
+      "max": 15028
+    },
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 22407,
+      "p95": 44232,
+      "p99": 71847,
+      "max": 75160
+    },
+    "offerAccept": {
+      "count": 507,
+      "p50": 9576,
+      "p95": 13610,
+      "p99": 14443,
+      "max": 17102
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 49963,
+      "p95": 114494,
+      "p99": 148001,
+      "max": 149572
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 71178,
+      "p95": 138170,
+      "p99": 165744,
+      "max": 167048
+    }
+  },
+  "error_breakdown": {
+    "total": 207,
+    "expected_conflicts": 207
+  },
+  "limitations": [
+    "High client-side RTT caused request queueing at maxConcurrency=40, producing 207 expected 409 OFFER_EXPIRED conflicts and lower t=120s delivery count (63) before clean 300/300 drain at 232.02s"
+  ]
+}

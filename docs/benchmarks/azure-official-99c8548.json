@@ -1,0 +1,113 @@
+{
+  "artifact_schema": "tomato-benchmark-v1",
+  "tested_commit_sha": "99c8548",
+  "run_id": "run_1798096817187_0804039c",
+  "environment": "Azure Central India Standard_D2s_v5 (2 vCPU, 8 GiB RAM, Caddy 2 + API + Worker + PostgreSQL 17 + Valkey 8)",
+  "methodology": "Real public HTTPS API traffic; no DB shortcuts for order lifecycle; ~5s per-rider GPS cadence; 8s simulated trip duration; 10 concurrent SSE sample streams",
+  "reproduction_command": "pnpm simulate -- --base-url=https://tomato-live.centralindia.cloudapp.azure.com --riders=100 --orders=300 --submit-window-sec=120",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "restaurants": 10,
+    "riderCapacity": 2,
+    "submitWindowSec": 120,
+    "deliverySimSec": 8,
+    "pingIntervalSec": 5,
+    "seed": 20261233,
+    "target": "https://tomato-live.centralindia.cloudapp.azure.com"
+  },
+  "timing": {
+    "orderSubmissionElapsedSec": 119.61,
+    "totalSimulationElapsedSec": 130.22,
+    "orderCreationThroughputPerSec": 2.51,
+    "locationPingThroughputPerSec": 20.26,
+    "totalLocationPings": 2638
+  },
+  "outcomes": {
+    "ordersCreated": 300,
+    "ordersDelivered": 300,
+    "ordersPendingOrInProgress": 0,
+    "ordersFailed": 0,
+    "httpErrors": 1,
+    "expectedBusinessConflicts": 1,
+    "unexpectedClientErrors": 0,
+    "serverErrors": 0,
+    "networkErrors": 0,
+    "unclassifiedErrors": 0,
+    "totalRetries": 3,
+    "retriesSucceeded": 3,
+    "sseSampleStreamsConnected": 10,
+    "sseEventsReceived": 126
+  },
+  "latency_ms": {
+    "orderCreate": {
+      "count": 300,
+      "p50": 102,
+      "p95": 226,
+      "p99": 829,
+      "max": 1008
+    },
+    "locationPing": {
+      "count": 2638,
+      "p50": 101,
+      "p95": 470,
+      "p99": 4550,
+      "max": 6321
+    },
+    "paymentWebhook": {
+      "count": 300,
+      "p50": 90,
+      "p95": 173,
+      "p99": 713,
+      "max": 868
+    },
+    "readyHttp": {
+      "count": 300,
+      "p50": 94,
+      "p95": 182,
+      "p99": 645,
+      "max": 742
+    },
+    "dbReadyToFirstOffer": null,
+    "riderObservedReadyToOffer": {
+      "count": 300,
+      "p50": 809,
+      "p95": 30948,
+      "p99": 31365,
+      "max": 61127
+    },
+    "offerAccept": {
+      "count": 301,
+      "p50": 101,
+      "p95": 190,
+      "p99": 850,
+      "max": 1080
+    },
+    "readyToAssignment": {
+      "count": 300,
+      "p50": 904,
+      "p95": 31185,
+      "p99": 31473,
+      "max": 61215
+    },
+    "fullDeliveryFromReady": {
+      "count": 300,
+      "p50": 9707,
+      "p95": 39693,
+      "p99": 40184,
+      "max": 69769
+    }
+  },
+  "expected_conflict_sample": [
+    {
+      "status_code": 409,
+      "error_code": "BATCH_INCOMPATIBLE",
+      "classification": "EXPECTED_CONFLICT"
+    }
+  ],
+  "db_dispatch_latency_note": "Run-scoped SQL db_r2o p50=32.0ms / p95=61.0ms / p99=90.0ms recorded in LIVE_BENCHMARK_REPORT.md",
+  "limitations": [
+    "deliverySimSec=8 is accelerated vs real city trip durations",
+    "Client latencies include internet RTT from test runner to Azure Central India"
+  ]
+}

@@ -36,6 +36,28 @@ export function computeSurgeMultiplier(waitingOrders: number, freeCapacitySlots:
 }
 
 /**
+ * Computes a bounded, starvation-free pg-boss dispatch job priority.
+ * Never overrides nearest-eligible-rider selection (`distanceKm` always ranks first).
+ *
+ * - Surge boost: 0..4 points from zone surgeMultiplier (1.0..2.0)
+ * - Waiting-time aging boost: 0..4 points (+1 per 15s waiting since READY)
+ * - Combined boost capped at +5 and final priority capped at 15 so high-surge
+ *   bursts never starve older low-surge orders.
+ */
+export function computeDispatchJobPriority(params: {
+  basePriority: number;
+  surgeMultiplier?: number;
+  waitSeconds?: number;
+  enableSurge?: boolean;
+}): number {
+  const { basePriority, surgeMultiplier = 1.0, waitSeconds = 0, enableSurge = true } = params;
+  if (!enableSurge) return basePriority;
+  const surgeBoost = Math.min(4, Math.max(0, Math.round((surgeMultiplier - 1.0) * 4)));
+  const agingBoost = Math.min(4, Math.floor(Math.max(0, waitSeconds) / 15));
+  return Math.min(15, basePriority + Math.min(5, surgeBoost + agingBoost));
+}
+
+/**
  * Computes live surge metrics for a single zone from real PostgreSQL demand
  * and Valkey fresh rider supply, persisting snapshot in Valkey (60s TTL).
  */

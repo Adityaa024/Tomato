@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tomato
+          POSTGRES_PASSWORD: tomato_ci_password
+          POSTGRES_DB: tomato_live_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tomato -d tomato_live_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://tomato:tomato_ci_password@127.0.0.1:5432/tomato_live_test
+      DATABASE_DIRECT_URL: postgres://tomato:tomato_ci_password@127.0.0.1:5432/tomato_live_test
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: ci-only-ephemeral-signing-key-not-for-production-32chars
+      ENABLE_EVAL_HOOKS: 'true'
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      LLM_PROVIDER: none
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install backend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Backend typecheck & build
+        run: pnpm typecheck && pnpm build
+
+      - name: Install & build frontend
+        run: |
+          pnpm -C frontend install --frozen-lockfile
+          pnpm -C frontend exec tsc --noEmit
+          pnpm -C frontend build
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Run full Vitest suite (unit, contract, concurrency, security, AI grounding)
+        run: pnpm exec vitest run --fileParallelism=false
+
+      - name: Run SQL dispatch invariant audit (11 checks)
+        run: pnpm exec tsx scripts/audit-invariants.ts

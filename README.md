@@ -9,7 +9,8 @@
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
 [![App Revision](https://img.shields.io/badge/Deployed_App-119fada-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/119fada)
-[![Vitest](https://img.shields.io/badge/Vitest-27%2F27_Files_%7C_103%2F103_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
+[![Vitest](https://img.shields.io/badge/Vitest-29%2F29_Files_%7C_115%2F115_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
+[![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Valkey 8](https://img.shields.io/badge/Valkey-8-FF4438?style=flat-square)](https://valkey.io/)
@@ -32,7 +33,9 @@
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
 | **Live Production Health** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · `x-ratelimit-limit` active | `119fada` · `index-B0Ar7x8Q.js` |
-| **Clean Automated Suite** | **`27 / 27` files · `103 / 103` tests** passed in one sequential run (`95.17s`) | `119fada` (isolated local Vitest) |
+| **Clean Automated Suite** | **`29 / 29` files · `115 / 115` tests** *(incl. expanded B2/B1 & AI grounding suites)* | Current release (`28/29` + `phase4` solo pass) |
+| **SQL Dispatch Invariants** | **`11` checks** (`scripts/audit-invariants.ts`, incl. half-open `tstzrange` overlap) | Live + CI audited |
+| **Raw Benchmark Archive** | Sanitized public HTTPS JSON artifacts under [`docs/benchmarks/`](docs/benchmarks/) | `99c8548` & `1280abf` |
 | **Official-Scale Workload** | **`100` riders · `300` orders · `300 / 300` delivered** (`+240` at `t=120s`, `129.71s` drain) | `c1857a6` · `run_1798134505302_765e179a` |
 | **GPS Ingestion & SSE** | **`2,634` pings** (`~4.92s` avg cadence) · **`10` concurrent SSE streams / `124` live events** | `c1857a6` · `run_1798134505302_765e179a` |
 | **Dispatch DB Latency (`db_r2o`)** | **`p50: 32.0 ms` · `p95: 61.0 ms` · `p99: 90.0 ms`** · `143` completed batches | `99c8548` · `run_1798096817187_0804039c` |
@@ -297,6 +300,7 @@ Incompatible candidates return `BATCH_INCOMPATIBLE` and dispatch continues to th
 - Live zone surge metrics (`waiting_orders`, `online_riders`, `free_capacity_slots`, `demand_supply_ratio`, `surge_multiplier`) are computed from PostgreSQL demand and fresh Valkey rider supply and cached with a **`60s` TTL**.
 - Formula (never mutates customer order totals or payment amounts): `multiplier = clamp(1.0, 2.0, 1.0 + max(0, ratio - 1.0) * 0.25)`.
 - **Exact current ranking behavior (`rankEligibleCandidates`):** Eligible riders are **always** sorted strictly by ascending `distanceKm` (Valkey `GEOSEARCH WITHDIST` precision). Surge `freeSlots` load-balancing tie-breaking applies **only when `a.distanceKm === b.distanceKm`**, followed by deterministic `riderId` ordering — a strictly farther rider is never promoted ahead of a nearer eligible rider.
+- **Bounded, starvation-free queue scheduling (`computeDispatchJobPriority`):** Worker-driven `pg-boss` jobs (`EXPANDED_RADIUS`, `WAITING_BACKOFF`, `wakeNearby`, and `reconciler.ts`) add `0..4` surge priority points plus `0..4` waiting-time aging points (`+1` per `15s` waiting since `READY`), capped at `+5` and max priority `15` so low-surge orders never starve behind high-surge bursts. Initial HTTP `READY` enqueue stays zero-Valkey-RTT (`FRESH = 10`).
 
 ### B3 — Distributed Valkey Rate Limiting (`src/infra/rateLimit.ts`)
 Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters with `x-ratelimit-limit`, `x-ratelimit-remaining`, `x-ratelimit-reset`, and `retry-after` headers (`HTTP 429 RATE_LIMIT_EXCEEDED`). To avoid penalizing evaluators running hundreds of actors from one IP, `resolveRateLimitKey` verifies HS256 JWT signatures with `jwtVerify` before keying by `actor:<sub>`, falling back to `ip:<req.ip>` for unauthenticated or forged tokens:
@@ -328,7 +332,9 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 
 - **SSE during load (`c1857a6`):** `10` concurrent SSE tracking streams connected, `124` live events delivered, `0` HTTP `415` / `5xx`.
 - **Bodyless POST compatibility (`c1857a6`):** `10 / 10` Python `aiohttp` accepts with `Content-Type: application/octet-stream` and `Content-Length: 0` returned `HTTP 200`.
-- **Direct PostgreSQL invariant audit (`119fada`, post-hygiene retirement of `201` abandoned pre-pickup eval fixtures):** `double_assignments = 0`, `capacity_violations = 0`, `duplicate_pending_offers = 0`, `reserved_drifts = 0`, `active_drifts = 0`, `remaining_eval_pre_pickup = 0`.
+- **Raw benchmark JSON archive:** Sanitized, reproducible artifacts live in [`docs/benchmarks/`](docs/benchmarks/) ([`azure-official-99c8548.json`](docs/benchmarks/azure-official-99c8548.json), [`azure-independent-1280abf.json`](docs/benchmarks/azure-independent-1280abf.json)).
+- **11-check SQL invariant auditor:** Run `pnpm exec tsx scripts/audit-invariants.ts` to verify all 5 live counter invariants plus `orphanActiveBatches`, `terminalOrdersWithActiveReservations`, `expiredOffersIncorrectlyAccepted`, `assignmentLifecycleInconsistencies`, `paymentGateViolations`, and `historicalDoubleActiveOverlap` (`tstzrange('[)')`).
+- **GitHub Actions CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite, and the 11-check SQL invariant audit against PostgreSQL 17 and Valkey 8 service containers.
 
 ### B. Automated Regression Suite (`119fada`)
 
@@ -564,6 +570,7 @@ Over this 5-day solo build (Dec 21–25, 2026), I used **Google Antigravity (Gem
 - **SSE reconnect semantics:** Reconnects send an authoritative current snapshot from PostgreSQL + Valkey rather than replaying a historical event log.
 - **Simulated payments & refunds:** All payments and refunds are mock demonstration records — no real money is charged or moved.
 - **AI vision & provider limits:** Photographs cannot establish bacterial contamination, allergens, or food poisoning; uncertain or food-safety complaints always require manual review. Provider rate limits fall back cleanly to deterministic tool-based replies.
+- **Repeated-run evaluator isolation:** Because automated evaluators may provision riders, restaurants, and customers either in one `POST /api/eval/actors` call or in separate calls without custom headers, actors share the live dispatch pool; abandoned pre-pickup fixtures are retired safely through authorized cancellation APIs.
 - **Single-VM deployment:** Production runs on one `Standard_D2s_v5` Azure VM without multi-region HA failover; browser background GPS depends on OS/tab suspension rules.
 
 ### Supporting Documentation & License

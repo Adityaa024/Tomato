@@ -1,0 +1,237 @@
+name: Linux Scale Profile & Endurance
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Suite mode: profile | full50k | gps30m | hist1500k'
+        required: true
+        default: 'profile'
+        type: choice
+        options:
+          - profile
+          - full50k
+          - gps30m
+          - hist1500k
+      workers:
+        description: 'Number of separate dispatch worker OS processes'
+        required: false
+        default: '2'
+      worker_concurrency:
+        description: 'WORKER_DISPATCH_CONCURRENCY per worker process'
+        required: false
+        default: '16'
+      worker_batch_size:
+        description: 'WORKER_DISPATCH_BATCH_SIZE per worker (if supported by runtime)'
+        required: false
+        default: '1'
+      delivery_hold_ms:
+        description: 'Synthetic delivery hold in ms (0 or 100)'
+        required: false
+        default: '100'
+      rate_limit:
+        description: 'Enable per-actor rate limiting'
+        required: false
+        default: 'false'
+
+jobs:
+  scale-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tomato
+          POSTGRES_PASSWORD: tomato_scale_password
+          POSTGRES_DB: tomato_live_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tomato -d tomato_live_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+          --shm-size=1g
+
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://tomato:tomato_scale_password@127.0.0.1:5432/tomato_live_test
+      DATABASE_DIRECT_URL: postgres://tomato:tomato_scale_password@127.0.0.1:5432/tomato_live_test
+      TEST_DATABASE_URL: postgres://tomato:tomato_scale_password@127.0.0.1:5432/tomato_live_test
+      REDIS_URL: redis://127.0.0.1:6379
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: ci-scale-only-ephemeral-signing-key-32chars!
+      ENABLE_EVAL_HOOKS: 'true'
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      ENABLE_SURGE: 'true'
+      ENABLE_BATCHING: 'true'
+      ENABLE_RATE_LIMIT: ${{ github.event.inputs.rate_limit }}
+      LLM_PROVIDER: none
+      RUN_WORKER_IN_API: 'false'
+      CHECK_WORKER_HEALTH: 'true'
+      LOG_LEVEL: error
+      PG_POOL_MAX: '40'
+      WORKER_DISPATCH_CONCURRENCY: ${{ github.event.inputs.worker_concurrency }}
+      WORKER_DISPATCH_BATCH_SIZE: ${{ github.event.inputs.worker_batch_size }}
+      WORKER_EXPIRE_CONCURRENCY: '4'
+      WORKER_WAKE_CONCURRENCY: '2'
+      WORKER_COUNT: ${{ github.event.inputs.workers }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Capture runner specs
+        run: |
+          mkdir -p reports
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "cpus=$(nproc)"
+            free -h
+            df -h /
+          } | tee reports/runner-specs.txt
+
+      - name: Tune PostgreSQL connection limit & buffers for separate-process benchmark
+        run: |
+          PG_CID=$(docker ps --filter "ancestor=postgres:17-alpine" -q | head -n1)
+          if [ -n "$PG_CID" ]; then
+            docker exec "$PG_CID" psql -U tomato -d tomato_live_test -c "ALTER SYSTEM SET max_connections = 250;"
+            docker exec "$PG_CID" psql -U tomato -d tomato_live_test -c "ALTER SYSTEM SET shared_buffers = '512MB';"
+            docker exec "$PG_CID" psql -U tomato -d tomato_live_test -c "ALTER SYSTEM SET work_mem = '16MB';"
+            docker exec "$PG_CID" psql -U tomato -d tomato_live_test -c "ALTER SYSTEM SET synchronous_commit = 'on';"
+            docker restart "$PG_CID"
+            for i in $(seq 1 30); do
+              if docker exec "$PG_CID" pg_isready -U tomato -d tomato_live_test >/dev/null 2>&1; then
+                break
+              fi
+              sleep 1
+            done
+            docker exec "$PG_CID" psql -U tomato -d tomato_live_test -c "SHOW max_connections; SHOW shared_buffers; SHOW synchronous_commit;" | tee -a reports/runner-specs.txt
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies & build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Run progressive HTTP lifecycle profile (10, 25, 50, 100 rps + SSE)
+        if: github.event.inputs.mode == 'profile'
+        run: |
+          PORT=3000 node dist/src/server.js > reports/api.log 2>&1 &
+          API_PID=$!
+          WORKER_PIDS=""
+          for w in $(seq 1 "${{ github.event.inputs.workers }}"); do
+            PG_POOL_MAX=30 node dist/src/worker.js > "reports/worker-${w}.log" 2>&1 &
+            WORKER_PIDS="$WORKER_PIDS $!"
+          done
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/ready | grep -q '"worker":true'; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3000/ready | tee reports/ready.json
+
+          set +e
+          for spec in "10:300:100:25" "25:500:150:50" "50:1000:200:50" "100:2000:200:50"; do
+            IFS=':' read -r RATE ORDS RIDERS RESTS <<< "$spec"
+            echo "=== Stage ${RATE} rps / ${ORDS} orders ==="
+            timeout 300 node dist/scripts/bench-scale-linux.js \
+              --base-url=http://127.0.0.1:3000 \
+              --rate="$RATE" --orders="$ORDS" --riders="$RIDERS" --restaurants="$RESTS" --customers=200 \
+              --capacity=4 --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
+              --with-sse=true --sse-max=100 --drain-timeout-sec=180 \
+              --label="linux-${RATE}rps-${ORDS}" \
+              --out="reports/scale-linux-${RATE}rps.json" || echo "Stage ${RATE} rps exited non-zero"
+          done
+          set -e
+
+          kill $API_PID $WORKER_PIDS 2>/dev/null || true
+          wait $API_PID $WORKER_PIDS 2>/dev/null || true
+
+      - name: Run 50,000 complete HTTP order lifecycles
+        if: github.event.inputs.mode == 'full50k'
+        run: |
+          PORT=3000 node dist/src/server.js > reports/api-50k.log 2>&1 &
+          API_PID=$!
+          WORKER_PIDS=""
+          for w in $(seq 1 "${{ github.event.inputs.workers }}"); do
+            PG_POOL_MAX=30 node dist/src/worker.js > "reports/worker-50k-${w}.log" 2>&1 &
+            WORKER_PIDS="$WORKER_PIDS $!"
+          done
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/ready | grep -q '"worker":true'; then break; fi
+            sleep 1
+          done
+
+          timeout 1800 node dist/scripts/bench-scale-linux.js \
+            --base-url=http://127.0.0.1:3000 \
+            --rate=100 --orders=50000 --riders=200 --restaurants=50 --customers=500 \
+            --capacity=4 --delivery-hold-ms="${{ github.event.inputs.delivery_hold_ms }}" \
+            --poll-ms=120 --with-sse=true --sse-max=200 --drain-timeout-sec=300 \
+            --label="linux-50k-100rps" \
+            --out="reports/scale-linux-50k.json" || echo "50k run exited non-zero"
+
+          kill $API_PID $WORKER_PIDS 2>/dev/null || true
+          wait $API_PID $WORKER_PIDS 2>/dev/null || true
+
+      - name: Run sustained 2,000 GPS pings/sec (2 separate API processes)
+        if: github.event.inputs.mode == 'gps30m'
+        run: |
+          ENABLE_RATE_LIMIT=true CHECK_WORKER_HEALTH=false PORT=3001 PG_POOL_MAX=30 node dist/src/server.js > reports/gps-api1.log 2>&1 &
+          P1=$!
+          ENABLE_RATE_LIMIT=true CHECK_WORKER_HEALTH=false PORT=3002 PG_POOL_MAX=30 node dist/src/server.js > reports/gps-api2.log 2>&1 &
+          P2=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3001/health >/dev/null && curl -sf http://127.0.0.1:3002/health >/dev/null; then break; fi
+            sleep 1
+          done
+
+          timeout 2100 node dist/scripts/bench-gps-sustained.js \
+            --targets=http://127.0.0.1:3001,http://127.0.0.1:3002 \
+            --riders=10000 --pps=2000 --duration-sec=1800 \
+            --out="reports/gps-sustained-2000pps-30m.json" || echo "GPS 30m exited non-zero"
+
+          kill $P1 $P2 2>/dev/null || true
+          wait $P1 $P2 2>/dev/null || true
+
+      - name: Run 1.5M historical database benchmark + 17-check SQL audit
+        if: github.event.inputs.mode == 'hist1500k'
+        run: |
+          HISTORICAL_ENV_LABEL="GitHub Actions ubuntu-latest (4 vCPU, 16 GB RAM, PG 17, Valkey 8, synthetic historical rows)" \
+          timeout 1200 node dist/scripts/bench-historical-scale.js \
+            --stages=1000,50000,500000,1500000 \
+            --out="reports/linux-historical-1500k.json" || echo "1.5M hist run exited non-zero"
+
+      - name: Upload all raw benchmark artifacts (including failed runs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scale-${{ github.event.inputs.mode }}-${{ github.run_id }}
+          path: |
+            reports/*
+          retention-days: 30

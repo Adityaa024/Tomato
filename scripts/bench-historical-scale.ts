@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { eq } from 'drizzle-orm';
@@ -29,6 +30,7 @@ const STAGES = (process.argv.find((a) => a.startsWith('--stages='))?.split('=')[
   .map(Number)
   .filter((n) => n > 0)
   .sort((a, b) => a - b);
+const OUT_FILE = process.argv.find((a) => a.startsWith('--out='))?.split('=')[1] ?? 'docs/benchmarks/local-historical-scale.json';
 const PROBES = 25;
 
 function pct(vals: number[]) {
@@ -169,9 +171,11 @@ async function main() {
       [lastOrderId],
     );
 
+    await pool.query('SET statement_timeout = 180000');
     const auditT0 = Date.now();
     const inv = await checkExtendedDispatchInvariants();
     const auditMs = Date.now() - auditT0;
+    await pool.query('SET statement_timeout = 0');
     const invViol = Object.values(inv).reduce((a, b) => a + b, 0);
 
     const sizes = (await pool.query(`
@@ -204,13 +208,13 @@ async function main() {
   const report = {
     artifact_schema: 'tomato-historical-scale-v1',
     audited_at: new Date().toISOString(),
-    environment: 'Local isolated PostgreSQL 17 + Valkey 8 (accelerated synthetic historical rows)',
+    environment: process.env.HISTORICAL_ENV_LABEL ?? 'Local isolated PostgreSQL 17 + Valkey 8 (accelerated synthetic historical rows)',
     stages: stageResults,
     passed: stageResults.every((s) => s.audit_17_violations === 0),
   };
 
-  fs.mkdirSync('docs/benchmarks', { recursive: true });
-  fs.writeFileSync('docs/benchmarks/local-historical-scale.json', JSON.stringify(report, null, 2));
+  fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
+  fs.writeFileSync(OUT_FILE, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 
   await getDispatchQueue().stop().catch(() => {});

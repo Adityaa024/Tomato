@@ -9,7 +9,7 @@ function createRedisClient(name: string, maxRetriesPerRequest: number | null): R
   const env = getEnv();
   const client = new Redis(env.REDIS_URL, {
     maxRetriesPerRequest,
-    enableReadyCheck: true,
+    enableReadyCheck: name !== 'sub',
     connectionName: `tomato-live:${name}`,
     retryStrategy(times) {
       if (times > 20) return 5_000;

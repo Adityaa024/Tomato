@@ -1,0 +1,60 @@
+{
+  "artifact_schema": "tomato-sse-stress-v1",
+  "audited_at": "2026-12-26T10:38:47.525Z",
+  "environment": "Local isolated loopback (single Node.js 22 Fastify process + Valkey 8 Pub/Sub + PostgreSQL 17)",
+  "rate_limit_enabled_for_bench": false,
+  "tiers": [
+    {
+      "subscribers": 50,
+      "connected": 50,
+      "connection_success_rate": 1,
+      "cross_order_leaks": 0,
+      "snapshot_latency_ms": {
+        "count": 50,
+        "p50": 328,
+        "p95": 365,
+        "p99": 383,
+        "max": 383
+      },
+      "sample_event_propagation_ms": 27,
+      "rss_before_mb": 237,
+      "rss_after_mb": 243,
+      "rss_delta_mb": 6
+    },
+    {
+      "subscribers": 100,
+      "connected": 100,
+      "connection_success_rate": 1,
+      "cross_order_leaks": 0,
+      "snapshot_latency_ms": {
+        "count": 100,
+        "p50": 534,
+        "p95": 638,
+        "p99": 638,
+        "max": 638
+      },
+      "sample_event_propagation_ms": 22,
+      "rss_before_mb": 243,
+      "rss_after_mb": 246,
+      "rss_delta_mb": 3
+    },
+    {
+      "subscribers": 300,
+      "connected": 300,
+      "connection_success_rate": 1,
+      "cross_order_leaks": 0,
+      "snapshot_latency_ms": {
+        "count": 300,
+        "p50": 1864,
+        "p95": 2140,
+        "p99": 2155,
+        "max": 2156
+      },
+      "sample_event_propagation_ms": 28,
+      "rss_before_mb": 246,
+      "rss_after_mb": 304,
+      "rss_delta_mb": 58
+    }
+  ],
+  "reproduction_command": "pnpm exec tsx scripts/bench-sse.ts"
+}

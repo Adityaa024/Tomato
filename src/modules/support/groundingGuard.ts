@@ -93,7 +93,7 @@ export function verifyGroundedAnswer(
   }
   if (
     status !== 'CANCELLED' &&
-    /\b(has been cancelled|is cancelled|was cancelled|has been canceled|is canceled|cancel ho gaya|cancel hogaya)\b/.test(
+    /\b(has been cancel(?:led|ed)|is cancel(?:led|ed)|was cancel(?:led|ed)|cancel ho gaya|cancel hogaya)\b/.test(
       lower,
     )
   ) {
@@ -144,7 +144,7 @@ export function verifyGroundedAnswer(
 
   // 4. Invented ETA when unavailable (iterate ALL minute mentions, incl. Hinglish)
   const etaRegex =
-    /\b(?:eta|arriving in|arrive in|delivery in|about|around|in)\s+(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:me|mein|m)\b/g;
+    /\b(?:eta(?:\s+is|\s*[:=-])?(?:\s+(?:about|around))?|arriving in|arrive in|delivery in|about|around|in)\s+(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:me|mein|m)\b/g;
   const etaMatches = Array.from(lower.matchAll(etaRegex));
   if (etaMatches.length > 0) {
     for (const m of etaMatches) {

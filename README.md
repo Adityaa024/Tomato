@@ -9,7 +9,7 @@
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
 [![App Revision](https://img.shields.io/badge/Deployed_App-ecc58c1-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/ecc58c1)
-[![Vitest](https://img.shields.io/badge/Vitest-30%2F30_Files_%7C_116%2F116_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
+[![Vitest](https://img.shields.io/badge/Vitest-31%2F31_Files_%7C_225%2F225_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -33,8 +33,9 @@
 | Proof Point | Verified Result | Exact Attribution |
 | --- | ---: | --- |
 | **Live Production Health** | `HTTP 200` on `/`, `/health`, `/ready`, `/docs`, `/openapi.json` (`82` paths) · `x-ratelimit-limit` active | `ecc58c1` · `index-B0Ar7x8Q.js` |
-| **Clean Automated Suite** | **`30 / 30` files · `116 / 116` tests** passed in one uninterrupted run (`124.58s`) | `ecc58c1` (isolated local Vitest) |
-| **SQL Dispatch Invariants** | **`11 / 11` checks = `0` violations** (incl. half-open `tstzrange('[)')` overlap) | `ecc58c1` (live `tomato-postgres`) |
+| **Clean Automated Suite** | **`31 / 31` files · `225 / 225` tests** passed in one uninterrupted run (`80.86s`), incl. `108` AI grounding scenarios | Current `main` (isolated local Vitest) |
+| **SQL Dispatch Invariants** | **`16 / 16` checks = `0` violations** (incl. half-open `tstzrange('[)')` overlap, refund/batch/event/queue checks) | Local & post-deploy Azure audit |
+| **Concurrency & Fault Verification** | **`200 / 200`** real-PG concurrent race schedules · **`40 / 40`** recovered across `SIGKILL` + Valkey `FLUSHDB` · **`300 / 300`** SSE (`0` leaks) | Isolated local harnesses ([`docs/benchmarks/`](docs/benchmarks/)) |
 | **Latest Live HTTPS Official Bench** | **`299 / 300` delivered** (`129.74s`, `1` client TCP connect timeout) · **`226` batched** · **`db_r2o p50: 31.0 ms / p95: 58.1 ms / p99: 91.1 ms`** | `ecc58c1` · `run_1798278789195_21d0c78f` |
 | **Raw Benchmark Archive** | Sanitized public HTTPS JSON artifacts under [`docs/benchmarks/`](docs/benchmarks/) | `99c8548` & `1280abf` |
 | **Official-Scale Workload** | **`100` riders · `300` orders · `300 / 300` delivered** (`+240` at `t=120s`, `129.71s` drain) | `c1857a6` · `run_1798134505302_765e179a` |
@@ -334,8 +335,13 @@ Enabled by default (`ENABLE_RATE_LIMIT=true`), backed by shared Valkey counters 
 - **SSE during load (`c1857a6`):** `10` concurrent SSE tracking streams connected, `124` live events delivered, `0` HTTP `415` / `5xx`.
 - **Bodyless POST compatibility (`c1857a6`):** `10 / 10` Python `aiohttp` accepts with `Content-Type: application/octet-stream` and `Content-Length: 0` returned `HTTP 200`.
 - **Raw benchmark JSON archive:** Sanitized, reproducible artifacts live in [`docs/benchmarks/`](docs/benchmarks/) ([`azure-official-ecc58c1.json`](docs/benchmarks/azure-official-ecc58c1.json), [`azure-official-99c8548.json`](docs/benchmarks/azure-official-99c8548.json), [`azure-independent-1280abf.json`](docs/benchmarks/azure-independent-1280abf.json)).
-- **11-check SQL invariant auditor:** Run `pnpm exec tsx scripts/audit-invariants.ts` to verify all 5 live counter invariants plus `orphanActiveBatches`, `terminalOrdersWithActiveReservations`, `expiredOffersIncorrectlyAccepted`, `assignmentLifecycleInconsistencies`, `paymentGateViolations`, and `historicalDoubleActiveOverlap` (`tstzrange('[)')`).
-- **GitHub Actions CI & Benchmark workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite (with Python `aiohttp`/`requests`), and the 11-check SQL invariant audit on every push. [`.github/workflows/benchmark.yml`](.github/workflows/benchmark.yml) is a manual `workflow_dispatch` workflow executing the full `100r/300o/120s` workload and uploading sanitized JSON artifacts.
+- **16-check SQL invariant auditor:** Run `pnpm exec tsx scripts/audit-invariants.ts` to verify all 5 live counter invariants plus `orphanActiveBatches`, `terminalOrdersWithActiveReservations`, `expiredOffersIncorrectlyAccepted`, `assignmentLifecycleInconsistencies`, `paymentGateViolations`, `historicalDoubleActiveOverlap` (`tstzrange('[)')`), `invalidBatchMembership`, `invalidRefundLifecycle`, `missingRequiredOrderEvents`, `queueDispatchStateInconsistencies`, and `invalidReassignmentAfterPickup`.
+- **Additional standalone verification harnesses** (isolated local runs archived in [`docs/benchmarks/`](docs/benchmarks/)):
+  - `scripts/verify-concurrency.ts` — `200/200` real-PostgreSQL concurrent race schedules across 8 families (`5.67s`, `0` violations, `16/16` invariants = `0`).
+  - `scripts/bench-sse.ts` — `50/50`, `100/100`, `300/300` simultaneous SSE streams (`0` cross-order leaks, `22–28 ms` live event propagation, `+58 MB` RSS at `300`; also uncovered and fixed an `ioredis` subscriber cold-start `enableReadyCheck` race in `src/infra/redis.ts`).
+  - `scripts/bench-faults.ts` — dual OS worker processes (`1` API + `2` workers): hard `SIGKILL` of worker 1 at order `15/40` + Valkey `FLUSHDB` at order `25/40` → `40/40` offered/assigned, `0` lost orders, `16/16` invariants = `0`.
+  - `scripts/blackbox-evaluator.ts` — zero-import HTTP evaluator checking M1–M7 & rate limits externally.
+- **GitHub Actions CI & Benchmark workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend/frontend typechecks, builds, migrations, full Vitest suite (with Python `aiohttp`/`requests`), and the 16-check SQL invariant audit on every push. [`.github/workflows/benchmark.yml`](.github/workflows/benchmark.yml) is a manual `workflow_dispatch` workflow executing the full `100r/300o/120s` workload and uploading sanitized JSON artifacts.
 
 ### B. Automated Regression Suite (`119fada`)
 

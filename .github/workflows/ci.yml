@@ -93,5 +93,5 @@ jobs:
       - name: Run full Vitest suite (unit, contract, concurrency, security, AI grounding)
         run: pnpm exec vitest run --fileParallelism=false
 
-      - name: Run SQL dispatch invariant audit (11 checks)
+      - name: Run SQL dispatch invariant audit (16 checks)
         run: pnpm exec tsx scripts/audit-invariants.ts

@@ -1,0 +1,77 @@
+{
+  "artifact_schema": "tomato-concurrency-v1",
+  "audited_at": "2026-12-26T10:37:53.937Z",
+  "seed": 20261226,
+  "rounds": 25,
+  "total_race_schedules": 200,
+  "scenario_violations": 0,
+  "sql_invariants_16_checks": {
+    "doubleAssignments": 0,
+    "capacityViolations": 0,
+    "duplicatePendingOffers": 0,
+    "reservedCounterDrifts": 0,
+    "activeCounterDrifts": 0,
+    "orphanActiveBatches": 0,
+    "terminalOrdersWithActiveReservations": 0,
+    "expiredOffersIncorrectlyAccepted": 0,
+    "assignmentLifecycleInconsistencies": 0,
+    "paymentGateViolations": 0,
+    "historicalDoubleActiveOverlap": 0,
+    "invalidBatchMembership": 0,
+    "invalidRefundLifecycle": 0,
+    "missingRequiredOrderEvents": 0,
+    "queueDispatchStateInconsistencies": 0,
+    "invalidReassignmentAfterPickup": 0
+  },
+  "sql_invariant_violations": 0,
+  "elapsed_ms": 5665,
+  "passed": true,
+  "scenarios": {
+    "parallel_dispatch_8_workers": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "accept_vs_accept_6_way": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "delivery_vs_cancel_post_pickup": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "accept_vs_expiry_after_deadline": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "accept_vs_decline_2_way": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "duplicate_webhook_5_way": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "payment_vs_cancellation": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    },
+    "idempotent_create_5_way": {
+      "runs": 25,
+      "passed": 25,
+      "violations": 0
+    }
+  },
+  "methodology_notes": [
+    "Every schedule executes real concurrent transactions against PostgreSQL 17 and Valkey 8 (zero mocked locks).",
+    "Covers accept/accept, parallel dispatch, expiry/accept, accept/decline, delivery/cancel, duplicate webhook, payment/cancel, and idempotent create races.",
+    "Does not claim exhaustive formal model checking beyond the executed schedules."
+  ],
+  "reproduction_command": "pnpm exec tsx scripts/verify-concurrency.ts --rounds=25 --seed=20261226"
+}

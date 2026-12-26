@@ -156,7 +156,12 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
       invariants.expiredOffersIncorrectlyAccepted > 0 ||
       invariants.assignmentLifecycleInconsistencies > 0 ||
       invariants.paymentGateViolations > 0 ||
-      invariants.historicalDoubleActiveOverlap > 0
+      invariants.historicalDoubleActiveOverlap > 0 ||
+      invariants.invalidBatchMembership > 0 ||
+      invariants.invalidRefundLifecycle > 0 ||
+      invariants.missingRequiredOrderEvents > 0 ||
+      invariants.queueDispatchStateInconsistencies > 0 ||
+      invariants.invalidReassignmentAfterPickup > 0
     ) {
       logger.error({ invariants }, 'CRITICAL: Dispatch invariant violation detected!');
     }

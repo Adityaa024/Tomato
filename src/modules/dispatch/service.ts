@@ -52,6 +52,11 @@ export interface ExtendedDispatchInvariantReport extends DispatchInvariantReport
   assignmentLifecycleInconsistencies: number;
   paymentGateViolations: number;
   historicalDoubleActiveOverlap: number;
+  invalidBatchMembership: number;
+  invalidRefundLifecycle: number;
+  missingRequiredOrderEvents: number;
+  queueDispatchStateInconsistencies: number;
+  invalidReassignmentAfterPickup: number;
 }
 
 function assertRiderOwnership(claims: AuthClaims, riderId: string): void {
@@ -1705,60 +1710,123 @@ export async function checkDispatchInvariants(): Promise<DispatchInvariantReport
 }
 
 /**
- * Extended SQL invariant audit (11 checks) covering live counters, batch/terminal
- * integrity, payment gates, offer deadlines, and historical half-open interval overlaps.
+ * Extended SQL invariant audit (16 checks) covering live counters, batch/terminal
+ * integrity, payment/refund gates, offer deadlines, lifecycle events, queue state,
+ * post-pickup assignment exclusivity, and historical half-open interval overlaps.
  */
 export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatchInvariantReport> {
   const pool = getPool();
-  const [core, orphanBatches, terminalRes, expiredAccepted, lifecycleBad, payGateBad, histOverlap] =
-    await Promise.all([
-      checkDispatchInvariants(),
-      pool.query(`
-        SELECT COUNT(*)::int AS cnt FROM batches b
-        WHERE b.state = 'ACTIVE'
-          AND (
-            SELECT COUNT(*) FROM assignments a
-            WHERE a.batch_id = b.id AND a.state = 'ACTIVE' AND a.rider_id = b.rider_id
-          ) < 2
-      `),
-      pool.query(`
-        SELECT COUNT(*)::int AS cnt FROM orders o
-        WHERE o.status IN ('DELIVERED', 'CANCELLED')
-          AND (
-            EXISTS (SELECT 1 FROM dispatch_offers f WHERE f.order_id = o.id AND f.state = 'PENDING')
-            OR EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
-          )
-      `),
-      pool.query(`
-        SELECT COUNT(*)::int AS cnt FROM dispatch_offers
-        WHERE state = 'ACCEPTED'
-          AND responded_at IS NOT NULL
-          AND responded_at >= expires_at
-      `),
-      pool.query(`
-        SELECT COUNT(*)::int AS cnt FROM orders o
-        WHERE (
-          o.status IN ('PICKED_UP', 'DELIVERED')
-          AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state IN ('ACTIVE', 'COMPLETED'))
-        ) OR (
-          o.status IN ('PLACED', 'ACCEPTED')
-          AND EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
+  const [
+    core,
+    orphanBatches,
+    terminalRes,
+    expiredAccepted,
+    lifecycleBad,
+    payGateBad,
+    histOverlap,
+    badBatchMember,
+    badRefund,
+    missingEvents,
+    queueStateBad,
+    reassignAfterPickup,
+  ] = await Promise.all([
+    checkDispatchInvariants(),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM batches b
+      WHERE b.state = 'ACTIVE'
+        AND (
+          SELECT COUNT(*) FROM assignments a
+          WHERE a.batch_id = b.id AND a.state = 'ACTIVE' AND a.rider_id = b.rider_id
+        ) < 2
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM orders o
+      WHERE o.status IN ('DELIVERED', 'CANCELLED')
+        AND (
+          EXISTS (SELECT 1 FROM dispatch_offers f WHERE f.order_id = o.id AND f.state = 'PENDING')
+          OR EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
         )
-      `),
-      pool.query(`
-        SELECT COUNT(*)::int AS cnt FROM orders
-        WHERE status IN ('ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED')
-          AND payment_status NOT IN ('SUCCEEDED', 'REFUND_PENDING', 'REFUNDED')
-      `),
-      pool.query(`
-        SELECT COUNT(*)::int AS cnt FROM assignments a1
-        JOIN assignments a2
-          ON a1.order_id = a2.order_id
-         AND a1.id < a2.id
-         AND tstzrange(a1.accepted_at, COALESCE(a1.ended_at, 'infinity'::timestamptz), '[)')
-             && tstzrange(a2.accepted_at, COALESCE(a2.ended_at, 'infinity'::timestamptz), '[)')
-      `),
-    ]);
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM dispatch_offers
+      WHERE state = 'ACCEPTED'
+        AND responded_at IS NOT NULL
+        AND responded_at >= expires_at
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM orders o
+      WHERE (
+        o.status IN ('PICKED_UP', 'DELIVERED')
+        AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state IN ('ACTIVE', 'COMPLETED'))
+      ) OR (
+        o.status IN ('PLACED', 'ACCEPTED')
+        AND EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
+      )
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM orders
+      WHERE status IN ('ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED')
+        AND payment_status NOT IN ('SUCCEEDED', 'REFUND_PENDING', 'REFUNDED')
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM assignments a1
+      JOIN assignments a2
+        ON a1.order_id = a2.order_id
+       AND a1.id < a2.id
+       AND tstzrange(a1.accepted_at, COALESCE(a1.ended_at, 'infinity'::timestamptz), '[)')
+           && tstzrange(a2.accepted_at, COALESCE(a2.ended_at, 'infinity'::timestamptz), '[)')
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT b.id FROM batches b
+        JOIN assignments a ON a.batch_id = b.id AND a.state = 'ACTIVE'
+        WHERE a.rider_id <> b.rider_id
+        UNION
+        SELECT b.id FROM batches b
+        WHERE b.state = 'ACTIVE'
+          AND (SELECT COUNT(*) FROM assignments a WHERE a.batch_id = b.id AND a.state = 'ACTIVE') > 2
+      ) s
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT r.id FROM refunds r
+        WHERE r.amount_minor <= 0 OR r.amount_minor > r.payment_amount_minor
+        UNION
+        SELECT o.id FROM orders o
+        JOIN refunds r ON r.order_id = o.id
+        WHERE r.status IN ('REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'PROCESSING', 'REFUNDED')
+        GROUP BY o.id, o.total_minor
+        HAVING SUM(r.amount_minor) > o.total_minor
+      ) s
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM orders o
+      WHERE o.status = 'DELIVERED'
+        AND NOT EXISTS (
+          SELECT 1 FROM order_events e
+          WHERE e.order_id = o.id AND e.to_status = 'DELIVERED'
+        )
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM orders o
+      WHERE (
+        o.dispatch_status = 'OFFERED'
+        AND NOT EXISTS (SELECT 1 FROM dispatch_offers f WHERE f.order_id = o.id AND f.state = 'PENDING')
+      ) OR (
+        o.dispatch_status = 'ASSIGNED'
+        AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.order_id = o.id AND a.state = 'ACTIVE')
+      )
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS cnt FROM (
+        SELECT o.id FROM orders o
+        JOIN assignments a ON a.order_id = o.id
+        WHERE o.picked_up_at IS NOT NULL
+          AND a.accepted_at > o.picked_up_at
+        GROUP BY o.id
+      ) s
+    `),
+  ]);
 
   return {
     ...core,
@@ -1768,5 +1836,10 @@ export async function checkExtendedDispatchInvariants(): Promise<ExtendedDispatc
     assignmentLifecycleInconsistencies: lifecycleBad.rows[0].cnt,
     paymentGateViolations: payGateBad.rows[0].cnt,
     historicalDoubleActiveOverlap: histOverlap.rows[0].cnt,
+    invalidBatchMembership: badBatchMember.rows[0].cnt,
+    invalidRefundLifecycle: badRefund.rows[0].cnt,
+    missingRequiredOrderEvents: missingEvents.rows[0].cnt,
+    queueDispatchStateInconsistencies: queueStateBad.rows[0].cnt,
+    invalidReassignmentAfterPickup: reassignAfterPickup.rows[0].cnt,
   };
 }

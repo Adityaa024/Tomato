@@ -21,6 +21,21 @@ import { cn } from '@/lib/utils';
 import type { EvalSandboxSession } from '@/lib/auth';
 import type { AuthUser } from '@/types/api';
 
+const DEMO_SANDBOX_HUBS = [
+  { city: 'Jaipur', lat: 26.9124, lng: 75.7873 },
+  { city: 'Chandigarh', lat: 30.7333, lng: 76.7794 },
+  { city: 'Lucknow', lat: 26.8467, lng: 80.9462 },
+  { city: 'Indore', lat: 22.7196, lng: 75.8577 },
+  { city: 'Pune', lat: 18.5204, lng: 73.8567 },
+  { city: 'Ahmedabad', lat: 23.0225, lng: 72.5714 },
+  { city: 'Bhopal', lat: 23.2599, lng: 77.4126 },
+  { city: 'Nagpur', lat: 21.1458, lng: 79.0882 },
+  { city: 'Surat', lat: 21.1702, lng: 72.8311 },
+  { city: 'Dehradun', lat: 30.3165, lng: 78.0322 },
+  { city: 'Udaipur', lat: 24.5854, lng: 73.7125 },
+  { city: 'Kochi', lat: 9.9312, lng: 76.2673 },
+] as const;
+
 interface AuthGateProps {
   dark: boolean;
   onToggleTheme: () => void;
@@ -138,12 +153,18 @@ export function AuthGate({
     setError(null);
     setStartingDemo(true);
     try {
+      // Pick a well-separated demo city with a small jitter so concurrent Demo Mode users
+      // never steal each other's offers (10 km dispatch radius) or collide with Delhi catalog tests.
+      const hub = DEMO_SANDBOX_HUBS[Math.floor(Math.random() * DEMO_SANDBOX_HUBS.length)]!;
+      const near = {
+        lat: Number((hub.lat + (Math.random() - 0.5) * 0.04).toFixed(4)),
+        lng: Number((hub.lng + (Math.random() - 0.5) * 0.04).toFixed(4)),
+      };
       const actors = await api.spawnActors({
         riders: 2,
         restaurants: 1,
         customers: 1,
-        // Dedicated Gurugram demo zone (26 km from Central Delhi) so guided demos never collide with stress-test traffic.
-        near: { lat: 28.4595, lng: 77.0266 },
+        near,
         rider_capacity: 2,
       });
       const c = actors.customers[0]!;
@@ -153,7 +174,7 @@ export function AuthGate({
 
       const sandbox: EvalSandboxSession = {
         createdAt: new Date().toISOString(),
-        near: { lat: 28.4595, lng: 77.0266 },
+        near,
         actors: [
           { label: 'Customer', role: 'customer', id: c.id, token: c.token },
           { label: 'Restaurant', role: 'restaurant', id: rest.id, token: rest.token },
@@ -181,8 +202,8 @@ export function AuthGate({
               name: `Demo Kitchen ${rest.id.slice(0, 4).toUpperCase()}`,
               description: 'Your interactive demo kitchen — connected directly to the Restaurant and Rider 1 / Rider 2 tabs above.',
               cuisines: ['North Indian', 'Biryani', 'Burgers'],
-              address: 'Cyber Hub Demo Zone, Gurugram',
-              city: 'Gurugram',
+              address: `${hub.city} Demo Zone`,
+              city: hub.city,
               is_open: true,
               avg_prep_minutes: 15,
               delivery_fee: 30,

@@ -127,8 +127,7 @@ export function CustomerApp({
       ? {
           lat: evalSandbox.near.lat,
           lng: evalSandbox.near.lng,
-          formattedAddress: 'Cyber Hub Demo Zone, Gurugram',
-          city: 'Gurugram',
+          formattedAddress: 'Demo Sandbox Zone (Isolated)',
         }
       : DEFAULT_DELIVERY_LOC,
   );
@@ -712,7 +711,7 @@ export function CustomerApp({
             <div className="surface-card border-amber-300/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 min-w-0">
                 <p className="text-sm font-semibold text-amber-950 dark:text-amber-200">
-                  Interactive Demo Sandbox — All 4 Tabs Connected (Gurugram)
+                  Interactive Demo Sandbox — All 4 Tabs Connected
                 </p>
                 <p className="text-xs text-amber-900/80 dark:text-amber-200/80 max-w-2xl">
                   Order from your <strong>Demo Kitchen</strong> below (or tap Quick Order), then switch to <strong>Restaurant</strong> to accept &amp; mark Ready and <strong>Rider 1 / Rider 2</strong> → <strong>Go Online</strong> to receive the offer.
@@ -743,8 +742,7 @@ export function CustomerApp({
                         ? {
                             lat: evalSandbox.near.lat,
                             lng: evalSandbox.near.lng,
-                            formattedAddress: 'Cyber Hub Demo Zone, Gurugram',
-                            city: 'Gurugram',
+                            formattedAddress: 'Demo Sandbox Zone (Isolated)',
                           }
                         : DEFAULT_DELIVERY_LOC,
                     );

@@ -34,6 +34,17 @@ export function assertValidTransition(params: {
 
   const rule = ALLOWED_TRANSITIONS.find((r) => r.from === from && r.to === to);
   if (!rule) {
+    // Reject unauthorized roles before disclosing legal next statuses for `from`.
+    const roleCanPerformTarget = ALLOWED_TRANSITIONS.some(
+      (r) => r.to === to && r.allowedRoles.includes(role),
+    );
+    if (role !== 'admin' && !roleCanPerformTarget) {
+      throw Errors.forbidden(
+        'FORBIDDEN_TRANSITION_ROLE',
+        `Role '${role}' is not authorized to transition orders to ${to}`,
+        { to },
+      );
+    }
     throw Errors.conflict(
       'INVALID_STATUS_TRANSITION',
       `Cannot transition order from ${from} to ${to}`,

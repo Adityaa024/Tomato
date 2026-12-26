@@ -112,6 +112,50 @@ describe('order state machine', () => {
     ).toThrowError(/Cannot transition/);
   });
 
+  it('returns 403 before 409 when a role is never authorized for the target status', () => {
+    const unauthorizedCases = [
+      { from: 'PLACED', to: 'ACCEPTED', role: 'customer' },
+      { from: 'PLACED', to: 'READY', role: 'customer' },
+      { from: 'PLACED', to: 'PICKED_UP', role: 'customer' },
+      { from: 'PLACED', to: 'DELIVERED', role: 'customer' },
+      { from: 'READY', to: 'ACCEPTED', role: 'customer' },
+      { from: 'PLACED', to: 'PICKED_UP', role: 'restaurant' },
+      { from: 'PLACED', to: 'DELIVERED', role: 'restaurant' },
+      { from: 'PICKED_UP', to: 'ACCEPTED', role: 'rider' },
+      { from: 'PICKED_UP', to: 'READY', role: 'rider' },
+    ] as const;
+
+    for (const tc of unauthorizedCases) {
+      try {
+        assertValidTransition({ ...tc, paymentStatus: 'PENDING' });
+        expect.unreachable(`Expected 403 for ${tc.role} ${tc.from} -> ${tc.to}`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(AppError);
+        const appErr = err as AppError;
+        expect(appErr.statusCode).toBe(403);
+        expect(appErr.code).toBe('FORBIDDEN_TRANSITION_ROLE');
+        expect(appErr.details).not.toHaveProperty('allowed');
+        expect(appErr.details).not.toHaveProperty('payment_status');
+      }
+    }
+
+    // Authorized roles attempting illegal transitions still receive 409 INVALID_STATUS_TRANSITION
+    for (const tc of [
+      { from: 'PLACED', to: 'READY', role: 'restaurant' },
+      { from: 'READY', to: 'DELIVERED', role: 'rider' },
+      { from: 'DELIVERED', to: 'READY', role: 'admin' },
+    ] as const) {
+      try {
+        assertValidTransition({ ...tc, paymentStatus: 'SUCCEEDED' });
+        expect.unreachable(`Expected 409 for ${tc.role} ${tc.from} -> ${tc.to}`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(AppError);
+        expect((err as AppError).statusCode).toBe(409);
+        expect((err as AppError).code).toBe('INVALID_STATUS_TRANSITION');
+      }
+    }
+  });
+
   it('reports empty allowed transitions for terminal states', () => {
     expect(getAllowedNextStatuses('DELIVERED')).toEqual([]);
     expect(getAllowedNextStatuses('CANCELLED')).toEqual([]);

@@ -346,6 +346,20 @@ describe('Phase 1 Integration (real PostgreSQL + real Redis + pg-boss)', () => {
     });
     expect(wrongRest.statusCode).toBe(403);
 
+    // 2b. Owning customer receives 403 (not 409) when attempting unauthorized target statuses, without leaking allowed transitions
+    for (const target of ['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED'] as const) {
+      const custUnauthorized = await app.inject({
+        method: 'POST',
+        url: `/api/orders/${orderId}/status`,
+        headers: { authorization: `Bearer ${cust.token}` },
+        payload: { status: target },
+      });
+      expect(custUnauthorized.statusCode).toBe(403);
+      expect(custUnauthorized.json().error.code).toBe('FORBIDDEN_TRANSITION_ROLE');
+      expect(custUnauthorized.json().error.details?.allowed).toBeUndefined();
+      expect(custUnauthorized.json().error.details?.payment_status).toBeUndefined();
+    }
+
     // 3. Cannot accept unpaid order -> 409 PAYMENT_REQUIRED
     const unpaidAccept = await app.inject({
       method: 'POST',

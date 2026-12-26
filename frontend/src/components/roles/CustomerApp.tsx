@@ -241,8 +241,7 @@ export function CustomerApp({
             Math.abs(deliveryLoc.lat - evalSandbox.near.lat) < 0.05 &&
             Math.abs(deliveryLoc.lng - evalSandbox.near.lng) < 0.05;
           if (ownSandboxRestId && isAtSandbox) {
-            const ownOnly = res.restaurants.filter((r) => r.id === ownSandboxRestId);
-            setRestaurants(ownOnly.length > 0 ? ownOnly : res.restaurants);
+            setRestaurants(res.restaurants.filter((r) => r.id === ownSandboxRestId));
           } else {
             setRestaurants(res.restaurants);
           }
@@ -535,6 +534,7 @@ export function CustomerApp({
       const created = await api.createOrder(`demo-${crypto.randomUUID()}`, {
         restaurant_id: restActor.id,
         total: 499,
+        items: [{ name: 'Demo Combo Meal (Butter Chicken + Naan + Lassi)', qty: 1, price: 499 }],
         delivery: {
           lat: evalSandbox.near.lat + 0.008,
           lng: evalSandbox.near.lng + 0.006,

@@ -400,6 +400,7 @@ export const api = {
     payload: {
       restaurant_id: string;
       total: number;
+      items?: Array<{ name: string; qty: number; price: number }>;
       delivery: { lat: number; lng: number; address?: string };
       note?: string;
     },

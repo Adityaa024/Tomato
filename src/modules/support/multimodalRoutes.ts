@@ -180,6 +180,19 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
       const detected = detectComplaintFromText(req.body.message);
       const category = req.body.complaint_category ?? detected.category;
 
+      // Load recent persisted turns BEFORE inserting the new message so short follow-ups
+      // ("yes", "haan", item names) keep conversation context while staying tool-grounded.
+      const recentRows = await db
+        .select({ role: supportMessages.role, content: supportMessages.content })
+        .from(supportMessages)
+        .where(eq(supportMessages.conversationId, conv.id))
+        .orderBy(desc(supportMessages.createdAt))
+        .limit(6);
+      const conversationHistory = recentRows
+        .reverse()
+        .filter((r): r is { role: 'user' | 'assistant'; content: string } => r.role === 'user' || r.role === 'assistant')
+        .map((r) => ({ role: r.role, text: r.content }));
+
       await db.insert(supportMessages).values({
         conversationId: conv.id,
         orderId: order.id,
@@ -188,10 +201,11 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
         metadataJson: category ? { detected_category: category } : {},
       });
 
-      // Run existing grounded AI support tool-calling loop
+      // Run existing grounded AI support tool-calling loop with bounded prior context
       const supportRes = await askOrderSupport({
         claims,
         input: { order_id: order.id, question: req.body.message },
+        conversationHistory,
       });
 
       const assistantContent = detected.suggestedReply

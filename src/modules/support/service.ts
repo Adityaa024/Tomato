@@ -14,13 +14,15 @@ Strict rules:
 3. Answer ONLY from tool outputs. Never invent order status, payment confirmation, rider position, ETA, traffic conditions, accidents, rider intent, weather, food safety conclusions, or completed refunds.
 4. Distinguish clearly between observed system facts and suspected/reported causes. Refunds on Tomato Live are simulated mock refunds; NEVER claim money was returned unless a refund record status is REFUNDED.
 5. Never claim you modified an order, reassigned a rider, approved a payment, issued a refund, or resolved an incident. Never ask for OTPs, UPI PINs, bank credentials, or card details.
-6. Reply in English, Hindi, or Hinglish matching the customer's language. Keep your answer concise (2-4 sentences).`;
+6. Reply in English, Hindi, or Hinglish matching the customer's language. Keep your answer concise (2-4 sentences).
+7. When prior conversation turns are provided, interpret short follow-ups (like "yes", "haan", "no", or item names) in context of the previous turn and maintain the customer's language — still calling tools and never claiming you filed a complaint or issued a refund yourself.`;
 
 export async function askOrderSupport(params: {
   claims: AuthClaims;
   input: SupportAskRequest;
+  conversationHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
 }): Promise<SupportAskResponse> {
-  const { claims, input } = params;
+  const { claims, input, conversationHistory } = params;
   const env = getEnv();
 
   // 1. Authenticate & authorize BEFORE any LLM invocation!
@@ -44,7 +46,14 @@ export async function askOrderSupport(params: {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), env.AI_TIMEOUT_MS);
     try {
-      const messages: LlmMessage[] = [{ role: 'user', text: input.question }];
+      const priorTurns: LlmMessage[] = (conversationHistory ?? [])
+        .slice(-6)
+        .filter((m) => m.text.trim().length > 0)
+        .map((m) => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          text: m.text.slice(0, 400),
+        }));
+      const messages: LlmMessage[] = [...priorTurns, { role: 'user', text: input.question }];
       let finalCandidate: string | null = null;
 
       for (let iter = 0; iter < env.AI_MAX_TOOL_ITERATIONS; iter++) {

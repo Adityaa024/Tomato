@@ -44,7 +44,9 @@ jobs:
       NODE_ENV: test
       DATABASE_URL: postgres://tomato:tomato_ci_password@127.0.0.1:5432/tomato_live_test
       DATABASE_DIRECT_URL: postgres://tomato:tomato_ci_password@127.0.0.1:5432/tomato_live_test
+      TEST_DATABASE_URL: postgres://tomato:tomato_ci_password@127.0.0.1:5432/tomato_live_test
       REDIS_URL: redis://127.0.0.1:6379
+      TEST_REDIS_URL: redis://127.0.0.1:6379
       JWT_SECRET: ci-only-ephemeral-signing-key-not-for-production-32chars
       ENABLE_EVAL_HOOKS: 'true'
       PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test

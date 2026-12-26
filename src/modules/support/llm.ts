@@ -97,6 +97,40 @@ function getGeminiClient(apiKey: string): GoogleGenAI {
   return cachedGeminiClient.client;
 }
 
+function isTransientGeminiError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; code?: string | number; message?: string; name?: string };
+  if (e.name === 'AbortError') return false;
+  if (e.status === 429 || e.status === 503 || e.status === 502 || e.status === 504) return true;
+  const msg = String(e.message ?? '').toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('rate limit') ||
+    msg.includes('503') ||
+    msg.includes('unavailable') ||
+    msg.includes('overloaded') ||
+    msg.includes('econnreset')
+  );
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export class GeminiProvider implements LlmProvider {
   public readonly name = 'gemini';
 
@@ -118,16 +152,36 @@ export class GeminiProvider implements LlmProvider {
     }
 
     const ai = getGeminiClient(apiKey);
-    const response = await ai.models.generateContent({
-      model: env.GEMINI_MODEL,
-      contents: toGeminiContents(params.messages),
-      config: {
-        systemInstruction: params.systemInstruction,
-        temperature: 0.1,
-        tools: [{ functionDeclarations: toGeminiDeclarations(params.tools) }],
-        abortSignal: params.signal,
-      },
-    });
+    const maxAttempts = 2; // 1 bounded retry for transient 429/503 within AI_TIMEOUT_MS
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    let lastErr: unknown;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        response = await ai.models.generateContent({
+          model: env.GEMINI_MODEL,
+          contents: toGeminiContents(params.messages),
+          config: {
+            systemInstruction: params.systemInstruction,
+            temperature: 0.1,
+            tools: [{ functionDeclarations: toGeminiDeclarations(params.tools) }],
+            abortSignal: params.signal,
+          },
+        });
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (attempt >= maxAttempts || params.signal.aborted || !isTransientGeminiError(err)) {
+          throw err;
+        }
+        const jitterMs = 350 + Math.floor(Math.random() * 300);
+        await sleepAbortable(jitterMs, params.signal);
+      }
+    }
+
+    if (!response) {
+      throw lastErr instanceof Error ? lastErr : new Error('Gemini provider failed');
+    }
 
     const fnCalls = response.functionCalls;
     if (fnCalls && fnCalls.length > 0) {

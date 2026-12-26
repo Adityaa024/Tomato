@@ -288,4 +288,94 @@ describe('Phase 3 Integration — M6 Signed Payment Webhooks', () => {
     expect(ord?.status).toBe('CANCELLED');
     expect(ord?.paymentStatus).toBe('REFUND_PENDING');
   });
+
+  it('ignores delayed payment.failed after payment.succeeded and returns authoritative order payment_status on duplicate replays', async () => {
+    const { orderId } = await createTestOrder(350);
+
+    // 1. Succeed payment first
+    const succRaw = JSON.stringify({
+      id: 'evt_succ_then_fail_1',
+      type: 'payment.succeeded',
+      data: { order_id: orderId, amount: 350 },
+    });
+    const succRes = await sendRawWebhook(succRaw, signWebhookPayload(WEBHOOK_SECRET, succRaw).header);
+    expect(succRes.statusCode).toBe(200);
+    expect(succRes.json().payment_status).toBe('SUCCEEDED');
+
+    // 2. Delayed payment.failed (distinct event_id) must NOT downgrade order payment_status
+    const delayedFailRaw = JSON.stringify({
+      id: 'evt_delayed_fail_1',
+      type: 'payment.failed',
+      data: { order_id: orderId, amount: 350 },
+    });
+    const failRes1 = await sendRawWebhook(
+      delayedFailRaw,
+      signWebhookPayload(WEBHOOK_SECRET, delayedFailRaw).header,
+    );
+    expect(failRes1.statusCode).toBe(200);
+    expect(failRes1.json().duplicate).toBe(false);
+    expect(failRes1.json().payment_status).toBe('SUCCEEDED');
+
+    // 3. Replaying the same delayed payment.failed event_id must return authoritative SUCCEEDED (never IGNORED_STATE)
+    const failRes2 = await sendRawWebhook(
+      delayedFailRaw,
+      signWebhookPayload(WEBHOOK_SECRET, delayedFailRaw).header,
+    );
+    expect(failRes2.statusCode).toBe(200);
+    expect(failRes2.json().duplicate).toBe(true);
+    expect(failRes2.json().payment_status).toBe('SUCCEEDED');
+
+    // 4. Replaying a distinct duplicate payment.succeeded event_id must return authoritative SUCCEEDED (never DUPLICATE_ORDER_PAYMENT)
+    const dupSuccRaw = JSON.stringify({
+      id: 'evt_succ_dup_distinct_1',
+      type: 'payment.succeeded',
+      data: { order_id: orderId, amount: 350 },
+    });
+    const dupSucc1 = await sendRawWebhook(
+      dupSuccRaw,
+      signWebhookPayload(WEBHOOK_SECRET, dupSuccRaw).header,
+    );
+    expect(dupSucc1.statusCode).toBe(200);
+    expect(dupSucc1.json().duplicate).toBe(true);
+    expect(dupSucc1.json().already_paid).toBe(true);
+    expect(dupSucc1.json().payment_status).toBe('SUCCEEDED');
+
+    const dupSucc2 = await sendRawWebhook(
+      dupSuccRaw,
+      signWebhookPayload(WEBHOOK_SECRET, dupSuccRaw).header,
+    );
+    expect(dupSucc2.statusCode).toBe(200);
+    expect(dupSucc2.json().duplicate).toBe(true);
+    expect(dupSucc2.json().payment_status).toBe('SUCCEEDED');
+
+    // 5. DB state check: order remains SUCCEEDED; audit events retain IGNORED_STATE / DUPLICATE_ORDER_PAYMENT
+    const [ord] = await getDb().select().from(orders).where(eq(orders.id, orderId));
+    expect(ord?.paymentStatus).toBe('SUCCEEDED');
+    const evs = await getDb().select().from(paymentEvents).where(eq(paymentEvents.orderId, orderId));
+    expect(evs.find((e) => e.providerEventId === 'evt_delayed_fail_1')?.status).toBe('IGNORED_STATE');
+    expect(evs.find((e) => e.providerEventId === 'evt_succ_dup_distinct_1')?.status).toBe('DUPLICATE_ORDER_PAYMENT');
+
+    // 6. Verify fresh delayed payment.failed replay on an already-failed order that later recovered returns SUCCEEDED
+    const { orderId: ord2Id } = await createTestOrder(180);
+    const earlyFailRaw = JSON.stringify({
+      id: 'evt_early_fail_recover',
+      type: 'payment.failed',
+      data: { order_id: ord2Id, amount: 180 },
+    });
+    const ef1 = await sendRawWebhook(earlyFailRaw, signWebhookPayload(WEBHOOK_SECRET, earlyFailRaw).header);
+    expect(ef1.statusCode).toBe(200);
+    expect(ef1.json().payment_status).toBe('FAILED');
+    const recSuccRaw = JSON.stringify({
+      id: 'evt_recover_succ',
+      type: 'payment.succeeded',
+      data: { order_id: ord2Id, amount: 180 },
+    });
+    const rs1 = await sendRawWebhook(recSuccRaw, signWebhookPayload(WEBHOOK_SECRET, recSuccRaw).header);
+    expect(rs1.statusCode).toBe(200);
+    expect(rs1.json().payment_status).toBe('SUCCEEDED');
+    const efReplay = await sendRawWebhook(earlyFailRaw, signWebhookPayload(WEBHOOK_SECRET, earlyFailRaw).header);
+    expect(efReplay.statusCode).toBe(200);
+    expect(efReplay.json().duplicate).toBe(true);
+    expect(efReplay.json().payment_status).toBe('SUCCEEDED');
+  });
 });

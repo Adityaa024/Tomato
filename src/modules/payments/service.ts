@@ -19,6 +19,7 @@ function handleExistingEvent(
   expectedOrderId: string,
   expectedType: string,
   expectedAmountMinor: bigint,
+  authoritativePaymentStatus?: string,
 ): PaymentWebhookResponse {
   const isIdentical =
     existing.payloadHash === expectedHash &&
@@ -46,7 +47,7 @@ function handleExistingEvent(
     event_id: existing.providerEventId,
     order_id: existing.orderId,
     duplicate: true,
-    payment_status: existing.status,
+    payment_status: authoritativePaymentStatus ?? existing.status,
   };
 }
 
@@ -108,6 +109,11 @@ export async function processPaymentWebhook(params: {
         .limit(1);
 
       if (existingBeforeLock) {
+        const [existingOrder] = await tx
+          .select({ paymentStatus: orders.paymentStatus })
+          .from(orders)
+          .where(eq(orders.id, existingBeforeLock.orderId))
+          .limit(1);
         return {
           kind: 'done' as const,
           response: handleExistingEvent(
@@ -116,6 +122,7 @@ export async function processPaymentWebhook(params: {
             event.data.order_id,
             event.type,
             amountMinor,
+            existingOrder?.paymentStatus,
           ),
         };
       }
@@ -163,6 +170,7 @@ export async function processPaymentWebhook(params: {
             event.data.order_id,
             event.type,
             amountMinor,
+            order.paymentStatus,
           ),
         };
       }

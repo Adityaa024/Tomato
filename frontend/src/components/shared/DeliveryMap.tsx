@@ -568,6 +568,7 @@ export function DeliveryMap({
             return <span className="text-[10px] text-gray-400">· Straight-line est.</span>;
           }
           const km = haversineKm(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
+          if (km < 0.05) return null;
           const text = km >= 10 ? `${Math.round(km).toLocaleString()} km` : `${km.toFixed(1)} km`;
           return (
             <span className={`text-[10px] ${km > 25 ? 'font-semibold text-red-600 dark:text-red-400' : 'text-gray-400'}`}>

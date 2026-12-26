@@ -67,6 +67,10 @@ export function DemoAdminApp({
     incidents: DemoAdminIncidentItem[];
   } | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(true);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'active' | 'delivered' | 'cancelled'>('all');
+  const [riderSearch, setRiderSearch] = useState('');
+  const [riderStatusFilter, setRiderStatusFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +171,27 @@ export function DemoAdminApp({
     return { available, delivering, offering, offline };
   }, [riders]);
 
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderStatusFilter === 'active' && (o.status === 'DELIVERED' || o.status === 'CANCELLED')) return false;
+      if (orderStatusFilter === 'delivered' && o.status !== 'DELIVERED') return false;
+      if (orderStatusFilter === 'cancelled' && o.status !== 'CANCELLED') return false;
+      if (q && !o.order_ref.toLowerCase().includes(q) && !o.restaurant_name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [orders, orderSearch, orderStatusFilter]);
+
+  const filteredRiders = useMemo(() => {
+    const q = riderSearch.trim().toLowerCase();
+    return riders.filter((r) => {
+      if (riderStatusFilter === 'online' && !r.is_online) return false;
+      if (riderStatusFilter === 'offline' && r.is_online) return false;
+      if (q && !r.partner_ref.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [riders, riderSearch, riderStatusFilter]);
+
   return (
     <AppShell
       user={{ ...user, name: 'Demo Viewer', role: 'demo_admin' }}
@@ -191,7 +216,7 @@ export function DemoAdminApp({
       subHeader={
         <div className="bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/30 px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 text-amber-800 dark:text-amber-200 font-medium">
-            <ShieldCheck className="h-3.5 w-3.5" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             Read-Only Admin Demo — Live sanitized operational metrics (15-min session). Customer PII and mutating admin actions are blocked server-side.
           </span>
           <span className="text-amber-700 dark:text-amber-300">Auto-refreshes every 10s</span>
@@ -315,9 +340,17 @@ export function DemoAdminApp({
               <span className="text-gray-400">·</span>
               <span className="text-gray-600 dark:text-gray-300">Coarse coordinates (~100m)</span>
             </div>
-            <Button size="xs" variant={showHeatmap ? 'default' : 'outline'} onClick={() => setShowHeatmap((v) => !v)}>
-              {showHeatmap ? 'Heatmap On' : 'Heatmap Off'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {(heatmap?.zones ?? []).length === 0 ? (
+                <span className="text-[11px] text-gray-500 dark:text-gray-400 px-2 py-1 rounded-md border border-[var(--border-color)] bg-[var(--bg-muted)]">
+                  No active demand zones
+                </span>
+              ) : (
+                <Button size="xs" variant={showHeatmap ? 'default' : 'outline'} onClick={() => setShowHeatmap((v) => !v)}>
+                  {showHeatmap ? 'Hide Heatmap' : 'Show Heatmap'}
+                </Button>
+              )}
+            </div>
           </div>
           <div className="relative flex-1 min-h-0 w-full">
             <DeliveryMap
@@ -334,9 +367,34 @@ export function DemoAdminApp({
 
       {tab === 'orders' && (
         <div className="surface-card overflow-hidden">
-          <div className="p-3 border-b border-[var(--border-color)] flex items-center justify-between text-xs text-gray-500">
-            <span>Showing latest {orders.length} sanitized orders (no customer PII, addresses, or notes)</span>
+          <div className="p-3 border-b border-[var(--border-color)] flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+            <span>Showing {filteredOrders.length} of {orders.length} sanitized orders (no customer PII, addresses, or notes)</span>
             <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> Read-only</span>
+          </div>
+          <div className="p-3 border-b border-[var(--border-color)] flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              aria-label="Search orders by ID or kitchen"
+              value={orderSearch}
+              onChange={(e) => setOrderSearch(e.target.value)}
+              placeholder="Search order # or kitchen…"
+              className="h-8 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs min-w-[180px]"
+            />
+            {(['all', 'active', 'delivered', 'cancelled'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setOrderStatusFilter(f)}
+                className={cn(
+                  'rounded-full px-3 py-1 text-xs font-medium border cursor-pointer capitalize',
+                  orderStatusFilter === f
+                    ? 'bg-[#E23744] text-white border-[#E23744]'
+                    : 'bg-[var(--bg-muted)] text-gray-700 dark:text-gray-200 border-[var(--border-color)]',
+                )}
+              >
+                {f}
+              </button>
+            ))}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -353,7 +411,7 @@ export function DemoAdminApp({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]">
-                {orders.map((o) => (
+                {filteredOrders.map((o) => (
                   <tr key={o.id}>
                     <td className="px-4 py-2.5 font-medium">{o.order_ref}</td>
                     <td className="px-4 py-2.5 text-gray-600 dark:text-gray-300">{o.restaurant_name}</td>
@@ -365,6 +423,11 @@ export function DemoAdminApp({
                     <td className="px-4 py-2.5 text-gray-500">{friendlyRelativeTime(o.updated_at)}</td>
                   </tr>
                 ))}
+                {filteredOrders.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-gray-500">No matching orders found.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -373,8 +436,35 @@ export function DemoAdminApp({
 
       {tab === 'riders' && (
         <div className="surface-card overflow-hidden">
-          <div className="p-3 border-b border-[var(--border-color)] text-xs text-gray-500">
-            Showing latest {riders.length} of {totalRidersCount} anonymized delivery partners (read-only)
+          <div className="p-3 border-b border-[var(--border-color)] flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+            <span>
+              <strong className="text-emerald-600 dark:text-emerald-400">{onlineRidersCount} online</strong> · Showing {filteredRiders.length} of latest {riders.length} ({totalRidersCount} total anonymized partners, read-only)
+            </span>
+          </div>
+          <div className="p-3 border-b border-[var(--border-color)] flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              aria-label="Search partners by ID"
+              value={riderSearch}
+              onChange={(e) => setRiderSearch(e.target.value)}
+              placeholder="Search partner #…"
+              className="h-8 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs min-w-[160px]"
+            />
+            {(['all', 'online', 'offline'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setRiderStatusFilter(f)}
+                className={cn(
+                  'rounded-full px-3 py-1 text-xs font-medium border cursor-pointer capitalize',
+                  riderStatusFilter === f
+                    ? 'bg-[#E23744] text-white border-[#E23744]'
+                    : 'bg-[var(--bg-muted)] text-gray-700 dark:text-gray-200 border-[var(--border-color)]',
+                )}
+              >
+                {f}
+              </button>
+            ))}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -389,7 +479,7 @@ export function DemoAdminApp({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]">
-                {riders.map((r) => (
+                {filteredRiders.map((r) => (
                   <tr key={r.id}>
                     <td className="px-4 py-2.5 font-medium">{r.partner_ref}</td>
                     <td className="px-4 py-2.5">
@@ -401,6 +491,11 @@ export function DemoAdminApp({
                     <td className="px-4 py-2.5 text-gray-500">{r.age_seconds !== null ? `${r.age_seconds}s ago` : '—'}</td>
                   </tr>
                 ))}
+                {filteredRiders.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-gray-500">No matching partners found.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

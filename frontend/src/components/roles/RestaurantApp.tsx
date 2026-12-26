@@ -464,8 +464,9 @@ export function RestaurantApp({
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Dish name</label>
+                    <label htmlFor="menu-item-name" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Dish name</label>
                     <input
+                      id="menu-item-name"
                       required
                       value={itemName}
                       onChange={(e) => setItemName(e.target.value)}
@@ -473,8 +474,9 @@ export function RestaurantApp({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
+                    <label htmlFor="menu-item-category" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
                     <input
+                      id="menu-item-category"
                       required
                       value={itemCategory}
                       onChange={(e) => setItemCategory(e.target.value)}
@@ -482,8 +484,9 @@ export function RestaurantApp({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Price (₹)</label>
+                    <label htmlFor="menu-item-price" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Price (₹)</label>
                     <input
+                      id="menu-item-price"
                       type="number"
                       min="0"
                       step="1"
@@ -494,8 +497,9 @@ export function RestaurantApp({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Prep time (mins)</label>
+                    <label htmlFor="menu-item-prep" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Prep time (mins)</label>
                     <input
+                      id="menu-item-prep"
                       type="number"
                       min="1"
                       max="180"
@@ -507,8 +511,9 @@ export function RestaurantApp({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+                  <label htmlFor="menu-item-desc" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
                   <textarea
+                    id="menu-item-desc"
                     rows={2}
                     value={itemDesc}
                     onChange={(e) => setItemDesc(e.target.value)}

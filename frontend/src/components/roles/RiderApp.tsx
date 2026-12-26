@@ -1456,7 +1456,10 @@ export function RiderApp({
                       },
                       {
                         label: 'Online Duration',
-                        value: formatDurationCompact(perfData.metrics.online_duration_seconds),
+                        value:
+                          perfData.metrics.online_duration_seconds === 0 && summary?.is_online
+                            ? 'Just started'
+                            : formatDurationCompact(perfData.metrics.online_duration_seconds),
                       },
                       {
                         label: 'Avg Pickup Time',

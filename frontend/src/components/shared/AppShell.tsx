@@ -1,5 +1,5 @@
-import React from 'react';
-import { LogOut, Moon, Sun, type LucideIcon } from 'lucide-react';
+import React, { useState } from 'react';
+import { LogOut, Moon, MoreHorizontal, Sun, X, type LucideIcon } from 'lucide-react';
 import { TomatoLogo } from '@/components/shared/TomatoLogo';
 import { NotificationBell } from '@/components/shared/NotificationBell';
 import { Button } from '@/components/ui/button';
@@ -77,6 +77,13 @@ export function AppShell({
   fullBleed = false,
   children,
 }: AppShellProps) {
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const needsMobileMore = navItems.length > 5;
+  const mobilePrimaryItems = needsMobileMore ? navItems.slice(0, 4) : navItems;
+  const mobileOverflowItems = needsMobileMore ? navItems.slice(4) : [];
+  const overflowActive = mobileOverflowItems.some((item) => item.id === activeTab);
+  const overflowBadgeTotal = mobileOverflowItems.reduce((sum, item) => sum + (item.badge ?? 0), 0);
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden flex bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Desktop Left Sidebar */}
@@ -281,18 +288,80 @@ export function AppShell({
         </main>
       </div>
 
+      {/* Mobile Overflow Drawer (when role has > 5 tabs, e.g. Customer Help/Profile or Restaurant Store Settings) */}
+      {needsMobileMore && mobileMoreOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/40 flex items-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="More navigation items"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="w-full bg-[var(--bg-surface)] border-t border-[var(--border-color)] rounded-t-2xl p-4 pb-20 space-y-2 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1 pb-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                More
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                aria-label="Close menu"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-[var(--bg-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {mobileOverflowItems.map(({ id, label, Icon, badge }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    onSelectTab(id);
+                    setMobileMoreOpen(false);
+                  }}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl text-sm font-medium transition-colors cursor-pointer',
+                    active
+                      ? 'bg-[#FEF2F2] text-[#E23744] dark:bg-red-500/15 dark:text-red-300'
+                      : 'text-gray-700 dark:text-gray-200 hover:bg-[var(--bg-muted)]',
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {label}
+                  </span>
+                  {badge !== undefined && badge > 0 && (
+                    <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[#E23744] text-white">
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Mobile Bottom Navigation */}
       <nav
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex items-center justify-around px-1"
         aria-label="Mobile navigation"
       >
-        {navItems.slice(0, 5).map(({ id, label, Icon, badge }) => {
+        {mobilePrimaryItems.map(({ id, label, Icon, badge }) => {
           const active = activeTab === id;
           return (
             <button
               key={id}
               type="button"
-              onClick={() => onSelectTab(id)}
+              onClick={() => {
+                setMobileMoreOpen(false);
+                onSelectTab(id);
+              }}
               className={cn(
                 'relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-lg min-w-[56px] text-[10px] font-medium cursor-pointer',
                 active ? 'text-[#E23744]' : 'text-gray-500 dark:text-gray-400',
@@ -310,6 +379,28 @@ export function AppShell({
             </button>
           );
         })}
+        {needsMobileMore && (
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen((v) => !v)}
+            aria-expanded={mobileMoreOpen}
+            aria-label="More navigation items"
+            className={cn(
+              'relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-lg min-w-[56px] text-[10px] font-medium cursor-pointer',
+              overflowActive || mobileMoreOpen ? 'text-[#E23744]' : 'text-gray-500 dark:text-gray-400',
+            )}
+          >
+            <div className="relative">
+              <MoreHorizontal className="h-5 w-5" />
+              {overflowBadgeTotal > 0 && (
+                <span className="absolute -top-1.5 -right-2 h-4 min-w-[16px] px-1 rounded-full bg-[#E23744] text-white text-[9px] font-bold flex items-center justify-center">
+                  {overflowBadgeTotal}
+                </span>
+              )}
+            </div>
+            <span>More</span>
+          </button>
+        )}
       </nav>
     </div>
   );

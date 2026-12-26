@@ -99,6 +99,7 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
             zoneId: restaurants.zoneId,
           })
           .from(restaurants)
+          .where(eq(restaurants.isActive, true))
           .limit(200),
       ]);
 
@@ -114,13 +115,19 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
           stop_count: Array.isArray(b.routeStopsJson) ? b.routeStopsJson.length : 0,
           created_at: b.createdAt.toISOString(),
         })),
-        restaurants: restRows.map((r) => ({
-          id: r.id,
-          name: r.name.startsWith('Eval ') ? `Tomato Kitchen #${shortRef(r.id)}` : r.name,
-          lat: r.lat,
-          lng: r.lng,
-          zone_id: r.zoneId,
-        })),
+        restaurants: restRows
+          .filter(
+            (r) =>
+              !r.name.startsWith('Eval ') &&
+              !r.name.startsWith('Demo Kitchen '),
+          )
+          .map((r) => ({
+            id: r.id,
+            name: r.name,
+            lat: r.lat,
+            lng: r.lng,
+            zone_id: r.zoneId,
+          })),
         timestamp: new Date().toISOString(),
       };
     },
@@ -179,9 +186,10 @@ export const demoAdminRoutes: FastifyPluginAsync = async (fastify) => {
           dispatch_status: r.dispatchStatus,
           total: minorToMajor(r.totalMinor),
           currency: r.currency,
-          restaurant_name: r.restaurantName.startsWith('Eval ')
-            ? `Kitchen #${shortRef(r.restaurantId)}`
-            : r.restaurantName,
+          restaurant_name:
+            r.restaurantName.startsWith('Eval ') || r.restaurantName.startsWith('Demo Kitchen ')
+              ? `Kitchen #${shortRef(r.restaurantId)}`
+              : r.restaurantName,
           restaurant_coords: { lat: r.restLat, lng: r.restLng },
           approx_dropoff: { lat: roundCoord(r.deliveryLat, 2), lng: roundCoord(r.deliveryLng, 2) },
           partner_ref: r.assignedRiderId ? `Partner #${shortRef(r.assignedRiderId)}` : null,

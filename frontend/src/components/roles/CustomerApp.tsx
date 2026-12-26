@@ -660,7 +660,7 @@ export function CustomerApp({
       navItems={navItems}
       activeTab={tab}
       onSelectTab={(id) => {
-        if (id === 'explore' && tab === 'explore') setActiveRest(null);
+        if (id === 'explore') setActiveRest(null);
         setTab(id as CustomerTab);
       }}
       liveState={tab === 'track' && activeOrder && !isTerminalOrder ? tracking.connectionState : undefined}
@@ -1156,8 +1156,9 @@ export function CustomerApp({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Cooking instructions</label>
+                    <label htmlFor="cart-cooking-note" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Cooking instructions</label>
                     <input
+                      id="cart-cooking-note"
                       value={orderCookingNote}
                       onChange={(e) => setOrderCookingNote(e.target.value)}
                       placeholder="e.g. Less spicy, no cutlery"
@@ -1165,8 +1166,9 @@ export function CustomerApp({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Delivery instructions</label>
+                    <label htmlFor="cart-delivery-note" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Delivery instructions</label>
                     <input
+                      id="cart-delivery-note"
                       value={deliveryInstructions}
                       onChange={(e) => setDeliveryInstructions(e.target.value)}
                       placeholder="e.g. Ring bell twice, leave at gate"

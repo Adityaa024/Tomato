@@ -121,12 +121,11 @@ export async function processPaymentWebhook(params: {
       }
 
       // Lock order row to serialize concurrent distinct payment events and cancel races.
-      await tx.execute(sql`SELECT id FROM orders WHERE id = ${event.data.order_id} FOR UPDATE`);
       const [order] = await tx
         .select()
         .from(orders)
         .where(eq(orders.id, event.data.order_id))
-        .limit(1);
+        .for('update');
 
       if (!order) {
         throw Errors.notFound('ORDER_NOT_FOUND', `Order ${event.data.order_id} not found`);

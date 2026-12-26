@@ -39,17 +39,19 @@ export async function startDispatchWorker(): Promise<RunningWorker> {
   await boss.work<DispatchOrderPayload>(
     QUEUES.dispatchOrder,
     {
-      batchSize: 1,
+      batchSize: env.WORKER_DISPATCH_BATCH_SIZE,
       localConcurrency: env.WORKER_DISPATCH_CONCURRENCY,
-      pollingIntervalSeconds: 1,
-      notifyPollingIntervalSeconds: 1,
+      pollingIntervalSeconds: 0.5,
+      notifyPollingIntervalSeconds: 0.5,
       burstWhenBatchFull: true,
     },
     async (jobs) => {
-      for (const job of jobs) {
-        const res = await dispatchOrder(job.data.orderId);
-        logger.debug({ jobId: job.id, orderId: job.data.orderId, res }, 'Processed dispatch.order');
-      }
+      await Promise.all(
+        jobs.map(async (job) => {
+          const res = await dispatchOrder(job.data.orderId);
+          logger.debug({ jobId: job.id, orderId: job.data.orderId, res }, 'Processed dispatch.order');
+        }),
+      );
     },
   );
 

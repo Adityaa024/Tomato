@@ -51,6 +51,7 @@ const envSchema = z.object({
   DISPATCH_BACKOFF_SECONDS: csvNumbers([5, 10, 20, 30]),
   RECONCILER_INTERVAL_SECONDS: z.coerce.number().int().min(2).max(300).default(15),
   WORKER_DISPATCH_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  WORKER_DISPATCH_BATCH_SIZE: z.coerce.number().int().min(1).max(50).default(1),
   WORKER_EXPIRE_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   WORKER_WAKE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   DEFAULT_PREP_SLA_SECONDS: z.coerce.number().int().min(60).max(7200).default(900),

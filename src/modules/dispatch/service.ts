@@ -571,44 +571,37 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       }
       const attemptResult = await withDeadlockRetry(() =>
         db.transaction(async (tx) => {
-          // Global lock order step 1: orders
-          await tx.execute(sql`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`);
+          // Global lock order step 1: orders (single FOR UPDATE returning full row)
           const [order] = await tx
             .select()
             .from(orders)
             .where(eq(orders.id, orderId))
-            .limit(1);
+            .for('update');
 
           if (!order || order.status !== 'READY' || order.dispatchStatus !== 'WAITING') {
             return { kind: 'order_unavailable' as const, reason: order?.dispatchStatus ?? 'MISSING' };
           }
 
-          // Guard against competing pending offer or active assignment.
-          const [existingPending] = await tx
-            .select({ id: dispatchOffers.id })
-            .from(dispatchOffers)
-            .where(and(eq(dispatchOffers.orderId, orderId), eq(dispatchOffers.state, 'PENDING')))
-            .limit(1);
-          if (existingPending) {
+          // Single round-trip guard against competing pending offer or active assignment.
+          const conflictRes = await tx.execute(sql`
+            SELECT
+              EXISTS (SELECT 1 FROM dispatch_offers WHERE order_id = ${orderId} AND state = 'PENDING') AS has_pending,
+              EXISTS (SELECT 1 FROM assignments WHERE order_id = ${orderId} AND state = 'ACTIVE') AS has_active
+          `);
+          const conflictRow = conflictRes.rows[0] as { has_pending: boolean; has_active: boolean };
+          if (conflictRow.has_pending) {
             return { kind: 'order_unavailable' as const, reason: 'PENDING_OFFER_EXISTS' };
           }
-
-          const [existingActive] = await tx
-            .select({ id: assignments.id })
-            .from(assignments)
-            .where(and(eq(assignments.orderId, orderId), eq(assignments.state, 'ACTIVE')))
-            .limit(1);
-          if (existingActive) {
+          if (conflictRow.has_active) {
             return { kind: 'order_unavailable' as const, reason: 'ACTIVE_ASSIGNMENT_EXISTS' };
           }
 
-          // Global lock order step 2: riders
-          await tx.execute(sql`SELECT id FROM riders WHERE id = ${candidate.riderId} FOR UPDATE`);
+          // Global lock order step 2: riders (single FOR UPDATE returning full row)
           const [rider] = await tx
             .select()
             .from(riders)
             .where(eq(riders.id, candidate.riderId))
-            .limit(1);
+            .for('update');
 
           if (!rider || !rider.acceptingOffers || rider.activeCount + rider.reservedCount >= rider.capacity) {
             return { kind: 'rider_full' as const };
@@ -952,30 +945,24 @@ export async function acceptOffer(params: {
       const orderIdsToLock = batchPartnerOrderId
         ? Array.from(new Set([offerRef.orderId, batchPartnerOrderId])).sort()
         : [offerRef.orderId];
-      await tx
-        .select({ id: orders.id })
+      const lockedOrders = await tx
+        .select()
         .from(orders)
         .where(inArray(orders.id, orderIdsToLock))
         .orderBy(asc(orders.id))
         .for('update');
-      await tx.execute(sql`SELECT id FROM riders WHERE id = ${offerRef.riderId} FOR UPDATE`);
-      await tx.execute(sql`SELECT id FROM dispatch_offers WHERE id = ${offerRef.id} FOR UPDATE`);
-
-      const [order] = await tx
-        .select()
-        .from(orders)
-        .where(eq(orders.id, offerRef.orderId))
-        .limit(1);
       const [rider] = await tx
         .select()
         .from(riders)
         .where(eq(riders.id, offerRef.riderId))
-        .limit(1);
+        .for('update');
       const [offer] = await tx
         .select()
         .from(dispatchOffers)
         .where(eq(dispatchOffers.id, offerRef.id))
-        .limit(1);
+        .for('update');
+
+      const order = lockedOrders.find((o) => o.id === offerRef.orderId);
 
       if (!order || !rider || !offer) {
         return { kind: 'error' as const, error: Errors.notFound('OFFER_NOT_FOUND', 'Offer context missing') };

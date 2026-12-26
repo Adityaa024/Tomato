@@ -15,8 +15,16 @@ export interface AuthClaims {
   exp?: number;
 }
 
+let cachedSecretStr: string | null = null;
+let cachedSecretBytes: Uint8Array | null = null;
+
 function getSecretKey(): Uint8Array {
-  return new TextEncoder().encode(getEnv().JWT_SECRET);
+  const secret = getEnv().JWT_SECRET;
+  if (cachedSecretStr !== secret || !cachedSecretBytes) {
+    cachedSecretStr = secret;
+    cachedSecretBytes = new TextEncoder().encode(secret);
+  }
+  return cachedSecretBytes;
 }
 
 export async function signAccessToken(

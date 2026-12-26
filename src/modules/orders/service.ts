@@ -137,12 +137,11 @@ function resolveTotalMinor(input: CreateOrderRequest): {
 }
 
 async function lockOrderForUpdate(tx: DbTransaction, orderId: string): Promise<OrderRow | undefined> {
-  const res = await tx.execute(
-    sql`SELECT * FROM orders WHERE id = ${orderId} FOR UPDATE`,
-  );
-  const raw = res.rows[0] as Record<string, unknown> | undefined;
-  if (!raw) return undefined;
-  const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  const [order] = await tx
+    .select()
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .for('update');
   return order;
 }
 

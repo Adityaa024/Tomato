@@ -15,7 +15,7 @@ import {
 import { AddressPicker, type SelectedLocation } from '@/components/shared/AddressPicker';
 import { TomatoLogo } from '@/components/shared/TomatoLogo';
 import { Button } from '@/components/ui/button';
-import { api, ApiError } from '@/lib/api';
+import { api, API_BASE_URL, ApiError } from '@/lib/api';
 import { friendlyErrorMessage } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import type { EvalSandboxSession } from '@/lib/auth';
@@ -161,6 +161,45 @@ export function AuthGate({
           { label: 'Rider 2', role: 'rider', id: r2.id, token: r2.token, capacity: r2.capacity },
         ],
       };
+
+      // Stock the user's OWN isolated demo restaurant via existing authenticated APIs
+      // (keeps POST /api/eval/actors exact and unchanged for automated evaluators).
+      const starterDishes = [
+        { name: 'Butter Chicken Bowl', description: 'Slow-simmered tomato butter gravy with tandoori chicken and jeera rice.', category: 'Mains', price: 299, is_veg: false, prep_minutes: 15 },
+        { name: 'Paneer Butter Masala', description: 'Soft cottage cheese cubes in rich spiced cashew-tomato gravy.', category: 'Mains', price: 269, is_veg: true, prep_minutes: 14 },
+        { name: 'Hyderabadi Veg Biryani', description: 'Fragrant basmati rice layered with spiced vegetables and saffron.', category: 'Biryani', price: 249, is_veg: true, prep_minutes: 18 },
+        { name: 'Crispy Smash Burger', description: 'Double toasted brioche, house slaw, and smoky tomato relish.', category: 'Burgers', price: 199, is_veg: true, prep_minutes: 12 },
+        { name: 'Garlic Butter Naan (2 pcs)', description: 'Clay-oven flatbread brushed with roasted garlic butter.', category: 'Breads', price: 99, is_veg: true, prep_minutes: 8 },
+        { name: 'Mango Lassi', description: 'Chilled whipped yogurt smoothie with Alphonso mango.', category: 'Drinks', price: 119, is_veg: true, prep_minutes: 5 },
+      ];
+      try {
+        await Promise.all([
+          fetch(`${API_BASE_URL}/api/restaurants/${rest.id}/settings`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rest.token}` },
+            body: JSON.stringify({
+              name: `Demo Kitchen ${rest.id.slice(0, 4).toUpperCase()}`,
+              description: 'Your interactive demo kitchen — connected directly to the Restaurant and Rider 1 / Rider 2 tabs above.',
+              cuisines: ['North Indian', 'Biryani', 'Burgers'],
+              address: 'Cyber Hub Demo Zone, Gurugram',
+              city: 'Gurugram',
+              is_open: true,
+              avg_prep_minutes: 15,
+              delivery_fee: 30,
+              service_radius_km: 8,
+            }),
+          }),
+          ...starterDishes.map((dish) =>
+            fetch(`${API_BASE_URL}/api/restaurants/${rest.id}/menu`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rest.token}` },
+              body: JSON.stringify({ ...dish, is_available: true }),
+            }),
+          ),
+        ]);
+      } catch {
+        // Non-fatal: quick ₹499 sandbox order still works even if menu seeding is interrupted.
+      }
 
       const profile = await api.me(c.token);
       onStartDemo(sandbox, c.token, profile);

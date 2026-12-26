@@ -122,7 +122,16 @@ export function CustomerApp({
   // Delivery location & saved addresses
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
-  const [deliveryLoc, setDeliveryLoc] = useState<SelectedLocation>(DEFAULT_DELIVERY_LOC);
+  const [deliveryLoc, setDeliveryLoc] = useState<SelectedLocation>(
+    evalSandbox?.near
+      ? {
+          lat: evalSandbox.near.lat,
+          lng: evalSandbox.near.lng,
+          formattedAddress: 'Cyber Hub Demo Zone, Gurugram',
+          city: 'Gurugram',
+        }
+      : DEFAULT_DELIVERY_LOC,
+  );
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
   // Add new address form state
@@ -226,7 +235,19 @@ export function CustomerApp({
           },
           signal,
         );
-        if (!signal?.aborted) setRestaurants(res.restaurants);
+        if (!signal?.aborted) {
+          const ownSandboxRestId = evalSandbox?.actors.find((a) => a.role === 'restaurant')?.id;
+          const isAtSandbox =
+            evalSandbox?.near &&
+            Math.abs(deliveryLoc.lat - evalSandbox.near.lat) < 0.05 &&
+            Math.abs(deliveryLoc.lng - evalSandbox.near.lng) < 0.05;
+          if (ownSandboxRestId && isAtSandbox) {
+            const ownOnly = res.restaurants.filter((r) => r.id === ownSandboxRestId);
+            setRestaurants(ownOnly.length > 0 ? ownOnly : res.restaurants);
+          } else {
+            setRestaurants(res.restaurants);
+          }
+        }
       } catch (err) {
         if (signal?.aborted) return;
         if (err instanceof ApiError && err.status === 401) onAuthExpired();
@@ -691,27 +712,58 @@ export function CustomerApp({
             <div className="surface-card border-amber-300/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 min-w-0">
                 <p className="text-sm font-semibold text-amber-950 dark:text-amber-200">
-                  Interactive Demo Sandbox Ready (Gurugram)
+                  Interactive Demo Sandbox — All 4 Tabs Connected (Gurugram)
                 </p>
                 <p className="text-xs text-amber-900/80 dark:text-amber-200/80 max-w-2xl">
-                  Tap <strong>Place Quick Sandbox Order (₹499)</strong> to run the isolated Customer → Restaurant → Rider 1/2 flow end-to-end, or browse the stocked Connaught Place demo catalog below.
+                  Order from your <strong>Demo Kitchen</strong> below (or tap Quick Order), then switch to <strong>Restaurant</strong> to accept &amp; mark Ready and <strong>Rider 1 / Rider 2</strong> → <strong>Go Online</strong> to receive the offer.
                 </p>
               </div>
-              <Button
-                size="sm"
-                disabled={busy === 'quick-demo'}
-                onClick={() => void handleQuickSandboxOrder()}
-              >
-                {busy === 'quick-demo' ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Creating order…
-                  </>
-                ) : (
-                  'Place Quick Sandbox Order (₹499)'
-                )}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy === 'quick-demo'}
+                  onClick={() => void handleQuickSandboxOrder()}
+                >
+                  {busy === 'quick-demo' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Creating order…
+                    </>
+                  ) : (
+                    'Place Quick Order (₹499)'
+                  )}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const isDelhi = Math.abs(deliveryLoc.lat - DEFAULT_DELIVERY_LOC.lat) < 0.05;
+                    setSelectedAddressId(null);
+                    setDeliveryLoc(
+                      isDelhi && evalSandbox.near
+                        ? {
+                            lat: evalSandbox.near.lat,
+                            lng: evalSandbox.near.lng,
+                            formattedAddress: 'Cyber Hub Demo Zone, Gurugram',
+                            city: 'Gurugram',
+                          }
+                        : DEFAULT_DELIVERY_LOC,
+                    );
+                  }}
+                >
+                  {Math.abs(deliveryLoc.lat - DEFAULT_DELIVERY_LOC.lat) < 0.05
+                    ? 'Back to My Demo Kitchen'
+                    : 'View 8 Catalog Kitchens'}
+                </Button>
+              </div>
             </div>
           )}
+
+          {evalSandbox &&
+            Math.abs(deliveryLoc.lat - DEFAULT_DELIVERY_LOC.lat) < 0.05 && (
+              <div className="rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 px-4 py-2.5 text-xs text-red-800 dark:text-red-200">
+                <strong>Note:</strong> The 8 Connaught Place catalog kitchens belong to separate owner accounts (not connected to your top <strong>Restaurant / Rider 1 / Rider 2</strong> tabs). Switch <strong>Back to My Demo Kitchen</strong> to run the full 4-role delivery flow.
+              </div>
+            )}
 
           {/* Delivery location selector bar */}
           <div className="surface-card p-4 space-y-3">

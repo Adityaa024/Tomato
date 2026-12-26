@@ -52,6 +52,9 @@ export function useOrderTracking(
       onEvent: (frame) => {
         try {
           const data = JSON.parse(frame.data) as Record<string, unknown>;
+          if (typeof data.order_id === 'string' && data.order_id !== orderId) {
+            return;
+          }
           if (frame.event === 'snapshot') {
             setSnapshot(data as unknown as TrackingSnapshot);
             pushLog('snapshot', `Authoritative snapshot (v${String(data.version ?? '?')}, ${String(data.status)})`);

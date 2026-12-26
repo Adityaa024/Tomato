@@ -261,11 +261,15 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
           : 0;
 
       const emitSnapshot = async (withReplay = false) => {
-        const [snap, replay] = await Promise.all([
-          buildTrackingSnapshot(orderId, streamAuth.claims.role),
-          getReplayableOrderEvents(orderId, withReplay ? parsedLastEventId : 0, 50),
-        ]);
+        const snap = await buildTrackingSnapshot(orderId, streamAuth.claims.role);
         if (!snap || closed) return;
+        const replay = await getReplayableOrderEvents(
+          orderId,
+          withReplay ? parsedLastEventId : 0,
+          50,
+          snap.version,
+        );
+        if (closed) return;
 
         if (withReplay && replay.events.length > 0) {
           for (const ev of replay.events) {
@@ -360,13 +364,12 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
           // Suppress strictly older events so state never rewinds.
           if (evtVersion !== null && evtVersion < lastVersion) return;
 
-          // Reconcile full authoritative state so assignment/rider/ETA stay 100% consistent.
-          const [snap, latestEventId] = await Promise.all([
-            buildTrackingSnapshot(orderId, streamAuth.claims.role),
-            getLatestOrderEventId(orderId),
-          ]);
+          // Reconcile full authoritative state, then cap latestEventId to snap.version so frame ID never runs ahead.
+          const snap = await buildTrackingSnapshot(orderId, streamAuth.claims.role);
           if (!snap || closed) return;
           if (snap.version < lastVersion) return;
+          const latestEventId = await getLatestOrderEventId(orderId, snap.version);
+          if (closed) return;
 
           lastVersion = snap.version;
           const prevStatus = currentStatus;

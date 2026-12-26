@@ -1,6 +1,10 @@
 import { API_BASE_URL } from '@/lib/api';
 import { getStoredToken } from '@/lib/auth';
+import { createSseCursorState, processSseCursor } from '@/lib/sseCursor';
 import type { StreamConnectionState } from '@/types/api';
+
+export { createSseCursorState, processSseCursor };
+export type { SseCursorState } from '@/lib/sseCursor';
 
 export interface SseFrame {
   id: string | null;
@@ -18,12 +22,12 @@ export interface ConnectSseOptions {
 
 /**
  * Authenticated fetch-based SSE reader with Authorization header (never puts JWT in URL),
- * exponential backoff reconnection, jitter, frame deduplication, and clean abort disposal.
+ * exponential backoff reconnection, jitter, monotonic durable Last-Event-ID tracking,
+ * duplicate suppression, and clean abort disposal.
  */
 export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<void> {
   let attempt = 0;
-  // Durable numeric cursor persisted across reconnects for this connection path (BUG-05).
-  let lastDurableEventId: string | null = null;
+  const cursorState = createSseCursorState();
 
   while (!opts.signal.aborted) {
     const token = getStoredToken();
@@ -36,14 +40,12 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
     opts.onStateChange(attempt === 0 ? 'connecting' : 'reconnecting');
 
     try {
-      // Deduplicate repeated non-snapshot frames within a connection; keep durable cursor across reconnects.
-      let lastSeenId: string | null = null;
       const reqHeaders: Record<string, string> = {
         Authorization: `Bearer ${token}`,
         Accept: 'text/event-stream',
       };
-      if (attempt > 0 && lastDurableEventId && /^\d+$/.test(lastDurableEventId)) {
-        reqHeaders['Last-Event-ID'] = lastDurableEventId;
+      if (attempt > 0 && cursorState.lastDurableCursor !== null) {
+        reqHeaders['Last-Event-ID'] = cursorState.lastDurableCursor.toString();
       }
 
       const res = await fetch(`${API_BASE_URL}${opts.path}`, {
@@ -103,17 +105,10 @@ export async function connectAuthenticatedSse(opts: ConnectSseOptions): Promise<
           }
 
           if (dataLines.length === 0) continue;
-          // Always process authoritative snapshot frames on reconnect even if id === '1'.
-          if (event !== 'snapshot' && id && id === lastSeenId) continue;
-          if (id) {
-            lastSeenId = id;
-            // Record durable numeric cursor emitted by snapshot / replay events for Last-Event-ID reconnect.
-            if ((event === 'snapshot' || event === 'replay') && /^\d+$/.test(id)) {
-              lastDurableEventId = id;
-            }
-          }
-
           const data = dataLines.join('\n');
+          const decision = processSseCursor(cursorState, event, id, data);
+          if (!decision.process) continue;
+
           opts.onEvent({ id, event, data });
 
           if (event === 'auth_expired') {

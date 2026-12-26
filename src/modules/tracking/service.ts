@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lte } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
 import { assignments, batches, orderEvents, orders, restaurants, riders } from '../../db/schema.js';
 import { getDb } from '../../infra/db.js';
@@ -91,38 +91,40 @@ export interface ReplayableOrderEvent {
 }
 
 /**
- * Fetches bounded durable order events strictly scoped to `orderId` after a verified
- * Last-Event-ID cursor. Never leaks events from another order; returns empty when the
- * supplied cursor does not belong to `orderId`.
+ * Returns the latest durable order_events.id for an order (optionally capped at
+ * `maxOrderVersion` so an emitted SSE frame ID never runs ahead of its snapshot).
  */
-/**
- * Returns the latest durable order_events.id for an order so SSE status/dispatch
- * frames preserve Last-Event-ID monotonicity without using connection-local counters.
- */
-export async function getLatestOrderEventId(orderId: string): Promise<number | null> {
+export async function getLatestOrderEventId(
+  orderId: string,
+  maxOrderVersion?: number,
+): Promise<number | null> {
   const db = getDb();
+  const whereClause =
+    maxOrderVersion !== undefined
+      ? and(eq(orderEvents.orderId, orderId), lte(orderEvents.orderVersion, maxOrderVersion))
+      : eq(orderEvents.orderId, orderId);
   const [latest] = await db
     .select({ id: orderEvents.id })
     .from(orderEvents)
-    .where(eq(orderEvents.orderId, orderId))
+    .where(whereClause)
     .orderBy(desc(orderEvents.id))
     .limit(1);
   return latest ? Number(latest.id) : null;
 }
 
+/**
+ * Fetches bounded durable order events strictly scoped to `orderId` after a verified
+ * Last-Event-ID cursor. Never leaks events from another order; returns empty when the
+ * supplied cursor does not belong to `orderId`.
+ */
 export async function getReplayableOrderEvents(
   orderId: string,
   lastEventId: number,
   limit = 50,
+  maxOrderVersion?: number,
 ): Promise<{ events: ReplayableOrderEvent[]; latestEventId: number | null }> {
   const db = getDb();
-  const [latest] = await db
-    .select({ id: orderEvents.id })
-    .from(orderEvents)
-    .where(eq(orderEvents.orderId, orderId))
-    .orderBy(desc(orderEvents.id))
-    .limit(1);
-  const latestEventId = latest ? Number(latest.id) : null;
+  const latestEventId = await getLatestOrderEventId(orderId, maxOrderVersion);
 
   if (!Number.isSafeInteger(lastEventId) || lastEventId <= 0) {
     return { events: [], latestEventId };
@@ -138,6 +140,14 @@ export async function getReplayableOrderEvents(
     return { events: [], latestEventId };
   }
 
+  const replayWhere =
+    maxOrderVersion !== undefined
+      ? and(
+          eq(orderEvents.orderId, orderId),
+          gt(orderEvents.id, lastEventId),
+          lte(orderEvents.orderVersion, maxOrderVersion),
+        )
+      : and(eq(orderEvents.orderId, orderId), gt(orderEvents.id, lastEventId));
   const rows = await db
     .select({
       id: orderEvents.id,
@@ -149,7 +159,7 @@ export async function getReplayableOrderEvents(
       createdAt: orderEvents.createdAt,
     })
     .from(orderEvents)
-    .where(and(eq(orderEvents.orderId, orderId), gt(orderEvents.id, lastEventId)))
+    .where(replayWhere)
     .orderBy(asc(orderEvents.id))
     .limit(limit);
 

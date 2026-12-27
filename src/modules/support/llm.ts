@@ -88,15 +88,41 @@ function toGeminiContents(messages: LlmMessage[]): Content[] {
   });
 }
 
-const geminiClientCache = new Map<string, GoogleGenAI>();
-const geminiKeyCooldownUntil = new Map<string, number>();
-const GEMINI_RATE_LIMIT_COOLDOWN_MS = 15_000;
+type GeminiClientLike = Pick<GoogleGenAI, 'models'>;
+type GeminiClientFactory = (apiKey: string) => GeminiClientLike;
 
-export function resetGeminiKeyStateForTests(): void {
+const geminiClientCache = new Map<string, GeminiClientLike>();
+const geminiKeyCooldownUntil = new Map<string, number>();
+const GEMINI_RATE_LIMIT_DEFAULT_COOLDOWN_MS = 15_000;
+const GEMINI_RATE_LIMIT_MIN_COOLDOWN_MS = 5_000;
+const GEMINI_RATE_LIMIT_MAX_COOLDOWN_MS = 60_000;
+
+let geminiClientFactoryOverride: GeminiClientFactory | null = null;
+
+export function setGeminiClientFactoryForTests(factory: GeminiClientFactory | null): void {
+  geminiClientFactoryOverride = factory;
+  geminiClientCache.clear();
   geminiKeyCooldownUntil.clear();
 }
 
-function getGeminiClient(apiKey: string): GoogleGenAI {
+export function resetGeminiKeyStateForTests(): void {
+  geminiKeyCooldownUntil.clear();
+  geminiClientCache.clear();
+}
+
+export function getGeminiKeyCooldownSnapshotForTests(): Record<string, number> {
+  return Object.fromEntries(geminiKeyCooldownUntil.entries());
+}
+
+function getGeminiClient(apiKey: string): GeminiClientLike {
+  if (geminiClientFactoryOverride) {
+    let client = geminiClientCache.get(apiKey);
+    if (!client) {
+      client = geminiClientFactoryOverride(apiKey);
+      geminiClientCache.set(apiKey, client);
+    }
+    return client;
+  }
   let client = geminiClientCache.get(apiKey);
   if (!client) {
     client = new GoogleGenAI({ apiKey });
@@ -113,6 +139,54 @@ function getConfiguredGeminiKeys(): Array<{ slot: 'primary' | 'backup'; key: str
   if (primary) keys.push({ slot: 'primary', key: primary });
   if (backup && backup !== primary) keys.push({ slot: 'backup', key: backup });
   return keys;
+}
+
+export class GeminiCooldownError extends Error {
+  public readonly status = 429;
+  public readonly retryAfterMs: number;
+  constructor(retryAfterMs: number) {
+    super(`All configured Gemini credentials are cooling down (retry after ${Math.ceil(retryAfterMs / 1000)}s)`);
+    this.name = 'GeminiCooldownError';
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+function parseRetryAfterMs(err: unknown): number {
+  if (!err || typeof err !== 'object') return GEMINI_RATE_LIMIT_DEFAULT_COOLDOWN_MS;
+  const e = err as {
+    retryAfterMs?: number;
+    headers?: { get?: (k: string) => string | null } | Record<string, string | undefined>;
+    message?: string;
+  };
+  if (typeof e.retryAfterMs === 'number' && Number.isFinite(e.retryAfterMs) && e.retryAfterMs > 0) {
+    return Math.min(GEMINI_RATE_LIMIT_MAX_COOLDOWN_MS, Math.max(GEMINI_RATE_LIMIT_MIN_COOLDOWN_MS, e.retryAfterMs));
+  }
+  // Check HTTP Retry-After header (seconds)
+  let rawRetryAfter: string | null | undefined;
+  if (e.headers) {
+    if (typeof (e.headers as { get?: unknown }).get === 'function') {
+      rawRetryAfter = (e.headers as { get: (k: string) => string | null }).get('retry-after');
+    } else {
+      const h = e.headers as Record<string, string | undefined>;
+      rawRetryAfter = h['retry-after'] ?? h['Retry-After'];
+    }
+  }
+  if (rawRetryAfter) {
+    const secs = Number(rawRetryAfter.trim());
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.min(GEMINI_RATE_LIMIT_MAX_COOLDOWN_MS, Math.max(GEMINI_RATE_LIMIT_MIN_COOLDOWN_MS, secs * 1000));
+    }
+  }
+  // Check Gemini JSON error hint e.g. retryDelay: "23s" or "retry in 23s"
+  const msg = String(e.message ?? '');
+  const m = msg.match(/retryDelay["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)s/i) ?? msg.match(/retry\s+in\s+(\d+(?:\.\d+)?)s/i);
+  if (m) {
+    const secs = Number(m[1]);
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.min(GEMINI_RATE_LIMIT_MAX_COOLDOWN_MS, Math.max(GEMINI_RATE_LIMIT_MIN_COOLDOWN_MS, secs * 1000));
+    }
+  }
+  return GEMINI_RATE_LIMIT_DEFAULT_COOLDOWN_MS;
 }
 
 function isRateLimitError(err: unknown): boolean {
@@ -176,18 +250,22 @@ export class GeminiProvider implements LlmProvider {
       throw new Error('GEMINI_API_KEY is not configured');
     }
 
-    // Prefer keys that are not in active 429 cooldown while still allowing fallback if all are cooling down.
+    // Fail fast when ALL configured credentials are in active 429 cooldown —
+    // never hammer exhausted provider quotas! Caller falls back to grounded deterministic tools.
     const now = Date.now();
     const ready = configured.filter((k) => (geminiKeyCooldownUntil.get(k.slot) ?? 0) <= now);
-    const orderedKeys = ready.length > 0 ? ready : configured;
+    if (ready.length === 0) {
+      const soonestUntil = Math.min(...configured.map((k) => geminiKeyCooldownUntil.get(k.slot) ?? now));
+      throw new GeminiCooldownError(Math.max(1000, soonestUntil - now));
+    }
 
     let response: Awaited<ReturnType<GoogleGenAI['models']['generateContent']>> | null = null;
     let lastErr: unknown;
 
-    outer: for (let kIdx = 0; kIdx < orderedKeys.length; kIdx++) {
-      const { slot, key } = orderedKeys[kIdx]!;
+    outer: for (let kIdx = 0; kIdx < ready.length; kIdx++) {
+      const { slot, key } = ready[kIdx]!;
       const ai = getGeminiClient(key);
-      const hasBackupAfter = kIdx < orderedKeys.length - 1;
+      const hasBackupAfter = kIdx < ready.length - 1;
       const maxAttempts = hasBackupAfter ? 1 : 2;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -208,7 +286,13 @@ export class GeminiProvider implements LlmProvider {
         } catch (err) {
           lastErr = err;
           if (isRateLimitError(err)) {
-            geminiKeyCooldownUntil.set(slot, Date.now() + GEMINI_RATE_LIMIT_COOLDOWN_MS);
+            const cooldownMs = parseRetryAfterMs(err);
+            geminiKeyCooldownUntil.set(slot, Date.now() + cooldownMs);
+            // Do not immediately retry a 429-exhausted credential on the same slot.
+            if (hasBackupAfter) {
+              break;
+            }
+            throw err;
           }
           if (params.signal.aborted || !isTransientGeminiError(err)) {
             throw err;

@@ -46,6 +46,7 @@ export interface DispatchQueuePort {
   enqueueDispatchOrder(payload: DispatchOrderPayload, options?: EnqueueOptions): Promise<string | null>;
   enqueueOfferExpire(payload: OfferExpirePayload, options?: EnqueueOptions): Promise<string | null>;
   enqueueWakeNearby(payload: WakeNearbyPayload, options?: EnqueueOptions): Promise<string | null>;
+  filterOrderIdsWithoutActiveDispatchJob(orderIds: string[]): Promise<string[]>;
 }
 
 export class PgBossQueueAdapter implements DispatchQueuePort {
@@ -157,6 +158,27 @@ export class PgBossQueueAdapter implements DispatchQueuePort {
     options?: EnqueueOptions,
   ): Promise<string | null> {
     return this.boss.send(QUEUES.wakeNearby, payload, this.buildSendOptions(options));
+  }
+
+  /**
+   * Encapsulates pg-boss active-job inspection inside the queue adapter so
+   * reconciler/domain modules never couple directly to the pgboss.job table.
+   */
+  async filterOrderIdsWithoutActiveDispatchJob(orderIds: string[]): Promise<string[]> {
+    if (orderIds.length === 0) return [];
+    const { getPool } = await import('./db.js');
+    const res = await getPool().query<{ order_id: string }>(
+      `
+      SELECT DISTINCT data->>'orderId' AS order_id
+      FROM pgboss.job
+      WHERE name = $1
+        AND state IN ('created', 'retry', 'active')
+        AND data->>'orderId' = ANY($2::text[])
+      `,
+      [QUEUES.dispatchOrder, orderIds],
+    );
+    const activeSet = new Set(res.rows.map((r) => r.order_id));
+    return orderIds.filter((id) => !activeSet.has(id));
   }
 }
 

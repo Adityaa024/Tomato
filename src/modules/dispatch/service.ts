@@ -492,82 +492,115 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
       env.ENABLE_SURGE,
     );
 
-    // Preload active orders for all eligible riders with activeCount === 1 in ONE batched query
-    // (eliminates 3xN sequential N+1 queries inside the candidate loop).
-    const activeBatchMap = new Map<
-      string,
-      {
-        orderId: string;
-        status: typeof orders.$inferSelect.status;
-        deliveryLat: number;
-        deliveryLng: number;
-        restLat: number;
-        restLng: number;
+    // Preload active orders AND live pending offers for all eligible riders with activeCount + reservedCount >= 1
+    // (fixes BUG-001 where activeCount===0 && reservedCount>=1 skipped batch compatibility!).
+    type HeldOrderRow = {
+      riderId: string;
+      orderId: string;
+      status: typeof orders.$inferSelect.status;
+      deliveryLat: number;
+      deliveryLng: number;
+      restLat: number;
+      restLng: number;
+      kind: 'ACTIVE' | 'PENDING_OFFER';
+    };
+    const heldOrdersByRider = new Map<string, HeldOrderRow[]>();
+    const addHeldOrder = (row: HeldOrderRow) => {
+      const list = heldOrdersByRider.get(row.riderId) ?? [];
+      if (!list.some((x) => x.orderId === row.orderId)) {
+        list.push(row);
+        heldOrdersByRider.set(row.riderId, list);
       }
-    >();
+    };
     if (env.ENABLE_BATCHING) {
-      const singleActiveRiderIds = orderedEligible
-        .filter((c) => c.activeCount === 1 && c.capacity >= 2)
+      const busyRiderIds = orderedEligible
+        .filter((c) => c.activeCount + c.reservedCount >= 1 && c.capacity >= 2)
         .map((c) => c.riderId);
-      if (singleActiveRiderIds.length > 0) {
-        const activeRows = await db
-          .select({
-            riderId: assignments.riderId,
-            orderId: orders.id,
-            status: orders.status,
-            deliveryLat: orders.deliveryLat,
-            deliveryLng: orders.deliveryLng,
-            restLat: restaurants.lat,
-            restLng: restaurants.lng,
-          })
-          .from(assignments)
-          .innerJoin(orders, eq(assignments.orderId, orders.id))
-          .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
-          .where(
-            and(
-              inArray(assignments.riderId, singleActiveRiderIds),
-              eq(assignments.state, 'ACTIVE'),
+      if (busyRiderIds.length > 0) {
+        const [activeRows, pendingRows] = await Promise.all([
+          db
+            .select({
+              riderId: assignments.riderId,
+              orderId: orders.id,
+              status: orders.status,
+              deliveryLat: orders.deliveryLat,
+              deliveryLng: orders.deliveryLng,
+              restLat: restaurants.lat,
+              restLng: restaurants.lng,
+            })
+            .from(assignments)
+            .innerJoin(orders, eq(assignments.orderId, orders.id))
+            .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+            .where(
+              and(
+                inArray(assignments.riderId, busyRiderIds),
+                eq(assignments.state, 'ACTIVE'),
+              ),
             ),
-          );
-        for (const row of activeRows) {
-          if (!activeBatchMap.has(row.riderId)) {
-            activeBatchMap.set(row.riderId, row);
-          }
-        }
+          db
+            .select({
+              riderId: dispatchOffers.riderId,
+              orderId: orders.id,
+              status: orders.status,
+              deliveryLat: orders.deliveryLat,
+              deliveryLng: orders.deliveryLng,
+              restLat: restaurants.lat,
+              restLng: restaurants.lng,
+            })
+            .from(dispatchOffers)
+            .innerJoin(orders, eq(dispatchOffers.orderId, orders.id))
+            .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+            .where(
+              and(
+                inArray(dispatchOffers.riderId, busyRiderIds),
+                eq(dispatchOffers.state, 'PENDING'),
+                gt(dispatchOffers.expiresAt, sql`clock_timestamp()`),
+              ),
+            ),
+        ]);
+        for (const row of activeRows) addHeldOrder({ ...row, kind: 'ACTIVE' });
+        for (const row of pendingRows) addHeldOrder({ ...row, kind: 'PENDING_OFFER' });
       }
     }
 
     for (const candidate of orderedEligible) {
-      // B3 Route-aware 2-order batching check when rider already carries 1 ACTIVE order.
+      // B1 Route-aware 2-order batching pre-filter when rider already holds ANY active order or pending offer.
       let batchCandidateOrderId: string | null = null;
       let batchPreviewDetour: number | null = null;
-      if (env.ENABLE_BATCHING && candidate.activeCount === 1 && candidate.capacity >= 2) {
-        const existingOrd = activeBatchMap.get(candidate.riderId);
-        if (!existingOrd) continue;
+      if (env.ENABLE_BATCHING && candidate.activeCount + candidate.reservedCount >= 1 && candidate.capacity >= 2) {
+        const heldList = heldOrdersByRider.get(candidate.riderId) ?? [];
+        if (heldList.length === 0) continue;
 
-        const evalRes = evaluateTwoOrderBatch({
-          riderPos: { lat: candidate.lat, lng: candidate.lng },
-          existingOrder: {
-            orderId: existingOrd.orderId,
-            status: existingOrd.status,
-            pickup: { lat: existingOrd.restLat, lng: existingOrd.restLng },
-            dropoff: { lat: existingOrd.deliveryLat, lng: existingOrd.deliveryLng },
-          },
-          candidateOrder: {
-            orderId,
-            status: 'READY',
-            pickup: { lat: restaurant.lat, lng: restaurant.lng },
-            dropoff: { lat: candOrderCoords.deliveryLat, lng: candOrderCoords.deliveryLng },
-          },
-        });
-
-        if (!evalRes.compatible) {
-          // Skip incompatible rider rather than forcing a bad route detour!
+        let incompatible = false;
+        for (const existingOrd of heldList) {
+          const evalRes = evaluateTwoOrderBatch({
+            riderPos: { lat: candidate.lat, lng: candidate.lng },
+            existingOrder: {
+              orderId: existingOrd.orderId,
+              status: existingOrd.status,
+              pickup: { lat: existingOrd.restLat, lng: existingOrd.restLng },
+              dropoff: { lat: existingOrd.deliveryLat, lng: existingOrd.deliveryLng },
+            },
+            candidateOrder: {
+              orderId,
+              status: 'READY',
+              pickup: { lat: restaurant.lat, lng: restaurant.lng },
+              dropoff: { lat: candOrderCoords.deliveryLat, lng: candOrderCoords.deliveryLng },
+            },
+          });
+          if (!evalRes.compatible) {
+            incompatible = true;
+            break;
+          }
+          if (!batchCandidateOrderId || existingOrd.kind === 'ACTIVE') {
+            batchCandidateOrderId = existingOrd.orderId;
+            batchPreviewDetour = evalRes.detourRatio;
+          }
+        }
+        if (incompatible) {
           skippedBatchIncompatibleCount += 1;
           continue;
         }
-        batchCandidateOrderId = existingOrd.orderId;
-        batchPreviewDetour = evalRes.detourRatio;
       }
       const attemptResult = await withDeadlockRetry(() =>
         db.transaction(async (tx) => {
@@ -617,6 +650,76 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
           const expiresAt = new Date(String(clockRow.exp_ts));
           const nextAttempt = order.dispatchAttempt + 1;
 
+          // Transactional BUG-001 guard: re-check ALL active assignments and unexpired pending offers
+          // held by this rider UNDER the rider FOR UPDATE lock so concurrent workers can never bypass
+          // route compatibility even when both saw activeCount=0, reservedCount=0 before the lock!
+          let lockedBatchCandidateOrderId = batchCandidateOrderId;
+          let lockedBatchDetour = batchPreviewDetour;
+          if (env.ENABLE_BATCHING && rider.capacity >= 2 && rider.activeCount + rider.reservedCount >= 1) {
+            const [lockedActives, lockedPendings] = await Promise.all([
+              tx
+                .select({
+                  orderId: orders.id,
+                  status: orders.status,
+                  deliveryLat: orders.deliveryLat,
+                  deliveryLng: orders.deliveryLng,
+                  restLat: restaurants.lat,
+                  restLng: restaurants.lng,
+                })
+                .from(assignments)
+                .innerJoin(orders, eq(assignments.orderId, orders.id))
+                .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+                .where(and(eq(assignments.riderId, rider.id), eq(assignments.state, 'ACTIVE'))),
+              tx
+                .select({
+                  orderId: orders.id,
+                  status: orders.status,
+                  deliveryLat: orders.deliveryLat,
+                  deliveryLng: orders.deliveryLng,
+                  restLat: restaurants.lat,
+                  restLng: restaurants.lng,
+                })
+                .from(dispatchOffers)
+                .innerJoin(orders, eq(dispatchOffers.orderId, orders.id))
+                .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+                .where(
+                  and(
+                    eq(dispatchOffers.riderId, rider.id),
+                    eq(dispatchOffers.state, 'PENDING'),
+                    gt(dispatchOffers.expiresAt, now),
+                  ),
+                ),
+            ]);
+            const seenIds = new Set<string>();
+            const heldInTx = [...lockedActives, ...lockedPendings].filter((h) => {
+              if (h.orderId === orderId || seenIds.has(h.orderId)) return false;
+              seenIds.add(h.orderId);
+              return true;
+            });
+            for (const h of heldInTx) {
+              const evalTx = evaluateTwoOrderBatch({
+                riderPos: { lat: candidate.lat, lng: candidate.lng },
+                existingOrder: {
+                  orderId: h.orderId,
+                  status: h.status,
+                  pickup: { lat: h.restLat, lng: h.restLng },
+                  dropoff: { lat: h.deliveryLat, lng: h.deliveryLng },
+                },
+                candidateOrder: {
+                  orderId,
+                  status: 'READY',
+                  pickup: { lat: restaurant.lat, lng: restaurant.lng },
+                  dropoff: { lat: candOrderCoords.deliveryLat, lng: candOrderCoords.deliveryLng },
+                },
+              });
+              if (!evalTx.compatible) {
+                return { kind: 'batch_incompatible' as const };
+              }
+              lockedBatchCandidateOrderId = h.orderId;
+              lockedBatchDetour = evalTx.detourRatio;
+            }
+          }
+
           const [offer] = await tx
             .insert(dispatchOffers)
             .values({
@@ -627,7 +730,7 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
               attempt: nextAttempt,
               distanceKm: candidate.distanceKm,
               score: candidate.distanceKm,
-              reason: batchCandidateOrderId ? `BATCH_CANDIDATE:${batchCandidateOrderId}` : null,
+              reason: lockedBatchCandidateOrderId ? `BATCH_CANDIDATE:${lockedBatchCandidateOrderId}` : null,
               offeredAt: now,
               expiresAt,
             })
@@ -677,15 +780,15 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
               round: currentRound,
               attempt: nextAttempt,
               surge_multiplier: currentSurgeMultiplier,
-              reason_code: batchCandidateOrderId
+              reason_code: lockedBatchCandidateOrderId
                 ? 'CLOSEST_BATCH_COMPATIBLE_RIDER'
                 : 'CLOSEST_ELIGIBLE_RIDER',
               candidates_checked: filteredIds.length,
               skipped_capacity: skippedCapacityCount,
               skipped_paused: skippedPausedCount,
               skipped_batch_incompatible: skippedBatchIncompatibleCount,
-              ...(batchCandidateOrderId
-                ? { batch_candidate_order_id: batchCandidateOrderId, batch_detour_ratio: batchPreviewDetour }
+              ...(lockedBatchCandidateOrderId
+                ? { batch_candidate_order_id: lockedBatchCandidateOrderId, batch_detour_ratio: lockedBatchDetour }
                 : {}),
               expires_at: expiresAt.toISOString(),
             },
@@ -711,6 +814,10 @@ export async function dispatchOrder(orderId: string): Promise<DispatchOutcome> {
 
       if (attemptResult.kind === 'order_unavailable') {
         return { outcome: 'NOOP', reason: attemptResult.reason };
+      }
+      if (attemptResult.kind === 'batch_incompatible') {
+        skippedBatchIncompatibleCount += 1;
+        continue;
       }
       if (attemptResult.kind === 'rider_full') {
         // Another order grabbed the rider's last slot under concurrency — try next candidate!
@@ -920,10 +1027,25 @@ export async function acceptOffer(params: {
       ? offerRef.reason.slice('BATCH_CANDIDATE:'.length)
       : null;
 
+  // Always pre-collect any active assignment order IDs held by this rider when batching is enabled
+  // so acceptOffer revalidates route compatibility & creates the batch row EVEN in reversed-order acceptance
+  // (where offer #1 originally had reason=null and offer #2 was accepted first!).
+  const extraOrderIds = new Set<string>();
+  if (batchPartnerOrderId) extraOrderIds.add(batchPartnerOrderId);
+  if (env.ENABLE_BATCHING) {
+    const activePartnerRefs = await db
+      .select({ orderId: assignments.orderId })
+      .from(assignments)
+      .where(and(eq(assignments.riderId, riderId), eq(assignments.state, 'ACTIVE')));
+    for (const row of activePartnerRefs) {
+      if (row.orderId !== offerRef.orderId) extraOrderIds.add(row.orderId);
+    }
+  }
+
   // Check Valkey freshness & latest coordinates outside the DB lock so network I/O never holds row locks.
   let riderIsFresh = true;
   let riderPosForBatch: { lat: number; lng: number } | null = null;
-  if (env.REQUIRE_FRESH_ON_ACCEPT || batchPartnerOrderId) {
+  if (env.REQUIRE_FRESH_ON_ACCEPT || extraOrderIds.size > 0 || env.ENABLE_BATCHING) {
     try {
       const hb = await getRiderHeartbeatStatus(riderId, env.RIDER_OFFLINE_SECONDS);
       riderIsFresh = hb.isOnline;
@@ -939,18 +1061,18 @@ export async function acceptOffer(params: {
     }
   }
 
-  const txResult = await withDeadlockRetry(() =>
-    db.transaction(async (tx) => {
-      // Strict global lock order: orders (sorted ID ASC!) -> riders -> dispatch_offers -> assignments
-      const orderIdsToLock = batchPartnerOrderId
-        ? Array.from(new Set([offerRef.orderId, batchPartnerOrderId])).sort()
-        : [offerRef.orderId];
-      const lockedOrders = await tx
-        .select()
-        .from(orders)
-        .where(inArray(orders.id, orderIdsToLock))
-        .orderBy(asc(orders.id))
-        .for('update');
+  let txResult: any = null;
+  for (let lockAttempt = 0; lockAttempt < 4; lockAttempt++) {
+    const orderIdsToLock = Array.from(new Set([offerRef.orderId, ...extraOrderIds])).sort();
+    txResult = await withDeadlockRetry(() =>
+      db.transaction(async (tx) => {
+        // Strict global lock order: orders (sorted ID ASC!) -> riders -> dispatch_offers -> assignments
+        const lockedOrders = await tx
+          .select()
+          .from(orders)
+          .where(inArray(orders.id, orderIdsToLock))
+          .orderBy(asc(orders.id))
+          .for('update');
       const [rider] = await tx
         .select()
         .from(riders)
@@ -1135,27 +1257,22 @@ export async function acceptOffer(params: {
         };
       }
 
-      // B3: Revalidate route-batch compatibility at acceptance (partner order or rider may have changed!).
+      // B1: Always check ANY currently ACTIVE assignment held by this rider under lock
+      // (closes reversed-order accept & concurrent race bypasses even when offer.reason was null!).
       let createdBatchId: string | null = null;
-      if (batchPartnerOrderId) {
-        const [partnerAssign] = await tx
+      if (env.ENABLE_BATCHING && rider.capacity >= 2) {
+        const activeAssigns = await tx
           .select({ id: assignments.id, orderId: assignments.orderId, batchId: assignments.batchId })
           .from(assignments)
-          .where(
-            and(
-              eq(assignments.orderId, batchPartnerOrderId),
-              eq(assignments.riderId, rider.id),
-              eq(assignments.state, 'ACTIVE'),
-            ),
-          )
-          .limit(1);
+          .where(and(eq(assignments.riderId, rider.id), eq(assignments.state, 'ACTIVE')));
+        const partnerAssign = activeAssigns.find((a) => a.orderId !== order.id);
 
         if (partnerAssign) {
-          const [partnerOrder] = await tx
-            .select()
-            .from(orders)
-            .where(eq(orders.id, batchPartnerOrderId))
-            .limit(1);
+          // If partner appeared concurrently after pre-read, abort tx and re-lock sorted ASC (zero deadlock!).
+          if (!orderIdsToLock.includes(partnerAssign.orderId)) {
+            return { kind: 'retry_lock_partner' as const, partnerOrderId: partnerAssign.orderId };
+          }
+          const partnerOrder = lockedOrders.find((o) => o.id === partnerAssign.orderId);
           const [[partnerRest], [candRest]] = await Promise.all([
             partnerOrder
               ? tx.select().from(restaurants).where(eq(restaurants.id, partnerOrder.restaurantId)).limit(1)
@@ -1327,21 +1444,30 @@ export async function acceptOffer(params: {
         },
       });
 
-      return {
-        kind: 'accepted' as const,
-        payload: {
-          offer_id: offer.id,
-          order_id: order.id,
-          rider_id: rider.id,
-          assignment_id: assignment.id,
-          ...(createdBatchId ? { batch_id: createdBatchId } : {}),
-          order_status: order.status,
-          dispatch_status: 'ASSIGNED' as const,
-          accepted_at: now.toISOString(),
-        },
-      };
-    }),
-  );
+        return {
+          kind: 'accepted' as const,
+          payload: {
+            offer_id: offer.id,
+            order_id: order.id,
+            rider_id: rider.id,
+            assignment_id: assignment.id,
+            ...(createdBatchId ? { batch_id: createdBatchId } : {}),
+            order_status: order.status,
+            dispatch_status: 'ASSIGNED' as const,
+            accepted_at: now.toISOString(),
+          },
+        };
+      }),
+    );
+    if (txResult.kind === 'retry_lock_partner') {
+      extraOrderIds.add(txResult.partnerOrderId);
+      continue;
+    }
+    break;
+  }
+  if (!txResult || txResult.kind === 'retry_lock_partner') {
+    throw Errors.conflict('BATCH_LOCK_CONTENTION', 'Rider active orders changed concurrently; please retry');
+  }
 
   if (txResult.kind === 'error' || txResult.kind === 'error_committed') {
     throw txResult.error;
@@ -1449,6 +1575,8 @@ export async function declineOffer(params: {
         );
       }
 
+      const redispatched = order.status === 'READY' && order.dispatchStatus === 'OFFERED';
+
       await tx.insert(orderEvents).values({
         orderId: order.id,
         eventType: 'OFFER_DECLINED',
@@ -1465,11 +1593,27 @@ export async function declineOffer(params: {
         order_id: order.id,
         rider_id: riderId,
         offer_state: 'DECLINED' as const,
+        redispatched,
       };
     }),
   );
 
-  return res;
+  // BUG-010: Publish WAITING state change AFTER commit so customer SSE matches authoritative DB state.
+  if (res.redispatched) {
+    await publishJson(RedisChannels.order(res.order_id), {
+      type: 'dispatch',
+      order_id: res.order_id,
+      dispatch_status: 'WAITING',
+      reason: 'RIDER_DECLINED',
+    });
+  }
+
+  return {
+    offer_id: res.offer_id,
+    order_id: res.order_id,
+    rider_id: res.rider_id,
+    offer_state: res.offer_state,
+  };
 }
 
 /**

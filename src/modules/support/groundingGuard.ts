@@ -1,36 +1,178 @@
 import type { AuthoritativeSupportFacts } from './tools.js';
 
-function detectFallbackLanguage(question: string): 'hi' | 'hinglish' | 'en' {
-  if (/[\u0900-\u097F]/.test(question)) return 'hi';
-  if (/\b(?:mera|meri|mere|kahan|kahaan|kyu|kyun|der|late\s+kyu|kab|pahunch|aaya|nhi|nahi|hai|mera\s+order)\b/i.test(question)) {
+export interface FallbackContext {
+  conversationHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  activeComplaintCategory?: string | null;
+}
+
+function detectSingleTextLanguage(text: string): 'hi' | 'hinglish' | 'en' | null {
+  if (/[\u0900-\u097F]/.test(text)) return 'hi';
+  if (
+    /\b(?:mera|meri|mere|kahan|kahaan|kyu|kyun|der|late\s+kyu|kab|pahunch|aaya|nhi|nahi|hai|mera\s+order|haan|hanji|khana|kharab|gir|gaya)\b/i.test(
+      text,
+    )
+  ) {
     return 'hinglish';
   }
-  return 'en';
+  if (/[a-zA-Z]{4,}/.test(text)) return 'en';
+  return null;
+}
+
+function detectFallbackLanguage(
+  question: string,
+  conversationHistory?: Array<{ role: 'user' | 'assistant'; text: string }>,
+): 'hi' | 'hinglish' | 'en' {
+  const trimmed = question.trim();
+  const isShortFollowUp =
+    trimmed.length <= 20 && /^(?:yes|y|yeah|yep|ok|okay|sure|haan|han|ji|hanji|no|nope|nahi|nhi)[.!?\s]*$/i.test(trimmed);
+  if (!isShortFollowUp) {
+    const direct = detectSingleTextLanguage(trimmed);
+    if (direct) return direct;
+  } else if (/^(?:haan|han|ji|hanji|nahi|nhi)/i.test(trimmed)) {
+    return 'hinglish';
+  }
+  // Inherit language from the most recent user message on short confirmations like "yes" / "ok".
+  if (conversationHistory && conversationHistory.length > 0) {
+    for (let i = conversationHistory.length - 1; i >= 0; i--) {
+      const m = conversationHistory[i];
+      if (m && m.role === 'user') {
+        const priorLang = detectSingleTextLanguage(m.text);
+        if (priorLang) return priorLang;
+      }
+    }
+  }
+  return detectSingleTextLanguage(trimmed) ?? 'en';
+}
+
+function formatComplaintNote(category: string, lang: 'hi' | 'hinglish' | 'en'): string {
+  if (lang === 'hi') {
+    if (category === 'MISSING_ITEM') {
+      return 'आपकी missing item की शिकायत को नोट किया गया है। इस शिकायत के लिए फोटो अनिवार्य नहीं है; कृपया कौन-सा item नहीं मिला बताएं और Help सेक्शन से शिकायत दर्ज करें ताकि टीम मैनुअल रिव्यू कर सके। अभी कोई refund जारी नहीं हुआ है।';
+    }
+    return `आपकी ${category} से जुड़ी शिकायत का संदर्भ सुरक्षित रखा गया है। कृपया Help सेक्शन में आवश्यक विवरण/फोटो साझा करें ताकि टीम जांच कर सके।`;
+  }
+  if (lang === 'hinglish') {
+    if (category === 'MISSING_ITEM') {
+      return 'Aapki missing item complaint context active hai. Iske liye photo zaroori nahi hai — kripya batayein kaun sa item missing hai aur Help section se complaint raise karein taaki team manual review kar sake. Abhi koi refund issue nahi hua hai.';
+    }
+    return `Aapki ${category} complaint ka context active hai. Kripya Help section mein details ya photo share karein taaki team ise review kar sake.`;
+  }
+  if (category === 'MISSING_ITEM') {
+    return 'Your missing-item complaint context is active. No photo is required for missing items — please specify which item is missing and submit a report from the Help section for manual review. No refund has been issued yet.';
+  }
+  return `Your ${category} complaint context is active. Please submit the relevant details or photo from the Help section for team review.`;
 }
 
 export function buildDeterministicAnswer(
   question: string,
   facts: AuthoritativeSupportFacts,
   role?: string,
+  context?: FallbackContext,
 ): string {
   const parts: string[] = [];
   const isCustomer = !role || role === 'customer';
   const subject = isCustomer ? 'Your order' : 'Order';
-  const lang = detectFallbackLanguage(question);
+  const lang = detectFallbackLanguage(question, context?.conversationHistory);
 
   if (lang === 'hi') {
     parts.push(
       `ऑर्डर (${facts.order_id}) की वर्तमान स्थिति ${facts.order_status} है (payment: ${facts.payment_status}, dispatch: ${facts.dispatch_status})।`,
     );
-  } else if (lang === 'hinglish') {
+    if (facts.assigned_rider_id) {
+      if (facts.rider_location?.is_online && !facts.rider_location.is_stale) {
+        parts.push(
+          `राइडर असाइन है और लाइव लोकेशन अपडेट सक्रिय है (${facts.rider_location.age_seconds ?? 0} सेकंड पहले: ${facts.rider_location.lat.toFixed(4)}, ${facts.rider_location.lng.toFixed(4)})।`,
+        );
+      } else if (facts.rider_location?.is_online) {
+        parts.push(
+          `राइडर असाइन और ऑनलाइन है, लेकिन पिछला GPS अपडेट ${facts.rider_location.age_seconds ?? 0} सेकंड पुराना है।`,
+        );
+      } else {
+        parts.push('राइडर असाइन है, लेकिन उसकी लोकेशन अभी ऑफ़लाइन या अज्ञात है, इसलिए लाइव ETA उपलब्ध नहीं है।');
+      }
+    } else if (facts.order_status === 'DELIVERED') {
+      parts.push('यह ऑर्डर डिलीवर हो चुका है।');
+    } else if (facts.order_status === 'CANCELLED') {
+      parts.push('यह ऑर्डर कैंसल हो चुका है।');
+    } else {
+      parts.push('अभी कोई राइडर असाइन नहीं है।');
+    }
+    if (facts.eta.eta_seconds !== null && facts.order_status !== 'DELIVERED') {
+      const mins = Math.max(1, Math.round(facts.eta.eta_seconds / 60));
+      parts.push(`अनुमानित डिलीवरी समय लगभग ${mins} मिनट (~${facts.eta.distance_km ?? '?'} किमी) है।`);
+    } else if (facts.order_status !== 'DELIVERED' && facts.order_status !== 'CANCELLED') {
+      parts.push(`ETA अभी उपलब्ध नहीं है (${facts.eta.eta_status})।`);
+    }
+    parts.push(`कारण/जांच: ${facts.delay_reason.code} — ${facts.delay_reason.evidence}`);
+    const openInc = facts.incidents_summary?.filter((i) =>
+      ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(i.state),
+    ) ?? [];
+    if (openInc.length > 0) {
+      parts.push(`खुली शिकायतें: ${openInc.map((i) => `${i.category} (${i.state})`).join(', ')}।`);
+    }
+    if (facts.refunds_summary && facts.refunds_summary.length > 0) {
+      const summary = facts.refunds_summary
+        .map((r) => `${facts.currency} ${r.amount} (${r.status}${r.is_simulated ? ', simulated' : ''})`)
+        .join(', ');
+      parts.push(`रिफंड रिकॉर्ड: ${summary}। डेमो रिफंड simulated होते हैं और असली पैसे ट्रांसफर नहीं करते।`);
+    }
+    if (context?.activeComplaintCategory) {
+      parts.push(formatComplaintNote(context.activeComplaintCategory, 'hi'));
+    }
+    return parts.join(' ');
+  }
+
+  if (lang === 'hinglish') {
     parts.push(
       `${isCustomer ? 'Aapka order' : 'Order'} (${facts.order_id}) abhi ${facts.order_status} hai (payment: ${facts.payment_status}, dispatch: ${facts.dispatch_status}).`,
     );
-  } else {
-    parts.push(
-      `${subject} (${facts.order_id}) is currently ${facts.order_status} (payment: ${facts.payment_status}, dispatch: ${facts.dispatch_status}).`,
-    );
+    if (facts.assigned_rider_id) {
+      if (facts.rider_location?.is_online && !facts.rider_location.is_stale) {
+        parts.push(
+          `Rider assigned hai aur fresh GPS update mila hai (${facts.rider_location.age_seconds ?? 0}s pehle: ${facts.rider_location.lat.toFixed(4)}, ${facts.rider_location.lng.toFixed(4)}).`,
+        );
+      } else if (facts.rider_location?.is_online) {
+        parts.push(
+          `Rider assigned aur online hai, lekin pichla GPS update ${facts.rider_location.age_seconds ?? 0}s purana hai.`,
+        );
+      } else {
+        parts.push('Rider assigned hai, lekin abhi uski location offline ya unavailable hai, isliye live ETA available nahi hai.');
+      }
+    } else if (facts.order_status === 'DELIVERED') {
+      parts.push('Ye order deliver ho chuka hai.');
+    } else if (facts.order_status === 'CANCELLED') {
+      parts.push('Ye order cancel ho chuka hai.');
+    } else {
+      parts.push('Abhi koi rider assigned nahi hai.');
+    }
+    if (facts.eta.eta_seconds !== null && facts.order_status !== 'DELIVERED') {
+      const mins = Math.max(1, Math.round(facts.eta.eta_seconds / 60));
+      parts.push(`Estimated delivery time lagbhag ${mins} minute (~${facts.eta.distance_km ?? '?'} km) hai.`);
+    } else if (facts.order_status !== 'DELIVERED' && facts.order_status !== 'CANCELLED') {
+      parts.push(`ETA abhi available nahi hai (${facts.eta.eta_status}).`);
+    }
+    parts.push(`Status/delay reason: ${facts.delay_reason.code} — ${facts.delay_reason.evidence}`);
+    const openInc = facts.incidents_summary?.filter((i) =>
+      ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(i.state),
+    ) ?? [];
+    if (openInc.length > 0) {
+      parts.push(`Open complaint(s): ${openInc.map((i) => `${i.category} (${i.state})`).join(', ')}.`);
+    }
+    if (facts.refunds_summary && facts.refunds_summary.length > 0) {
+      const summary = facts.refunds_summary
+        .map((r) => `${facts.currency} ${r.amount} (${r.status}${r.is_simulated ? ', simulated' : ''})`)
+        .join(', ');
+      parts.push(`Refund record(s): ${summary}. Demo refunds simulated hote hain, asli paise transfer nahi hote.`);
+    }
+    if (context?.activeComplaintCategory) {
+      parts.push(formatComplaintNote(context.activeComplaintCategory, 'hinglish'));
+    }
+    return parts.join(' ');
   }
+
+  parts.push(
+    `${subject} (${facts.order_id}) is currently ${facts.order_status} (payment: ${facts.payment_status}, dispatch: ${facts.dispatch_status}).`,
+  );
 
   if (facts.assigned_rider_id) {
     if (facts.rider_location) {
@@ -85,6 +227,10 @@ export function buildDeterministicAnswer(
       .map((r) => `${facts.currency} ${r.amount} (${r.status}${r.is_simulated ? ', simulated' : ''})`)
       .join(', ');
     parts.push(`Refund record(s): ${summary}. Note: demonstration refunds are simulated and do not transfer real money.`);
+  }
+
+  if (context?.activeComplaintCategory) {
+    parts.push(formatComplaintNote(context.activeComplaintCategory, 'en'));
   }
 
   return parts.join(' ');

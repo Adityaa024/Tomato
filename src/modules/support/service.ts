@@ -21,8 +21,9 @@ export async function askOrderSupport(params: {
   claims: AuthClaims;
   input: SupportAskRequest;
   conversationHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  activeComplaintCategory?: string | null;
 }): Promise<SupportAskResponse> {
-  const { claims, input, conversationHistory } = params;
+  const { claims, input, conversationHistory, activeComplaintCategory } = params;
   const env = getEnv();
 
   // 1. Authenticate & authorize BEFORE any LLM invocation!
@@ -53,7 +54,13 @@ export async function askOrderSupport(params: {
           role: m.role === 'user' ? 'user' : 'model',
           text: m.text.slice(0, 400),
         }));
-      const messages: LlmMessage[] = [...priorTurns, { role: 'user', text: input.question }];
+      const complaintContextHint = activeComplaintCategory
+        ? `\n[System context: active complaint category for this conversation is ${activeComplaintCategory}; keep the customer's language and address it without claiming a refund was issued.]`
+        : '';
+      const messages: LlmMessage[] = [
+        ...priorTurns,
+        { role: 'user', text: `${input.question}${complaintContextHint}` },
+      ];
       let finalCandidate: string | null = null;
 
       for (let iter = 0; iter < env.AI_MAX_TOOL_ITERATIONS; iter++) {
@@ -123,11 +130,19 @@ export async function askOrderSupport(params: {
         fallbackReason = 'LLM_MAX_ITERATIONS_OR_EMPTY';
       }
     } catch (err) {
-      fallbackReason =
-        err instanceof Error && err.name === 'AbortError'
-          ? 'LLM_TIMEOUT'
-          : 'LLM_PROVIDER_ERROR';
-      logger.warn({ err, orderId: input.order_id, provider: provider.name }, 'AI support fell back to deterministic tools');
+      const msg = err instanceof Error ? err.message : String(err);
+      const status = (err as { status?: number })?.status;
+      if (err instanceof Error && err.name === 'AbortError') {
+        fallbackReason = 'LLM_TIMEOUT';
+      } else if (status === 429 || /\b(?:429|RESOURCE_EXHAUSTED|quota|rate limit)\b/i.test(msg)) {
+        fallbackReason = 'LLM_RATE_LIMITED';
+      } else {
+        fallbackReason = 'LLM_PROVIDER_ERROR';
+      }
+      logger.warn(
+        { orderId: input.order_id, provider: provider.name, fallbackReason, statusCode: status ?? null },
+        'AI support fell back to deterministic tools',
+      );
     } finally {
       clearTimeout(timeout);
     }
@@ -141,7 +156,10 @@ export async function askOrderSupport(params: {
         toolTrace.push({ name: toolName, ok: true, summary: result });
       }
     }
-    answerText = buildDeterministicAnswer(input.question, facts, claims.role);
+    answerText = buildDeterministicAnswer(input.question, facts, claims.role, {
+      conversationHistory,
+      activeComplaintCategory,
+    });
   }
 
   return {

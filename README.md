@@ -580,6 +580,8 @@ docker exec tomato-api node dist/scripts/seed-marketplace.js
 | `BATCH_MAX_PICKUP_KM` / `BATCH_MAX_DETOUR_RATIO` / `BATCH_MAX_EXTRA_DELAY_SECONDS` | `0.5` / `1.35` / `600` | Route-aware 2-order batching thresholds |
 | `ENABLE_RATE_LIMIT` / `ENABLE_SURGE` / `ENABLE_BATCHING` | `true` | Bonus feature flags |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | *(blank)* / `gemini-3.5-flash-lite` | Text + Vision AI support (`LLM_PROVIDER=gemini`) |
+| `METRICS_TOKEN` / `METRICS_PUBLIC` | *(blank)* / `false` | `/metrics` fails closed (`401`) in production unless `METRICS_TOKEN` is set or `METRICS_PUBLIC=true` |
+| `GIT_SHA` | *(blank)* | Optional non-sensitive commit SHA returned on `GET /health` |
 | `EVIDENCE_STORAGE_DIR` / `EVIDENCE_MAX_BYTES` | `data/evidence` / `5242880` | Private EXIF-stripped image directory & 5 MB limit |
 | `REFUND_AUTO_APPROVE_MAX_MINOR` / `REFUND_COMPLAINT_WINDOW_HOURS` | `40000` / `48` | Simulated auto-refund cap (₹400) & complaint window |
 
@@ -594,13 +596,14 @@ Over this solo build (**December 21–27, 2026**, `98` commits), I used **Google
 - **What AI helped execute:** Fastify 5 + Zod 4 + Drizzle implementation, Lua script drafting, React 19 + Tailwind dashboard layouts, Playwright E2E scripts, Vitest concurrency/unit tests, GitHub Actions CI & Linux profiling workflows, and documentation formatting.
 - **Development AI vs. Runtime AI:** Development AI assisted building and auditing. The **runtime** AI inside Tomato Live (`@google/genai`, `gemini-3.5-flash-lite`) is sandboxed to `13` closure-bound read-only tools, a post-generation grounding guard, EXIF stripping, prompt-injection defense, and a deterministic fallback when quota, timeout, or grounding fails.
 
-### Engineering Chronology (Dec 21–26, 2026)
+### Engineering Chronology (Dec 21–27, 2026)
 - **Dec 21:** Stored exact PS & eval hooks → approved blueprint & phased build → enforced originality rule → Phases 1–5 (`bdf4a7b` → `1aeebd4`) → Docker + Render setup.
 - **Dec 22:** Debugged Render deploy (`EROFS`/startup quotes) → N+1 dispatch optimization (`cde8363`) → demanded all 4 roles in UI and clean human-centric redesign (`d9346b4`, `a2d6582`).
 - **Dec 23:** Caught unrealistic cross-city delivery manually (`3c02e64`) → migrated to Azure VM + Caddy HTTPS (`30e4eb3`) → fixed superseded orphan batches (`f6999f9`) → 25-defect zero-trust audit fixes (`5c84b96`) → built realistic mobile Rider workspace after manual test (`bb506e8`).
 - **Dec 24:** Phases 8–11 (demand heatmap, analytics, proactive incidents, zero-trust eval) → fixed P1 nearest-rider ordering (`8d2b0a6`) → added fail-closed read-only `demo_admin` (`ba2e405`) → Python `aiohttp` `415`, out-of-order GPS Lua, OpenAPI & unified freshness stabilization (`c1857a6`).
 - **Dec 25:** Independent adversarial judge audit (`30d9d09c`) → 8-kitchen marketplace, multimodal Vision support & simulated refunds (`0054024`) → real Playwright E2E QA catching `BigInt 500` & empty `Eval Kitchen` filtering (`337715d`) → route rate limits & env parity (`119fada`).
 - **Dec 26:** Real-PG `10,750` concurrency verifier, `300o` `SIGKILL`+`FLUSHDB` recovery, `17`th sweep-line SQL invariant & `Last-Event-ID` replay (`d0771b0`) → GPS `unnest` (`+96%`) & O(N) `500k` SQL audit rewrite (`2939140`) → separate-process Linux `wait_event` profiling uncovering `12` redundant `FOR UPDATE` re-SELECTs (`63d2924`) → **`50k` HTTP lifecycles**, **`30m` `2,000 pps` GPS (`3.6M`)**, **`1.5M` historical DB**, and final zero-trust code audit fixes.
+- **Dec 27 (`fix/audit-remediation`, local — not yet deployed to Azure):** Resolved audit findings `BUG-001`–`BUG-013`, `BUG-015`, `BUG-017`–`BUG-020`, `FE-NEW-01`–`04` (transactional batching guard + reversed-order accept, post-pickup detour + symmetric delay + `>90°` check, `NOT VALID` positive-total migration `0007`, full HI/Hinglish AI fallback + complaint continuity, batched `admin/riders` & cached surge snapshots, `declineOffer` `WAITING` event, atomic idempotency expiry/pruning, queue adapter encapsulation, fail-closed `/metrics`, required Compose `JWT_SECRET`, Caddy SSE blocks, `iss`/`aud` RL check, `pnpm@11.24.0`, untracked `tsbuildinfo`, `git_sha` in `/health`, frontend `/docs` links & minor UI fixes). Verified locally at **`42/42` test files (`274/274` tests)**.
 
 <details>
 <summary><strong>8 Key Debugging & Optimization Case Studies — Click to expand</strong></summary>

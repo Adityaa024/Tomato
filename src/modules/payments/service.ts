@@ -95,6 +95,13 @@ export async function processPaymentWebhook(params: {
   const event = parsed.data;
   const payloadHash = sha256Hex(params.rawBody);
   const amountMinor = majorToMinor(event.data.amount);
+  if (amountMinor <= 0n) {
+    throw Errors.unprocessable(
+      'INVALID_PAYMENT_AMOUNT',
+      'Payment amount must be greater than 0',
+      { amount: event.data.amount },
+    );
+  }
   const signedAt = new Date(verifiedSig.timestamp * 1000);
   const db = getDb();
 

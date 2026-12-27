@@ -208,10 +208,20 @@ export function DemoAdminApp({
       onSignOut={onSignOut}
       fullBleed={tab === 'map'}
       headerRight={
-        <Button size="sm" variant="outline" disabled={refreshing} onClick={() => void loadAll(false)}>
-          <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <a
+            href="/docs"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-medium text-[#E23744] hover:underline px-2"
+          >
+            API Docs
+          </a>
+          <Button size="sm" variant="outline" disabled={refreshing} onClick={() => void loadAll(false)}>
+            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+            Refresh
+          </Button>
+        </div>
       }
       subHeader={
         <div className="bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/30 px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -241,8 +251,10 @@ export function DemoAdminApp({
             ].map((k, idx) => (
               <div key={k.label} className={cn('surface-card p-4 space-y-1', idx === 4 && 'col-span-2 lg:col-span-1')}>
                 <p className="text-xs text-gray-500 dark:text-gray-400">{k.label}</p>
-                <p className="text-2xl font-bold font-tabular text-gray-900 dark:text-white">{k.val}</p>
-                <p className="text-[11px] text-gray-400">{k.sub}</p>
+                <p className="text-2xl font-bold font-tabular text-gray-900 dark:text-white">
+                  {loading && !snapshot ? '—' : k.val}
+                </p>
+                <p className="text-[11px] text-gray-400">{loading && !snapshot ? 'Loading…' : k.sub}</p>
               </div>
             ))}
           </div>

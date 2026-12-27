@@ -50,6 +50,13 @@
       "when": 1798210000000,
       "tag": "0006_multimodal_support_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798375000000,
+      "tag": "0007_positive_order_total",
+      "breakpoints": true
     }
   ]
 }

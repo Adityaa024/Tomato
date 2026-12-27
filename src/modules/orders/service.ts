@@ -146,11 +146,26 @@ function resolveTotalMinor(input: CreateOrderRequest): {
         );
       }
     }
+    if (computedMinor <= 0n) {
+      throw Errors.unprocessable(
+        'INVALID_ORDER_TOTAL',
+        'Order total must be greater than 0',
+        { computed_total: minorToMajor(computedMinor) },
+      );
+    }
     return { totalMinor: computedMinor, normalizedItems: items };
   }
 
   if (input.total !== undefined) {
-    return { totalMinor: majorToMinor(input.total), normalizedItems: [] };
+    const totalMinor = majorToMinor(input.total);
+    if (totalMinor <= 0n) {
+      throw Errors.unprocessable(
+        'INVALID_ORDER_TOTAL',
+        'Order total must be greater than 0',
+        { total: input.total },
+      );
+    }
+    return { totalMinor, normalizedItems: [] };
   }
 
   throw Errors.unprocessable(
@@ -166,6 +181,23 @@ async function lockOrderForUpdate(tx: DbTransaction, orderId: string): Promise<O
     .where(eq(orders.id, orderId))
     .for('update');
   return order;
+}
+
+export async function pruneExpiredIdempotencyKeys(limit = 500): Promise<number> {
+  const db = getDb();
+  const safeLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
+  const res = await db.execute(sql`
+    WITH doomed AS (
+      SELECT id FROM idempotency_keys
+      WHERE state = 'COMPLETED'
+        AND expires_at <= clock_timestamp() - interval '1 hour'
+      ORDER BY expires_at ASC
+      LIMIT ${safeLimit}
+    )
+    DELETE FROM idempotency_keys
+    WHERE id IN (SELECT id FROM doomed)
+  `);
+  return res.rowCount ?? 0;
 }
 
 export async function createOrder(params: {
@@ -415,7 +447,8 @@ export async function createOrder(params: {
       })
       .returning({ id: idempotencyKeys.id });
 
-    if (claimed.length === 0) {
+    let claimedKeyId: string | undefined = claimed[0]?.id;
+    if (!claimedKeyId) {
       const [existing] = await tx
         .select()
         .from(idempotencyKeys)
@@ -431,20 +464,46 @@ export async function createOrder(params: {
       if (!existing) {
         throw Errors.conflict('IDEMPOTENCY_RACE', 'Please retry order creation');
       }
-      if (existing.requestHash !== requestHash) {
-        throw Errors.conflict(
-          'IDEMPOTENCY_KEY_CONFLICT',
-          'Idempotency-Key was already used with a different request payload',
-        );
+      // BUG-011: Enforce documented 24h idempotency expiration atomically without invalidating
+      // active/unexpired retries within the guaranteed retry window.
+      if (existing.expiresAt.getTime() <= Date.now()) {
+        const reclaimed = await tx
+          .update(idempotencyKeys)
+          .set({
+            requestHash,
+            state: 'PENDING',
+            orderId: null,
+            responseStatus: null,
+            responseBody: null,
+            expiresAt,
+          })
+          .where(
+            and(
+              eq(idempotencyKeys.id, existing.id),
+              sql`${idempotencyKeys.expiresAt} <= clock_timestamp()`,
+            ),
+          )
+          .returning({ id: idempotencyKeys.id });
+        if (reclaimed.length > 0) {
+          claimedKeyId = reclaimed[0]!.id;
+        }
       }
-      if (existing.responseBody && existing.responseStatus) {
-        return {
-          order: existing.responseBody as unknown as OrderResponse,
-          replayed: true,
-          statusCode: existing.responseStatus,
-        };
+      if (!claimedKeyId) {
+        if (existing.requestHash !== requestHash) {
+          throw Errors.conflict(
+            'IDEMPOTENCY_KEY_CONFLICT',
+            'Idempotency-Key was already used with a different request payload',
+          );
+        }
+        if (existing.responseBody && existing.responseStatus) {
+          return {
+            order: existing.responseBody as unknown as OrderResponse,
+            replayed: true,
+            statusCode: existing.responseStatus,
+          };
+        }
+        throw Errors.conflict('IDEMPOTENCY_IN_PROGRESS', 'Order creation with this key is still in progress');
       }
-      throw Errors.conflict('IDEMPOTENCY_IN_PROGRESS', 'Order creation with this key is still in progress');
     }
 
     const [createdOrder] = await tx
@@ -500,7 +559,7 @@ export async function createOrder(params: {
         responseBody: serialized as unknown as Record<string, unknown>,
         state: 'COMPLETED',
       })
-      .where(eq(idempotencyKeys.id, claimed[0]!.id));
+      .where(eq(idempotencyKeys.id, claimedKeyId));
 
     return { order: serialized, replayed: false, statusCode: 201 };
   });

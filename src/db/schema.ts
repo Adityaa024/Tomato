@@ -227,6 +227,7 @@ export const orders = pgTable(
   },
   (t) => [
     check('chk_order_total_nonneg', sql`${t.totalMinor} >= 0`),
+    check('chk_order_total_positive', sql`${t.totalMinor} > 0`),
     check(
       'chk_order_status',
       sql`${t.status} IN ('PLACED','ACCEPTED','READY','PICKED_UP','DELIVERED','CANCELLED')`,

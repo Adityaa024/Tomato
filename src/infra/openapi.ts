@@ -146,7 +146,7 @@ function attachSharedErrorResponses(
   const responses = (op.responses ?? {}) as Record<string, unknown>;
   op.responses = responses;
 
-  const isPublicSystem = path === '/health' || path === '/ready' || path === '/metrics';
+  const isPublicSystem = path === '/health' || path === '/ready';
   const hasBearer = Array.isArray(op.security) && op.security.length > 0;
   const hasParam = path.includes('{');
 

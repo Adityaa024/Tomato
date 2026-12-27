@@ -96,7 +96,7 @@ export async function computeZoneSurge(zoneId: string): Promise<ZoneSurgeMetrics
       const fresh = await searchFreshNearbyRiders({
         lat: avgLat,
         lng: avgLng,
-        radiusKm: 4,
+        radiusKm: SURGE_RADIUS_KM,
         offlineSeconds: env.RIDER_OFFLINE_SECONDS,
       });
       onlineRiders = fresh.length;
@@ -148,8 +148,33 @@ export async function computeZoneSurge(zoneId: string): Promise<ZoneSurgeMetrics
 
 const SURGE_CACHE_TTL_MS = 15_000;
 const SURGE_REFRESH_CONCURRENCY = 8;
+const SURGE_ACTIVE_WINDOW_HOURS = 24;
+// Documented surge zone aggregation radius (4 km matches typical urban micro-zone dispatch radii).
+const SURGE_RADIUS_KM = 4;
 let surgeSnapshotCache: { data: ZoneSurgeMetrics[]; expiresAtMs: number } | null = null;
 let surgeSnapshotInFlight: Promise<ZoneSurgeMetrics[]> | null = null;
+
+async function listActiveSurgeZones(): Promise<Array<{ zoneId: string }>> {
+  const db = getDb();
+  // Safe retention (BUG-006): skip dead historical zero-demand eval zones idle > 24h
+  // while keeping every zone with active orders or recent activity live.
+  return db
+    .selectDistinct({ zoneId: restaurants.zoneId })
+    .from(restaurants)
+    .where(
+      and(
+        eq(restaurants.isActive, true),
+        sql`EXISTS (
+          SELECT 1 FROM orders o
+          WHERE o.restaurant_id = ${restaurants.id}
+            AND (
+              o.status IN ('PLACED', 'ACCEPTED', 'READY', 'PICKED_UP')
+              OR o.updated_at >= clock_timestamp() - make_interval(hours => ${SURGE_ACTIVE_WINDOW_HOURS})
+            )
+        )`,
+      ),
+    );
+}
 
 /**
  * Returns zone surge metrics using a short in-memory TTL cache + single-flight
@@ -167,11 +192,7 @@ export async function getCachedZoneSurges(maxAgeMs = SURGE_CACHE_TTL_MS): Promis
 
   surgeSnapshotInFlight = (async () => {
     try {
-      const db = getDb();
-      const zones = await db
-        .selectDistinct({ zoneId: restaurants.zoneId })
-        .from(restaurants)
-        .where(eq(restaurants.isActive, true));
+      const zones = await listActiveSurgeZones();
 
       if (zones.length === 0) {
         surgeSnapshotCache = { data: [], expiresAtMs: Date.now() + maxAgeMs };
@@ -233,11 +254,7 @@ export async function getCachedZoneSurges(maxAgeMs = SURGE_CACHE_TTL_MS): Promis
  * Refreshes surge metrics across all active zones with restaurants.
  */
 export async function refreshAllZoneSurges(): Promise<ZoneSurgeMetrics[]> {
-  const db = getDb();
-  const zones = await db
-    .selectDistinct({ zoneId: restaurants.zoneId })
-    .from(restaurants)
-    .where(eq(restaurants.isActive, true));
+  const zones = await listActiveSurgeZones();
 
   const results: ZoneSurgeMetrics[] = [];
   for (let i = 0; i < zones.length; i += SURGE_REFRESH_CONCURRENCY) {

@@ -180,17 +180,28 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
       const detected = detectComplaintFromText(req.body.message);
       const category = req.body.complaint_category ?? detected.category;
 
-      // Load recent persisted turns BEFORE inserting the new message so short follow-ups
-      // ("yes", "haan", item names) keep conversation context while staying tool-grounded.
+      // Load recent persisted turns + prior detected complaint BEFORE inserting the new message
+      // so short follow-ups ("yes", "haan", item names) keep both language & complaint context.
       const recentRows = await db
-        .select({ role: supportMessages.role, content: supportMessages.content })
+        .select({
+          role: supportMessages.role,
+          content: supportMessages.content,
+          metadataJson: supportMessages.metadataJson,
+        })
         .from(supportMessages)
         .where(eq(supportMessages.conversationId, conv.id))
         .orderBy(desc(supportMessages.createdAt))
         .limit(6);
+      const priorCategory = recentRows
+        .map((r) => (r.metadataJson as { detected_category?: string | null } | null)?.detected_category ?? null)
+        .find((c): c is string => Boolean(c));
+      const effectiveCategory = category ?? priorCategory ?? null;
       const conversationHistory = recentRows
         .reverse()
-        .filter((r): r is { role: 'user' | 'assistant'; content: string } => r.role === 'user' || r.role === 'assistant')
+        .filter(
+          (r): r is { role: 'user' | 'assistant'; content: string; metadataJson: Record<string, unknown> } =>
+            r.role === 'user' || r.role === 'assistant',
+        )
         .map((r) => ({ role: r.role, text: r.content }));
 
       await db.insert(supportMessages).values({
@@ -198,19 +209,20 @@ export const multimodalSupportRoutes: FastifyPluginAsyncZod = async (app) => {
         orderId: order.id,
         role: 'user',
         content: req.body.message,
-        metadataJson: category ? { detected_category: category } : {},
+        metadataJson: effectiveCategory ? { detected_category: effectiveCategory } : {},
       });
 
-      // Run existing grounded AI support tool-calling loop with bounded prior context
+      // Run existing grounded AI support tool-calling loop with bounded prior context.
+      // BUG-005: Avoid unconditionally prepending detected.suggestedReply ahead of Gemini prose;
+      // complaint context is passed directly into both LLM & deterministic fallback for one coherent reply.
       const supportRes = await askOrderSupport({
         claims,
         input: { order_id: order.id, question: req.body.message },
         conversationHistory,
+        activeComplaintCategory: effectiveCategory,
       });
 
-      const assistantContent = detected.suggestedReply
-        ? `${detected.suggestedReply}\n\n${supportRes.answer}`
-        : supportRes.answer;
+      const assistantContent = supportRes.answer;
 
       const [savedReply] = await db
         .insert(supportMessages)

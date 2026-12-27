@@ -570,6 +570,17 @@ export function AuthGate({
                 </Button>
               </form>
             )}
+            <div className="pt-3 border-t border-[var(--border-color)] flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+              <span>Evaluating the backend API?</span>
+              <a
+                href="/docs"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-[#E23744] hover:underline"
+              >
+                OpenAPI Docs (/docs)
+              </a>
+            </div>
           </div>
         </div>
       </main>

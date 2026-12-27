@@ -29,7 +29,11 @@ export async function resolveRateLimitKey(req: FastifyRequest): Promise<string> 
     try {
       const env = getEnv();
       const secret = new TextEncoder().encode(env.JWT_SECRET);
-      const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'] });
+      const { payload } = await jwtVerify(token, secret, {
+        algorithms: ['HS256'],
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE,
+      });
       if (typeof payload.sub === 'string' && payload.sub.length > 0 && payload.sub.length <= 128) {
         const key = `actor:${payload.sub}`;
         const expMs = typeof payload.exp === 'number' ? Math.min(payload.exp * 1000, nowMs + 60_000) : nowMs + 60_000;

@@ -681,14 +681,20 @@ export async function sweepStaleRiders(offlineSeconds?: number): Promise<number>
     `(${cutoffScore}`,
     'LIMIT',
     0,
-    250,
+    1000,
   );
   if (staleIds.length === 0) return 0;
 
+  // Bounded concurrent atomic Lua eviction (BUG-007): 4x larger batch + 25-wide
+  // parallelism without losing race safety against arriving pings.
   let evictedCount = 0;
-  for (const id of staleIds) {
-    const evicted = await evictIfStale(id, offlineSeconds);
-    if (evicted) evictedCount += 1;
+  const CHUNK_SIZE = 25;
+  for (let i = 0; i < staleIds.length; i += CHUNK_SIZE) {
+    const chunk = staleIds.slice(i, i + CHUNK_SIZE);
+    const results = await Promise.allSettled(chunk.map((id) => evictIfStale(id, offlineSeconds)));
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value) evictedCount += 1;
+    }
   }
   return evictedCount;
 }

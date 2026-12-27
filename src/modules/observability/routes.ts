@@ -25,15 +25,21 @@ export const observabilityRoutes: FastifyPluginAsyncZod = async (app) => {
             status: z.literal('ok'),
             service: z.string(),
             uptime_seconds: z.number(),
+            git_sha: z.string().optional(),
           }),
         },
       },
     },
-    async () => ({
-      status: 'ok' as const,
-      service: 'tomato-live',
-      uptime_seconds: Math.round(process.uptime()),
-    }),
+    async () => {
+      const env = getEnv();
+      const sha = (env.GIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || '').trim();
+      return {
+        status: 'ok' as const,
+        service: 'tomato-live',
+        uptime_seconds: Math.round(process.uptime()),
+        ...(sha ? { git_sha: sha } : {}),
+      };
+    },
   );
 
   app.get(

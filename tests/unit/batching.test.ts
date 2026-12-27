@@ -116,4 +116,92 @@ describe('B2 surge & B3 route-aware two-order batching', () => {
     const dB = res.routeStops.findIndex((s) => s.order_id === 'B' && s.type === 'DROPOFF');
     expect(pB).toBeLessThan(dB);
   });
+
+  it('BUG-002: rejects opposite-direction pairs even when rider starts far away or legs are asymmetric', () => {
+    process.env.BATCH_MAX_DETOUR_RATIO = '1.35';
+    process.env.BATCH_MAX_EXTRA_DELAY_SECONDS = '600';
+    resetEnvCacheForTests();
+    loadEnv();
+
+    // Case 1: Live-reproduced BUG-002-far — rider 3 km S of restaurant, A = 1 km N, B = 1 km S (180 deg opposite!)
+    const farStartOpposite = evaluateTwoOrderBatch({
+      riderPos: { lat: 23.2329, lng: 77.4126 }, // ~3 km S of restaurant
+      existingOrder: {
+        orderId: 'A',
+        status: 'READY',
+        pickup: { lat: 23.2599, lng: 77.4126 },
+        dropoff: { lat: 23.2689, lng: 77.4126 }, // ~1 km N
+      },
+      candidateOrder: {
+        orderId: 'B',
+        status: 'READY',
+        pickup: { lat: 23.2599, lng: 77.4126 },
+        dropoff: { lat: 23.2509, lng: 77.4126 }, // ~1 km S
+      },
+    });
+    expect(farStartOpposite.compatible).toBe(false);
+
+    // Case 2: Live-reproduced PA-TA-017 — A = 2.24 km NE, B = 9.09 km SW (180 deg opposite!)
+    const asymmetricOpposite = evaluateTwoOrderBatch({
+      riderPos: { lat: 28.6139, lng: 77.209 },
+      existingOrder: {
+        orderId: 'A',
+        status: 'READY',
+        pickup: { lat: 28.6139, lng: 77.209 },
+        dropoff: { lat: 28.628, lng: 77.225 }, // ~2.2 km NE
+      },
+      candidateOrder: {
+        orderId: 'B',
+        status: 'READY',
+        pickup: { lat: 28.6139, lng: 77.209 },
+        dropoff: { lat: 28.556, lng: 77.143 }, // ~9.1 km SW
+      },
+    });
+    expect(asymmetricOpposite.compatible).toBe(false);
+
+    // Case 3: Extreme asymmetry (0.7 km N vs 10 km S) — still opposite direction!
+    const extremeAsymmetric = evaluateTwoOrderBatch({
+      riderPos: { lat: 28.6139, lng: 77.209 },
+      existingOrder: {
+        orderId: 'A',
+        status: 'READY',
+        pickup: { lat: 28.6139, lng: 77.209 },
+        dropoff: { lat: 28.6202, lng: 77.209 }, // ~0.7 km N
+      },
+      candidateOrder: {
+        orderId: 'B',
+        status: 'READY',
+        pickup: { lat: 28.6139, lng: 77.209 },
+        dropoff: { lat: 28.5239, lng: 77.209 }, // ~10.0 km S
+      },
+    });
+    expect(extremeAsymmetric.compatible).toBe(false);
+  });
+
+  it('BUG-002: evaluates symmetric extra delay for candidate B and preserves same-route batching', () => {
+    process.env.BATCH_MAX_DETOUR_RATIO = '1.35';
+    process.env.BATCH_MAX_EXTRA_DELAY_SECONDS = '600';
+    resetEnvCacheForTests();
+    loadEnv();
+
+    // Two same-corridor orders (both heading NE from same restaurant) remain compatible
+    const sameRoute = evaluateTwoOrderBatch({
+      riderPos: { lat: 26.82, lng: 80.9462 }, // ~3 km south approach
+      existingOrder: {
+        orderId: 'A',
+        status: 'READY',
+        pickup: { lat: 26.8467, lng: 80.9462 },
+        dropoff: { lat: 26.8587, lng: 80.9472 }, // ~1.3 km N
+      },
+      candidateOrder: {
+        orderId: 'B',
+        status: 'READY',
+        pickup: { lat: 26.8467, lng: 80.9462 },
+        dropoff: { lat: 26.8617, lng: 80.9482 }, // ~1.7 km N (same corridor)
+      },
+    });
+    expect(sameRoute.compatible).toBe(true);
+    expect(sameRoute.extraDelayForCandidateSec).toBeLessThanOrEqual(600);
+    expect(sameRoute.extraDelayForExistingSec).toBeLessThanOrEqual(600);
+  });
 });

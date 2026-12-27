@@ -22,10 +22,10 @@ import { requireRoles } from '../auth/guard.js';
 import { buildCsv, getAdminRiderAnalytics, MAX_CSV_EXPORT_ROWS } from '../dispatch/analytics.js';
 import { getDemandHeatmap } from '../dispatch/demand.js';
 import { getOrderDispatchExplanation, getRecentRecoveryEvents } from '../dispatch/recovery.js';
-import { refreshAllZoneSurges } from '../dispatch/surge.js';
+import { getCachedZoneSurges } from '../dispatch/surge.js';
 import {
   classifyRiderFreshness,
-  getRiderHeartbeatStatus,
+  getRiderHeartbeatsBatch,
   invalidateRiderActiveOrdersCache,
 } from '../locations/service.js';
 import { orderIdParamSchema, orderStatusSchema } from '../orders/schemas.js';
@@ -34,24 +34,31 @@ import { classifyDelayReason } from '../support/delayClassifier.js';
 import { sseHub } from '../tracking/sseHub.js';
 
 export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
-  // Prometheus scrape endpoint (optionally protected by METRICS_TOKEN bearer header)
+  // Prometheus scrape endpoint — fail-closed in production unless METRICS_TOKEN is set or METRICS_PUBLIC=true (BUG-003).
   app.get(
     '/metrics',
     {
       schema: {
         tags: ['System'],
         summary: 'Live Prometheus metrics including real SQL-audited invariants',
+        security: [{ bearerAuth: [] }],
       },
     },
     async (req, reply) => {
       const env = getEnv();
-      if (env.METRICS_TOKEN && env.METRICS_TOKEN.trim().length > 0) {
-        const expected = Buffer.from(`Bearer ${env.METRICS_TOKEN.trim()}`);
+      const configuredToken = env.METRICS_TOKEN?.trim() ?? '';
+      if (configuredToken.length > 0) {
+        const expected = Buffer.from(`Bearer ${configuredToken}`);
         const provided = Buffer.from(typeof req.headers.authorization === 'string' ? req.headers.authorization : '');
         const match = expected.length === provided.length && timingSafeEqual(expected, provided);
         if (!match) {
           throw Errors.unauthorized('INVALID_METRICS_TOKEN', 'Valid metrics bearer token required');
         }
+      } else if (env.NODE_ENV === 'production' && !env.METRICS_PUBLIC) {
+        throw Errors.unauthorized(
+          'METRICS_TOKEN_REQUIRED',
+          'METRICS_TOKEN must be configured (or METRICS_PUBLIC=true set explicitly) in production',
+        );
       }
       const snapshot = await collectLiveMetrics();
       return reply
@@ -124,69 +131,82 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
 
-      const items = await Promise.all(
-        rows.map(async ({ order, restaurantName, restLat, restLng, zoneId }) => {
-          let hb: {
-            isOnline: boolean;
-            isStale: boolean;
-            gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE';
-            ageSeconds: number | null;
-            stationarySeconds?: number | null;
-          } | null = null;
-          if (order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
-            try {
-              const s = await getRiderHeartbeatStatus(order.assignedRiderId, env.RIDER_OFFLINE_SECONDS);
-              hb = {
-                isOnline: s.isOnline,
-                isStale: s.isStale,
-                gpsStatus: s.gpsStatus,
-                ageSeconds: s.ageMs !== null ? Math.round(s.ageMs / 1000) : null,
-                stationarySeconds: s.stationarySeconds ?? null,
-              };
-            } catch {
-              hb = null;
-            }
-          }
-          const delay = classifyDelayReason({
-            status: order.status,
-            paymentStatus: order.paymentStatus,
-            dispatchStatus: order.dispatchStatus,
-            placedAt: order.placedAt,
-            acceptedAt: order.acceptedAt,
-            readyAt: order.readyAt,
-            pickedUpAt: order.pickedUpAt,
-            deliveredAt: order.deliveredAt,
-            expectedPrepSec: order.expectedPrepSec,
-            lastDispatchReason: order.lastDispatchReason,
-            expiredOfferCount: expiredMap.get(order.id) ?? 0,
-            hasActiveAssignment: Boolean(order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED'),
-            riderHeartbeat: hb,
-            restaurantCoords: { lat: restLat, lng: restLng },
-            dropoffCoords: { lat: order.deliveryLat, lng: order.deliveryLng },
-          });
-
-          return {
-            id: order.id,
-            status: order.status,
-            payment_status: order.paymentStatus,
-            dispatch_status: order.dispatchStatus,
-            total: minorToMajor(order.totalMinor),
-            currency: order.currency,
-            restaurant_id: order.restaurantId,
-            restaurant_name: restaurantName,
-            zone_id: zoneId,
-            assigned_rider_id: order.assignedRiderId,
-            pending_offer: pendingOfferMap.get(order.id) ?? null,
-            batch_id: order.batchId,
-            surge_multiplier: order.surgeMultiplier,
-            last_dispatch_reason: order.lastDispatchReason,
-            delay_reason: delay,
-            pickup: { lat: restLat, lng: restLng },
-            dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
-            updated_at: order.updatedAt.toISOString(),
-          };
-        }),
+      // BUG-006: Batch heartbeat lookup in 3 Valkey round-trips instead of 3N sequential calls.
+      const activeRiderIds = Array.from(
+        new Set(
+          rows
+            .filter((r) => r.order.assignedRiderId && r.order.status !== 'DELIVERED' && r.order.status !== 'CANCELLED')
+            .map((r) => r.order.assignedRiderId!),
+        ),
       );
+      let hbMap = new Map<string, Awaited<ReturnType<typeof getRiderHeartbeatsBatch>> extends Map<string, infer V> ? V : never>();
+      if (activeRiderIds.length > 0) {
+        try {
+          hbMap = await getRiderHeartbeatsBatch(activeRiderIds, env.RIDER_OFFLINE_SECONDS);
+        } catch {
+          hbMap = new Map();
+        }
+      }
+
+      const items = rows.map(({ order, restaurantName, restLat, restLng, zoneId }) => {
+        let hb: {
+          isOnline: boolean;
+          isStale: boolean;
+          gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE';
+          ageSeconds: number | null;
+          stationarySeconds?: number | null;
+        } | null = null;
+        if (order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED') {
+          const s = hbMap.get(order.assignedRiderId);
+          if (s) {
+            hb = {
+              isOnline: s.isOnline,
+              isStale: s.isStale,
+              gpsStatus: s.gpsStatus,
+              ageSeconds: s.ageMs !== null ? Math.round(s.ageMs / 1000) : null,
+              stationarySeconds: s.stationarySeconds ?? null,
+            };
+          }
+        }
+        const delay = classifyDelayReason({
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          dispatchStatus: order.dispatchStatus,
+          placedAt: order.placedAt,
+          acceptedAt: order.acceptedAt,
+          readyAt: order.readyAt,
+          pickedUpAt: order.pickedUpAt,
+          deliveredAt: order.deliveredAt,
+          expectedPrepSec: order.expectedPrepSec,
+          lastDispatchReason: order.lastDispatchReason,
+          expiredOfferCount: expiredMap.get(order.id) ?? 0,
+          hasActiveAssignment: Boolean(order.assignedRiderId && order.status !== 'DELIVERED' && order.status !== 'CANCELLED'),
+          riderHeartbeat: hb,
+          restaurantCoords: { lat: restLat, lng: restLng },
+          dropoffCoords: { lat: order.deliveryLat, lng: order.deliveryLng },
+        });
+
+        return {
+          id: order.id,
+          status: order.status,
+          payment_status: order.paymentStatus,
+          dispatch_status: order.dispatchStatus,
+          total: minorToMajor(order.totalMinor),
+          currency: order.currency,
+          restaurant_id: order.restaurantId,
+          restaurant_name: restaurantName,
+          zone_id: zoneId,
+          assigned_rider_id: order.assignedRiderId,
+          pending_offer: pendingOfferMap.get(order.id) ?? null,
+          batch_id: order.batchId,
+          surge_multiplier: order.surgeMultiplier,
+          last_dispatch_reason: order.lastDispatchReason,
+          delay_reason: delay,
+          pickup: { lat: restLat, lng: restLng },
+          dropoff: { lat: order.deliveryLat, lng: order.deliveryLng },
+          updated_at: order.updatedAt.toISOString(),
+        };
+      });
 
       return { orders: items };
     },
@@ -214,53 +234,65 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
         .orderBy(sql`${riders.lastSeenAt} DESC NULLS LAST`)
         .limit(req.query.limit);
 
-      const list = await Promise.all(
-        rows.map(async (r) => {
-          let isOnline = false;
-          let isStale = true;
-          let gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE' = 'OFFLINE';
-          let gpsQuality: 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN' = 'UNKNOWN';
-          let accuracyM: number | null = null;
-          let ageSeconds: number | null = null;
-          let lat = r.lastLat;
-          let lng = r.lastLng;
-          try {
-            const hb = await getRiderHeartbeatStatus(r.id, env.RIDER_OFFLINE_SECONDS);
-            isOnline = hb.isOnline;
-            isStale = hb.isStale;
-            gpsStatus = hb.gpsStatus;
-            gpsQuality = hb.gpsQuality;
-            accuracyM = hb.accuracyM ?? null;
-            ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
-            if (hb.lat !== null && hb.lng !== null) {
-              lat = hb.lat;
-              lng = hb.lng;
-            }
-          } catch {
-            const dbAgeMs = r.lastSeenAt ? Math.max(0, Date.now() - r.lastSeenAt.getTime()) : null;
-            const fallback = classifyRiderFreshness(dbAgeMs);
-            isOnline = fallback.isOnline;
-            isStale = fallback.isStale;
-            gpsStatus = fallback.gpsStatus;
-            ageSeconds = dbAgeMs !== null ? Math.round(dbAgeMs / 1000) : null;
+      // BUG-006: Single batched heartbeat read (TIME + ZMSCORE + pipelined HMGET)
+      // eliminates exact 3N Redis N+1 amplification measured at 315 cmds for 105 riders!
+      let hbMap: Awaited<ReturnType<typeof getRiderHeartbeatsBatch>> | null = null;
+      if (rows.length > 0) {
+        try {
+          hbMap = await getRiderHeartbeatsBatch(
+            rows.map((r) => r.id),
+            env.RIDER_OFFLINE_SECONDS,
+          );
+        } catch {
+          hbMap = null;
+        }
+      }
+
+      const list = rows.map((r) => {
+        let isOnline = false;
+        let isStale = true;
+        let gpsStatus: 'ONLINE' | 'STALE' | 'OFFLINE' = 'OFFLINE';
+        let gpsQuality: 'HIGH' | 'GOOD' | 'POOR' | 'UNKNOWN' = 'UNKNOWN';
+        let accuracyM: number | null = null;
+        let ageSeconds: number | null = null;
+        let lat = r.lastLat;
+        let lng = r.lastLng;
+        const hb = hbMap?.get(r.id);
+        if (hb) {
+          isOnline = hb.isOnline;
+          isStale = hb.isStale;
+          gpsStatus = hb.gpsStatus;
+          gpsQuality = hb.gpsQuality;
+          accuracyM = hb.accuracyM ?? null;
+          ageSeconds = hb.ageMs !== null ? Math.round(hb.ageMs / 1000) : null;
+          if (hb.lat !== null && hb.lng !== null) {
+            lat = hb.lat;
+            lng = hb.lng;
           }
-          return {
-            id: r.id,
-            capacity: r.capacity,
-            active_count: r.activeCount,
-            reserved_count: r.reservedCount,
-            free_slots: Math.max(0, r.capacity - r.activeCount - r.reservedCount),
-            is_online: isOnline,
-            is_stale: isStale,
-            gps_status: gpsStatus,
-            gps_quality: gpsQuality,
-            accuracy_m: accuracyM,
-            accepting_offers: r.acceptingOffers,
-            last_ping_age_seconds: ageSeconds,
-            location: lat !== null && lng !== null ? { lat, lng } : null,
-          };
-        }),
-      );
+        } else {
+          const dbAgeMs = r.lastSeenAt ? Math.max(0, Date.now() - r.lastSeenAt.getTime()) : null;
+          const fallback = classifyRiderFreshness(dbAgeMs);
+          isOnline = fallback.isOnline;
+          isStale = fallback.isStale;
+          gpsStatus = fallback.gpsStatus;
+          ageSeconds = dbAgeMs !== null ? Math.round(dbAgeMs / 1000) : null;
+        }
+        return {
+          id: r.id,
+          capacity: r.capacity,
+          active_count: r.activeCount,
+          reserved_count: r.reservedCount,
+          free_slots: Math.max(0, r.capacity - r.activeCount - r.reservedCount),
+          is_online: isOnline,
+          is_stale: isStale,
+          gps_status: gpsStatus,
+          gps_quality: gpsQuality,
+          accuracy_m: accuracyM,
+          accepting_offers: r.acceptingOffers,
+          last_ping_age_seconds: ageSeconds,
+          location: lat !== null && lng !== null ? { lat, lng } : null,
+        };
+      });
 
       return { riders: list };
     },
@@ -385,7 +417,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       const db = getDb();
       const [metrics, surgeZones, activeBatches, restRows] = await Promise.all([
         collectLiveMetrics(),
-        refreshAllZoneSurges(),
+        getCachedZoneSurges(),
         db.select().from(batches).where(eq(batches.state, 'ACTIVE')).limit(50),
         db
           .select({

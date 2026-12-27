@@ -266,6 +266,15 @@ export function AddressPicker({
     };
   }, []);
 
+  const mapStyleInitRef = useRef(dark);
+  useEffect(() => {
+    if (mapStyleInitRef.current === dark) return;
+    mapStyleInitRef.current = dark;
+    if (mapRef.current) {
+      mapRef.current.setStyle(getMapStyleUrl(dark));
+    }
+  }, [dark]);
+
   useEffect(() => {
     if (mapRef.current && markerRef.current && value) {
       markerRef.current.setLngLat([value.lng, value.lat]);
@@ -395,10 +404,10 @@ export function AddressPicker({
                 onClick={() => {
                   const lat = Number(manualLat);
                   const lng = Number(manualLng);
-                  if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -85 && lat <= 85 && lng >= -180 && lng <= 180) {
+                  if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -85.05112878 && lat <= 85.05112878 && lng >= -180 && lng <= 180) {
                     void applyPin(lat, lng);
                   } else {
-                    setGeoMessage('Enter valid latitude (-85 to 85) and longitude (-180 to 180).');
+                    setGeoMessage('Enter valid latitude (-85.0511 to 85.0511) and longitude (-180 to 180).');
                   }
                 }}
               >

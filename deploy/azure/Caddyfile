@@ -24,6 +24,28 @@ tomato-live.centralindia.cloudapp.azure.com {
 		}
 	}
 
+	handle /api/restaurants/*/orders/stream {
+		reverse_proxy api:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+				dial_timeout 10s
+			}
+		}
+	}
+
+	handle /api/notifications/stream {
+		reverse_proxy api:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+				dial_timeout 10s
+			}
+		}
+	}
+
 	# Backend API, OpenAPI docs, health/readiness, and metrics
 	@backend {
 		path /api/* /health /ready /docs /docs/* /openapi.json /metrics

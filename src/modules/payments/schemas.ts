@@ -5,7 +5,10 @@ export const paymentWebhookBodySchema = z.object({
   type: z.enum(['payment.succeeded', 'payment.failed']),
   data: z.object({
     order_id: z.uuid(),
-    amount: z.union([z.number().finite().min(0).max(10_000_000), z.string().min(1).max(32)]),
+    amount: z.union([
+      z.number().finite().positive('Payment amount must be greater than 0').max(10_000_000),
+      z.string().min(1).max(32),
+    ]),
   }),
 });
 

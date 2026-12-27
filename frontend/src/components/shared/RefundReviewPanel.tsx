@@ -33,6 +33,7 @@ export function RefundReviewPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<{ refundId: string; url: string } | null>(null);
   const previewBlobUrlRef = useRef<string | null>(null);
 
@@ -40,8 +41,9 @@ export function RefundReviewPanel() {
     try {
       const res = await api.listAdminRefunds();
       setRows(res.refunds);
-    } catch {
-      // ignore transient
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not load refund queue. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -110,6 +112,10 @@ export function RefundReviewPanel() {
 
       {loading ? (
         <p className="text-xs text-gray-500">Loading refund queue…</p>
+      ) : error ? (
+        <div role="alert" className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
       ) : rows.length === 0 ? (
         <p className="text-xs text-gray-500">No simulated refund requests yet.</p>
       ) : (

@@ -55,6 +55,13 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.addHook('onSend', async (req, reply, payload) => {
     reply.header('X-Request-Id', req.id);
+    // Apply strict CSP on API JSON responses while preserving Swagger UI inline assets at /docs.
+    if (!req.url.startsWith('/docs')) {
+      reply.header(
+        'Content-Security-Policy',
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
+    }
     return payload;
   });
 

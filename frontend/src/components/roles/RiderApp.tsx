@@ -172,6 +172,7 @@ export function RiderApp({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [soundAlerts, setSoundAlerts] = useState(true);
   const seenOfferIdsRef = useRef<Set<string>>(new Set());
+  const offersSeededRef = useRef(false);
 
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [locationMode, setLocationMode] = useState<'demo' | 'gps'>('demo');
@@ -222,15 +223,17 @@ export function RiderApp({
       setOffers(offRes.offers);
       setOrders(ordRes.orders);
 
-      // Alert only on genuinely new unexpired offers
+      // Alert only on genuinely new unexpired offers (skip chime on initial mount snapshot).
+      const isInitialSnapshot = seenOfferIdsRef.current.size === 0 && !offersSeededRef.current;
       for (const off of offRes.offers) {
         if (!seenOfferIdsRef.current.has(off.offer_id)) {
           seenOfferIdsRef.current.add(off.offer_id);
-          if (seenOfferIdsRef.current.size > 1 || offRes.offers.length > 0) {
+          if (!isInitialSnapshot) {
             playOfferAlert(soundAlerts);
           }
         }
       }
+      offersSeededRef.current = true;
 
       if (!locInFlightRef.current) {
         if (sumRes.location) {
@@ -327,10 +330,6 @@ export function RiderApp({
     }, 3500);
     return () => window.clearInterval(timer);
   }, [loadAll]);
-
-  useEffect(() => {
-    if (tab === 'history') void loadHistory();
-  }, [tab, loadHistory]);
 
   const loadHotspots = useCallback(async () => {
     if (!riderId) return;

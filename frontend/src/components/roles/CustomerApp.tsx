@@ -253,7 +253,7 @@ export function CustomerApp({
         if (!signal?.aborted) setRestLoading(false);
       }
     },
-    [deliveryLoc.lat, deliveryLoc.lng, searchQ, cuisineFilter, vegOnly, openOnly, favOnly, maxPrice, showOutOfRange, onAuthExpired],
+    [deliveryLoc.lat, deliveryLoc.lng, searchQ, cuisineFilter, vegOnly, openOnly, favOnly, maxPrice, showOutOfRange, evalSandbox, onAuthExpired],
   );
 
   const loadOrders = useCallback(async () => {
@@ -538,7 +538,7 @@ export function CustomerApp({
         delivery: {
           lat: evalSandbox.near.lat + 0.008,
           lng: evalSandbox.near.lng + 0.006,
-          address: 'Demo Delivery Pin (Gurugram Sandbox)',
+          address: `Demo Delivery Pin (${deliveryLoc.city || 'Sandbox Area'})`,
         },
         note: 'Guided Demo Order',
       });

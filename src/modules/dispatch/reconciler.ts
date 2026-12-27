@@ -8,6 +8,7 @@ import { getRedis, RedisKeys } from '../../infra/redis.js';
 import { sweepStaleRiders } from '../locations/service.js';
 import { closeStaleRiderSessions } from '../locations/sessions.js';
 import { runProactiveIncidentDetection } from '../incidents/detector.js';
+import { pruneExpiredIdempotencyKeys } from '../orders/service.js';
 import { recoverOfflineAssignedOrders } from './recovery.js';
 import { computeDispatchJobPriority, refreshAllZoneSurges } from './surge.js';
 import { checkExtendedDispatchInvariants, expireOffer } from './service.js';
@@ -58,11 +59,9 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     }
   }
 
-  // 2. Recover genuinely stranded READY + WAITING orders WITHOUT flooding the queue:
-  //    - Exclude orders that already have a created/retry/active dispatch.order job in pg-boss.
-  //    - Exclude stale historical orders (> 30 min since READY) so old leftovers never starve fresh orders.
-  //    - Prioritize most recently READY orders and enqueue at RETRY priority.
-  const strandedOrders = await db
+  // 2. Recover genuinely stranded READY + WAITING orders WITHOUT coupling to pgboss.job directly:
+  //    Query candidate orders from domain tables, then ask the queue adapter which lack active jobs.
+  const candidateStranded = await db
     .select({
       id: orders.id,
       dispatchRound: orders.dispatchRound,
@@ -78,16 +77,15 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
         eq(orders.dispatchStatus, 'WAITING'),
         lte(orders.updatedAt, sql`clock_timestamp() - interval '15 seconds'`),
         sql`${orders.readyAt} >= clock_timestamp() - interval '30 minutes'`,
-        sql`NOT EXISTS (
-          SELECT 1 FROM pgboss.job j
-          WHERE j.name = 'dispatch.order'
-            AND j.state IN ('created', 'retry', 'active')
-            AND j.data->>'orderId' = ${orders.id}::text
-        )`,
       ),
     )
     .orderBy(asc(orders.readyAt))
-    .limit(20);
+    .limit(60);
+
+  const missingJobIds = new Set(
+    await queue.filterOrderIdsWithoutActiveDispatchJob(candidateStranded.map((c) => c.id)),
+  );
+  const strandedOrders = candidateStranded.filter((c) => missingJobIds.has(c.id)).slice(0, 20);
 
   const liveZoneMult = new Map<string, number>();
   if (env.ENABLE_SURGE && strandedOrders.length > 0) {
@@ -163,6 +161,13 @@ export async function runReconcilePass(): Promise<ReconcileSummary> {
     await runProactiveIncidentDetection();
   } catch (err) {
     logger.warn({ err }, 'Reconciler proactive incident detection failed');
+  }
+
+  // 3d. Prune expired completed idempotency keys safely (BUG-011; 1h grace past 24h expiry).
+  try {
+    await pruneExpiredIdempotencyKeys(500);
+  } catch (err) {
+    logger.warn({ err }, 'Reconciler idempotency key cleanup skipped');
   }
 
   // 4. Refresh live zone surge metrics (B2)

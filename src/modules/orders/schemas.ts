@@ -36,7 +36,7 @@ export const createOrderRequestSchema = z.object({
   restaurant_id: z.uuid(),
   items: z.array(orderItemInputSchema).min(1).max(100).optional(),
   menu_items: z.array(marketplaceOrderItemInputSchema).min(1).max(50).optional(),
-  total: z.number().finite().min(0).max(10_000_000).optional(),
+  total: z.number().finite().positive('Order total must be greater than 0').max(10_000_000).optional(),
   currency: z.string().length(3).optional(),
   address_id: z.uuid().optional(),
   delivery: z

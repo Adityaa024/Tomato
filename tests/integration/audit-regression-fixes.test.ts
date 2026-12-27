@@ -216,7 +216,28 @@ describe('Audit Remediation Regression Suite (BUG-001..BUG-017)', () => {
          VALUES ($1, $2, 'PLACED', 'PENDING', 'NOT_STARTED', 0, 'INR', 21.15, 79.09)`,
         [a.customers[0]!.id, a.restaurants[0]!.id],
       ),
-    ).rejects.toThrow(/chk_order_total_positive/);
+    ).rejects.toMatchObject({ code: '23514', constraint: 'chk_order_total_positive' });
+
+    // Verify UPDATE semantics on both positive->zero (rejected) AND pre-existing historical 0 row status update (allowed!)
+    await expect(
+      getPool().query(`UPDATE orders SET total_minor = 0 WHERE id = $1`, [oid]),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'chk_order_total_positive' });
+
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('ALTER TABLE orders DISABLE TRIGGER trg_orders_total_positive');
+      const hist = await client.query<{ id: string }>(
+        `INSERT INTO orders (customer_id, restaurant_id, status, payment_status, dispatch_status, total_minor, currency, delivery_lat, delivery_lng)
+         VALUES ($1, $2, 'PLACED', 'PENDING', 'NOT_STARTED', 0, 'INR', 21.15, 79.09) RETURNING id`,
+        [a.customers[0]!.id, a.restaurants[0]!.id],
+      );
+      await client.query('ALTER TABLE orders ENABLE TRIGGER trg_orders_total_positive');
+      await client.query(`UPDATE orders SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1`, [hist.rows[0]!.id]);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
   });
 
   it('BUG-005: AI deterministic fallback keeps full HI/Hinglish language AND multi-turn complaint context without prefix spam', async () => {

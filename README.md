@@ -8,7 +8,7 @@
 
 [![Live App](https://img.shields.io/badge/Live-Azure_Central_India-E23744?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI_3.1-82_Paths_%2Fdocs-059669?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/docs)
-[![App Revision](https://img.shields.io/badge/Deployed_App-acdd7e8-2563EB?style=flat-square)](https://github.com/Adityaa024/Tomato/commit/acdd7e8)
+[![App Revision](https://img.shields.io/badge/Deployed_Revision-Live_%2Fhealth-2563EB?style=flat-square)](https://tomato-live.centralindia.cloudapp.azure.com/health)
 [![Vitest](https://img.shields.io/badge/Vitest-35%2F35_Files_%7C_234%2F234_Tests-16A34A?style=flat-square)](#performance-and-test-evidence)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)

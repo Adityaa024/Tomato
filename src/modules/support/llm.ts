@@ -88,13 +88,39 @@ function toGeminiContents(messages: LlmMessage[]): Content[] {
   });
 }
 
-let cachedGeminiClient: { apiKey: string; client: GoogleGenAI } | null = null;
+const geminiClientCache = new Map<string, GoogleGenAI>();
+const geminiKeyCooldownUntil = new Map<string, number>();
+const GEMINI_RATE_LIMIT_COOLDOWN_MS = 15_000;
+
+export function resetGeminiKeyStateForTests(): void {
+  geminiKeyCooldownUntil.clear();
+}
 
 function getGeminiClient(apiKey: string): GoogleGenAI {
-  if (!cachedGeminiClient || cachedGeminiClient.apiKey !== apiKey) {
-    cachedGeminiClient = { apiKey, client: new GoogleGenAI({ apiKey }) };
+  let client = geminiClientCache.get(apiKey);
+  if (!client) {
+    client = new GoogleGenAI({ apiKey });
+    geminiClientCache.set(apiKey, client);
   }
-  return cachedGeminiClient.client;
+  return client;
+}
+
+function getConfiguredGeminiKeys(): Array<{ slot: 'primary' | 'backup'; key: string }> {
+  const env = getEnv();
+  const keys: Array<{ slot: 'primary' | 'backup'; key: string }> = [];
+  const primary = env.GEMINI_API_KEY?.trim();
+  const backup = env.GEMINI_API_KEY_BACKUP?.trim();
+  if (primary) keys.push({ slot: 'primary', key: primary });
+  if (backup && backup !== primary) keys.push({ slot: 'backup', key: backup });
+  return keys;
+}
+
+function isRateLimitError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; message?: string };
+  if (e.status === 429) return true;
+  const msg = String(e.message ?? '').toLowerCase();
+  return msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('rate limit');
 }
 
 function isTransientGeminiError(err: unknown): boolean {
@@ -135,8 +161,7 @@ export class GeminiProvider implements LlmProvider {
   public readonly name = 'gemini';
 
   isConfigured(): boolean {
-    const key = getEnv().GEMINI_API_KEY;
-    return Boolean(key && key.trim().length > 0);
+    return getConfiguredGeminiKeys().length > 0;
   }
 
   async generate(params: {
@@ -146,36 +171,58 @@ export class GeminiProvider implements LlmProvider {
     signal: AbortSignal;
   }): Promise<LlmTurnResult> {
     const env = getEnv();
-    const apiKey = env.GEMINI_API_KEY;
-    if (!apiKey) {
+    const configured = getConfiguredGeminiKeys();
+    if (configured.length === 0) {
       throw new Error('GEMINI_API_KEY is not configured');
     }
 
-    const ai = getGeminiClient(apiKey);
-    const maxAttempts = 2; // 1 bounded retry for transient 429/503 within AI_TIMEOUT_MS
-    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    // Prefer keys that are not in active 429 cooldown while still allowing fallback if all are cooling down.
+    const now = Date.now();
+    const ready = configured.filter((k) => (geminiKeyCooldownUntil.get(k.slot) ?? 0) <= now);
+    const orderedKeys = ready.length > 0 ? ready : configured;
+
+    let response: Awaited<ReturnType<GoogleGenAI['models']['generateContent']>> | null = null;
     let lastErr: unknown;
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        response = await ai.models.generateContent({
-          model: env.GEMINI_MODEL,
-          contents: toGeminiContents(params.messages),
-          config: {
-            systemInstruction: params.systemInstruction,
-            temperature: 0.1,
-            tools: [{ functionDeclarations: toGeminiDeclarations(params.tools) }],
-            abortSignal: params.signal,
-          },
-        });
-        break;
-      } catch (err) {
-        lastErr = err;
-        if (attempt >= maxAttempts || params.signal.aborted || !isTransientGeminiError(err)) {
-          throw err;
+    outer: for (let kIdx = 0; kIdx < orderedKeys.length; kIdx++) {
+      const { slot, key } = orderedKeys[kIdx]!;
+      const ai = getGeminiClient(key);
+      const hasBackupAfter = kIdx < orderedKeys.length - 1;
+      const maxAttempts = hasBackupAfter ? 1 : 2;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          response = await ai.models.generateContent({
+            model: env.GEMINI_MODEL,
+            contents: toGeminiContents(params.messages),
+            config: {
+              systemInstruction: params.systemInstruction,
+              temperature: 0.1,
+              tools: [{ functionDeclarations: toGeminiDeclarations(params.tools) }],
+              abortSignal: params.signal,
+            },
+          });
+          // Clear cooldown on successful call
+          geminiKeyCooldownUntil.delete(slot);
+          break outer;
+        } catch (err) {
+          lastErr = err;
+          if (isRateLimitError(err)) {
+            geminiKeyCooldownUntil.set(slot, Date.now() + GEMINI_RATE_LIMIT_COOLDOWN_MS);
+          }
+          if (params.signal.aborted || !isTransientGeminiError(err)) {
+            throw err;
+          }
+          if (hasBackupAfter) {
+            // Immediately fail over to backup key without sleeping.
+            break;
+          }
+          if (attempt >= maxAttempts) {
+            throw err;
+          }
+          const jitterMs = 350 + Math.floor(Math.random() * 300);
+          await sleepAbortable(jitterMs, params.signal);
         }
-        const jitterMs = 350 + Math.floor(Math.random() * 300);
-        await sleepAbortable(jitterMs, params.signal);
       }
     }
 

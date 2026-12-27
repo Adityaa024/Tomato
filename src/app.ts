@@ -53,6 +53,28 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  app.addHook('onRequest', async (req, reply) => {
+    // Reject unsupported media types (e.g., text/plain) on JSON API mutation routes with 415
+    // while preserving multipart uploads, webhook raw-body handling, and empty octet-stream bodyless POSTs.
+    if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'PATCH') return;
+    const rawCt = req.headers['content-type'];
+    if (!rawCt || rawCt.trim().length === 0) return;
+    const ct = rawCt.split(';')[0]!.trim().toLowerCase();
+    if (ct === 'application/json' || ct.endsWith('+json')) return;
+    if (ct === 'multipart/form-data' || ct === 'application/octet-stream') return;
+    const url = req.url.split('?')[0] ?? req.url;
+    if (!url.startsWith('/api/')) return;
+    return reply
+      .status(415)
+      .send(
+        formatErrorResponse(
+          'UNSUPPORTED_MEDIA_TYPE',
+          `Unsupported Content-Type '${ct}'. Use application/json.`,
+          req.id,
+        ),
+      );
+  });
+
   app.addHook('onSend', async (req, reply, payload) => {
     reply.header('X-Request-Id', req.id);
     // Apply strict CSP on API JSON responses while preserving Swagger UI inline assets at /docs.

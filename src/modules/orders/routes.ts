@@ -260,7 +260,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['Orders'],
         summary: 'Transition an order through the legal state machine',
         description:
-          'Enforces legal transitions `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED` (or `CANCELLED` before `PICKED_UP`, or `DELIVERED`/`CANCELLED` rules). On cancellation, pending offers and active assignments are cancelled and rider capacity is released atomically while `assigned_rider_id` retains audit history.',
+          'Enforces legal transitions `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`. Cancellation policy: `PLACED -> CANCELLED` is allowed for `customer`, `restaurant`, or `admin`; `ACCEPTED -> CANCELLED` and `READY -> CANCELLED` are restricted to `restaurant` or `admin` (customers receive `403 FORBIDDEN_TRANSITION_ROLE` once accepted); cancellation after `PICKED_UP` or `DELIVERED` is rejected (`409`). On cancellation, pending offers and active assignments are cancelled and rider capacity is released atomically while `assigned_rider_id` retains audit history.',
         security: [{ bearerAuth: [] }],
         params: orderIdParamSchema,
         body: updateOrderStatusRequestSchema,

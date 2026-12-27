@@ -167,13 +167,17 @@ describe('Phase 8 Integration — Demand Heatmap, Busy Areas, Auto-Recovery, GPS
     });
 
     const heatmap = await getDemandHeatmap({ bypassCache: true });
-    const hotZone = heatmap.zones.find((z) => z.waiting_orders >= 1 && Math.abs(z.center.lat - zone.lat) < 0.05);
+    const hotZone = heatmap.zones.find(
+      (z) => z.waiting_orders >= 1 && Math.abs(z.center.lat - zone.lat) < 0.05 && Math.abs(z.center.lng - zone.lng) < 0.05,
+    );
     expect(hotZone).toBeDefined();
     expect(hotZone!.severity).toBe('CRITICAL');
     expect(hotZone!.available_capacity).toBe(0);
 
     // Idle zone with only 4h-old order must NOT appear in live heatmap
-    const staleInMap = heatmap.zones.find((z) => Math.abs(z.center.lat - idleZone.lat) < 0.05);
+    const staleInMap = heatmap.zones.find(
+      (z) => Math.abs(z.center.lat - idleZone.lat) < 0.05 && Math.abs(z.center.lng - idleZone.lng) < 0.05,
+    );
     expect(staleInMap).toBeUndefined();
 
     // GPS validation: reject negative accuracy_m, accept optional client_timestamp_ms (server time authoritative)

@@ -176,16 +176,17 @@ describe('Audit Remediation Regression Suite (BUG-001..BUG-017)', () => {
   });
 
   it('BUG-001: capacity=1 rider never receives a second concurrent offer', async () => {
-    const a = await spawn(1, 1, 2, 22.3072, 73.1812, 1);
+    // Use Guwahati (26.1445, 91.7362) — outside phase8-dispatch-intelligence random lat band [22.2, 23.0].
+    const a = await spawn(1, 1, 2, 26.1445, 91.7362, 1);
     const r0 = a.riders[0]!;
     await app.inject({
       method: 'POST',
       url: `/api/riders/${r0.id}/location`,
       headers: { Authorization: `Bearer ${r0.token}` },
-      payload: { lat: 22.3074, lng: 73.1814 },
+      payload: { lat: 26.1447, lng: 91.7364 },
     });
-    const o1 = await makeReady(a.customers[0]!.token, a.restaurants[0]!.id, a.restaurants[0]!.token, 22.315, 73.19);
-    const o2 = await makeReady(a.customers[1]!.token, a.restaurants[0]!.id, a.restaurants[0]!.token, 22.316, 73.191);
+    const o1 = await makeReady(a.customers[0]!.token, a.restaurants[0]!.id, a.restaurants[0]!.token, 26.152, 91.745);
+    const o2 = await makeReady(a.customers[1]!.token, a.restaurants[0]!.id, a.restaurants[0]!.token, 26.153, 91.746);
     const [d1, d2] = await Promise.all([dispatchOrder(o1), dispatchOrder(o2)]);
     expect([d1, d2].filter((d) => d.outcome === 'OFFERED')).toHaveLength(1);
   });

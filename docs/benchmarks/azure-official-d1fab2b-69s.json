@@ -1,0 +1,87 @@
+{
+  "artifact_schema": "tomato-azure-independent-burst-v1",
+  "source_script": "phase_a_benchmark.py (external black-box HTTP client)",
+  "target": "https://tomato-live.centralindia.cloudapp.azure.com",
+  "commit_sha": "d1fab2b",
+  "commit_sha_full": "d1fab2b4883f42e1af7ca63196d8ad8e00d20f13",
+  "generated_at": "2026-12-27T13:14:31.532173+00:00",
+  "config": {
+    "riders": 100,
+    "restaurants": 10,
+    "customers": 100,
+    "orders": 300,
+    "capacity": 2,
+    "duration_cap_s": 120
+  },
+  "elapsed_seconds": 69.79,
+  "stats": {
+    "total_requests": 5934,
+    "loc_ok": 1000,
+    "created": 300,
+    "paid": 300,
+    "accepted": 300,
+    "ready": 300,
+    "offers_seen": 306,
+    "assigned": 300,
+    "picked_up": 300,
+    "delivered": 300,
+    "accept_409": 6
+  },
+  "throughput_req_per_s": 85.0,
+  "http_5xx": 0,
+  "http_4xx_breakdown": {
+    "offer_accept:409": 6
+  },
+  "timeouts": 0,
+  "invariants": {
+    "double_assignments_count": 0,
+    "double_assignments": [],
+    "capacity_violations_count": 0,
+    "capacity_violations": [],
+    "max_rider_peak_active": 2
+  },
+  "latencies_ms": {
+    "create": { "count": 300, "p50": 244.9, "p95": 1624.0, "p99": 1694.0, "max": 1706.1 },
+    "pay": { "count": 300, "p50": 157.1, "p95": 496.0, "p99": 619.3, "max": 744.9 },
+    "accept": { "count": 300, "p50": 185.5, "p95": 434.5, "p99": 562.4, "max": 643.5 },
+    "ready": { "count": 300, "p50": 290.3, "p95": 551.9, "p99": 683.8, "max": 733.8 },
+    "loc": { "count": 1000, "p50": 216.7, "p95": 561.2, "p99": 719.2, "max": 842.7 },
+    "offer_accept": { "count": 306, "p50": 137.5, "p95": 401.2, "p99": 569.0, "max": 592.7 },
+    "ready_to_assign": { "count": 300, "p50": 2042.4, "p95": 5100.5, "p99": 6111.5, "max": 8264.3 }
+  },
+  "sample_25_final_statuses": {
+    "DELIVERED": 25
+  },
+  "errors_sample": [
+    {
+      "tag": "offer_accept",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"BATCH_INCOMPATIBLE\",\"message\":\"Batch compatibility changed before acceptance; offer released and order re-dispatched\",\"details\":{\"reason\":\"DET"
+    },
+    {
+      "tag": "offer_accept",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"BATCH_INCOMPATIBLE\",\"message\":\"Batch compatibility changed before acceptance; offer released and order re-dispatched\",\"details\":{\"reason\":\"DET"
+    },
+    {
+      "tag": "offer_accept",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"BATCH_INCOMPATIBLE\",\"message\":\"Batch compatibility changed before acceptance; offer released and order re-dispatched\",\"details\":{\"reason\":\"DET"
+    },
+    {
+      "tag": "offer_accept",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"BATCH_INCOMPATIBLE\",\"message\":\"Batch compatibility changed before acceptance; offer released and order re-dispatched\",\"details\":{\"reason\":\"DET"
+    },
+    {
+      "tag": "offer_accept",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"BATCH_INCOMPATIBLE\",\"message\":\"Batch compatibility changed before acceptance; offer released and order re-dispatched\",\"details\":{\"reason\":\"EXT"
+    },
+    {
+      "tag": "offer_accept",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"BATCH_INCOMPATIBLE\",\"message\":\"Batch compatibility changed before acceptance; offer released and order re-dispatched\",\"details\":{\"reason\":\"DET"
+    }
+  ]
+}
